@@ -69,7 +69,7 @@ Before any upload, every entry of `paths` SHALL be checked. An entry SHALL be ac
 
 ### Requirement: send_photo accepts only images
 
-`send_photo` SHALL treat an entry as an image only when ImageIO can read at least one image from it and report its pixel width and height. When any entry is not an image, the call SHALL fail naming that entry with reason `not an image`, and no file of the call SHALL be sent.
+`send_photo` SHALL treat an entry as an image only when ImageIO identifies its type as conforming to `public.image` (so a PDF, which ImageIO can also render, is not an image), reads at least one image from it, and reports a pixel width and height above zero. When any entry is not an image, the call SHALL fail naming that entry with reason `not an image`, and no file of the call SHALL be sent.
 
 #### Scenario: A PDF given to send_photo refuses the call
 
