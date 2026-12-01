@@ -20,13 +20,30 @@ extension TDLibClient {
         let groups = try SendPlan.build(files, kind: kind, caption: caption, replyTo: replyToMessageId)
         _ = try await knownChat(chatId)
 
+        func send(_ group: SendGroup) async throws -> [Message] {
+            let contents = group.files.map(Self.inputContent)
+            let replyTo = group.replyToMessageId.map {
+                InputMessageReplyTo.inputMessageReplyToMessage(
+                    InputMessageReplyToMessage(checklistTaskId: 0, messageId: $0, quote: nil))
+            }
+            if contents.count == 1 {
+                let message = try await tdlibCall { try await openClient.sendMessage(
+                    chatId: chatId, inputMessageContent: contents[0], options: nil,
+                    replyMarkup: nil, replyTo: replyTo, topicId: nil) }
+                return [message]
+            }
+            return try await tdlibCall { try await openClient.sendMessageAlbum(
+                chatId: chatId, inputMessageContents: contents, options: nil,
+                replyTo: replyTo, topicId: nil) }.messages ?? []
+        }
+
         var outcomes: [Int: SendOutcome] = [:]
         var waiting: [Int: SendKey] = [:]
         for position in groups.indices {
             let group = groups[position]
             let messages: [Message]
             do {
-                messages = try await send(group, chatId: chatId)
+                messages = try await send(group)
             } catch {
                 let parts = Self.errorParts(error)
                 outcomes.merge(SendReport.failing(groups[position...], code: parts.code, message: parts.message)) { $1 }
@@ -48,23 +65,6 @@ extension TDLibClient {
         let results = await sendResults.results(for: Array(waiting.values), timeout: timeout)
         for (index, key) in waiting { outcomes[index] = results[key] ?? .unconfirmed }
         return SendReport.make(chatId: chatId, files: groups.flatMap(\.files), outcomes: outcomes)
-    }
-
-    private func send(_ group: SendGroup, chatId: Int64) async throws -> [Message] {
-        let contents = group.files.map(Self.inputContent)
-        let replyTo = group.replyToMessageId.map {
-            InputMessageReplyTo.inputMessageReplyToMessage(
-                InputMessageReplyToMessage(checklistTaskId: 0, messageId: $0, quote: nil))
-        }
-        if contents.count == 1 {
-            let message = try await tdlibCall { try await openClient.sendMessage(
-                chatId: chatId, inputMessageContent: contents[0], options: nil,
-                replyMarkup: nil, replyTo: replyTo, topicId: nil) }
-            return [message]
-        }
-        return try await tdlibCall { try await openClient.sendMessageAlbum(
-            chatId: chatId, inputMessageContents: contents, options: nil,
-            replyTo: replyTo, topicId: nil) }.messages ?? []
     }
 
     /// The content TDLib sends for `file`: the checked path (symlinks
