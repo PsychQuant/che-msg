@@ -1,8 +1,8 @@
 ## 1. 送出前的檢查與計畫（純邏輯，不經 TDLib）
 
 - [x] 1.1 路徑檢查做成獨立的純函式 `SendFileCheck`：接收路徑、注入的家目錄與環境變數，只接受解開 symlink 後是一般檔案、且不在 8 項受保護目錄（不分大小寫、逐元件比對）內的絕對路徑，回傳第一個不合格項目與原因（`not absolute`、`not found`、`not a regular file`、`in a protected directory`）。驗證：新測試涵蓋 Example「A path under the ssh directory is refused」「A symlink into the server data directory is refused」「Letter case does not get past the list」「Non-file entries are refused」，每個測試帶 `spec-example: telegram-file-sending / <Example title>` 標記，`swift test` 通過。（Requirement: Paths are checked before anything is sent）
-- [ ] 1.2 影像判讀與送出計畫分開：`ImageProbe` 以 ImageIO 讀出位元組數與寬高，讀不出影像的檔案被 `send_photo` 的計畫以 `not an image` 整次拒絕。驗證：測試 Example「Non-image entry stops send_photo」（以 ImageIO 寫出的小 PNG 與一個非影像檔），帶標記，`swift test` 通過。[after: 1.1]（Requirement: send_photo accepts only images）
-- [ ] 1.3 `SendPlan` 依輸入順序把相同送出形式的連續項目合成一段、每段切成至多 10 個一組，caption 只放第一組第一個檔案，照片超過 10 MB／寬加高 10000／長寬比 20 時改送原檔並記下 `fallback_reason`，`compress: false` 一律送原檔。驗證：測試 Example「Photo send form follows the limits」「Twelve documents make groups of ten and two」「A fallback photo splits the photo run」（以注入的 probe 結果），帶標記，`swift test` 通過。[after: 1.2]（Requirement: Photos outside the compressed-photo limits are sent as files; Files are sent in groups of at most ten）
+- [x] 1.2 影像判讀與送出計畫分開：`ImageProbe` 以 ImageIO 讀出位元組數與寬高，讀不出影像的檔案被 `send_photo` 的計畫以 `not an image` 整次拒絕。驗證：測試 Example「Non-image entry stops send_photo」（以 ImageIO 寫出的小 PNG 與一個非影像檔），帶標記，`swift test` 通過。[after: 1.1]（Requirement: send_photo accepts only images）
+- [x] 1.3 `SendPlan` 依輸入順序把相同送出形式的連續項目合成一段、每段切成至多 10 個一組，caption 只放第一組第一個檔案，照片超過 10 MB／寬加高 10000／長寬比 20 時改送原檔並記下 `fallback_reason`，`compress: false` 一律送原檔。驗證：測試 Example「Photo send form follows the limits」「Twelve documents make groups of ten and two」「A fallback photo splits the photo run」（以注入的 probe 結果），帶標記，`swift test` 通過。[after: 1.2]（Requirement: Photos outside the compressed-photo limits are sent as files; Files are sent in groups of at most ten）
 
 ## 2. 送出結果的等待
 
