@@ -66,6 +66,11 @@ let package = Package(
             path: "Tests/E2ETests"
         ),
         .testTarget(
+            name: "TelegramAllCLITests",
+            dependencies: ["telegram-all", "TelegramAllLib"],
+            path: "Tests/TelegramAllCLITests"
+        ),
+        .testTarget(
             name: "CheTelegramAllMCPTests",
             dependencies: ["CheTelegramAllMCPCore", "TelegramAllLib"],
             path: "Tests/CheTelegramAllMCPTests"

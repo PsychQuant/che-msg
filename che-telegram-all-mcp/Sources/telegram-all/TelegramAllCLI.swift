@@ -207,18 +207,53 @@ extension TelegramAll {
     }
 
     struct Send: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Send a text message")
+        static let configuration = CommandConfiguration(
+            abstract: "Send a text message, or files with --file (sent files cannot be recalled)")
 
         @Argument(help: "Chat ID")
         var chatID: Int64
 
-        @Argument(help: "Message text")
-        var text: String
+        @Argument(help: "Message text; with --file, the caption on the first file")
+        var text: String?
+
+        @Option(name: .customLong("file"), help: "Absolute path of a file to send (repeatable, in order)")
+        var files: [String] = []
+
+        @Flag(help: "Send the files as photos, compressed by Telegram")
+        var photo = false
+
+        @Flag(name: .customLong("no-compress"), help: "With --photo: send the images as original files")
+        var noCompress = false
+
+        @Option(help: "Seconds to wait for the send results, 1 to 1800")
+        var timeout = 300
+
+        var sendKind: SendKind { photo ? .photo(compress: !noCompress) : .document }
+
+        func validate() throws {
+            if files.isEmpty && text == nil {
+                throw ValidationError("Give the message text, or one or more --file")
+            }
+            if noCompress && !photo {
+                throw ValidationError("--no-compress needs --photo")
+            }
+            if !(1...1800).contains(timeout) {
+                throw ValidationError("--timeout must be between 1 and 1800")
+            }
+        }
 
         func run() async throws {
             try await TelegramAll.withClient { client in
                 try await TelegramAll.waitForAuth(client)
-                print(try await client.sendMessage(chatId: chatID, text: text))
+                guard !files.isEmpty else {
+                    print(try await client.sendMessage(chatId: chatID, text: text ?? ""))
+                    return
+                }
+                let checked = try SendFileCheck.check(files)
+                let report = try await client.sendFiles(
+                    chatId: chatID, files: checked, kind: sendKind, caption: text,
+                    replyToMessageId: nil, timeout: .seconds(timeout))
+                print(report.json())
             }
         }
     }
