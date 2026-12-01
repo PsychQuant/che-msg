@@ -200,7 +200,11 @@ The file-sending client methods SHALL make the chat known to TDLib before their 
 - **WHEN** a file-sending method is called with the id of a chat TDLib has not loaded
 - **THEN** the method SHALL make the chat known before uploading
 
-No executable check: making a chat known is the shared `knownChat` call that every `TDLibClient` write method makes before its first request; exercising it needs a live TDLib client, which the test suite does not open.
+##### Example: sendFiles loads the chat before its first request
+
+- **GIVEN** the source of `TDLibClient.sendFiles`, which takes `chatId`
+- **WHEN** the static chat-loading check scans every method that takes a chat id and sends a TDLib request
+- **THEN** `try await knownChat(chatId)` stands on a line of its own before the method's first request
 
 ### Requirement: The send skill and README keep file sending behind confirmation
 
