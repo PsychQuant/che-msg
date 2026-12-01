@@ -96,7 +96,7 @@ final class SyncNoteTests: XCTestCase {
         let read = ["get_chats", "search_chats", "get_chat_history", "search_messages", "dump_chat_to_markdown",
                     "get_me", "get_user", "get_contacts", "get_chat", "get_chat_members"]
         for tool in read { XCTAssertTrue(shouldAttachSyncNote(tool: tool), tool) }
-        for tool in ["auth_status", "auth_run", "logout", "send_message", "delete_messages", "create_group", "mark_as_read"] {
+        for tool in ["auth_status", "auth_run", "logout", "send_message", "send_document", "send_photo", "delete_messages", "create_group", "mark_as_read"] {
             XCTAssertFalse(shouldAttachSyncNote(tool: tool), tool)
         }
         XCTAssertEqual(texts(withSyncNote(answer, tool: "auth_status", authReady: true,
