@@ -37,9 +37,9 @@
 
 update 由 TDLib 的接收執行緒送進 `handleUpdate`，可能比工具拿到暫時 id、開始等待更早。waiter 對尚未有人等待的 id 也先記下結果，等待開始時直接取用。為避免與本工具無關的訊息（例如 `send_message` 的結果）無限累積，記下超過 1 小時仍沒人取用的結果會在下一次 `record` 時清掉。
 
-### update 路由加在既有的 handleUpdate
+### update 路由加在 client 的 update callback，以最小解碼器讀送出結果
 
-`TDLibClient.handleUpdate` 新增三種 case：`updateMessageSendSucceeded`、`updateMessageSendFailed`、`updateDeleteMessages`，轉給 waiter。解碼沿用 client 既有的 update decoder；檔頭註明錯誤的解碼策略會讓 update 安靜地解不出來，所以用真實的 JSON payload 測。
+client 收到 TDLib 的原始 JSON 後，先檢查 bytes 裡有沒有 `updateMessageSend` 或 `updateDeleteMessages`，有才用只含所需欄位的最小解碼器（`@type`、`old_message_id`、`message.id`、`message.chat_id`、`error`、`chat_id`、`message_ids`、`from_cache`）讀出送出結果交給 waiter，之後照舊解成 TDLibKit 的 `Update` 給 `handleUpdate`。不經 `Update`：完整解碼要解出整個 `Message`，任何一個無關欄位解不出來，整個 update 就在既有的「忽略解碼錯誤」裡消失，檔案只會在逾時後變成 `unconfirmed`，看不出原因。`from_cache` 為 true 的刪除只是快取移除，不記為 `deleted`。對應鍵是對話 id 加暫時訊息 id。
 
 ### 工具回傳不因個別檔案失敗而成為錯誤
 

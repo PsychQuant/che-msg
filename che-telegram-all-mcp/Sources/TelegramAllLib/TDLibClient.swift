@@ -161,6 +161,10 @@ public final class TDLibClient {
     /// the unsynced time survives this client being closed and replaced.
     private let syncState: TDLibSyncState?
 
+    /// The send results TDLib reports for this client's pending messages
+    /// (#116), read from the raw update before the full `Update` decode.
+    public let sendResults = SendResultWaiter()
+
     /// `credentials` is where the phone number and the 2FA password are read
     /// when the environment does not set them; tests inject a fake.
     public init(logVerbosity: Int = 0, syncState: TDLibSyncState? = nil,
@@ -178,7 +182,14 @@ public final class TDLibClient {
 
         let decoder = makeUpdateDecoder()
         let weakRef = Weak()
+        let sendResults = self.sendResults
         client = Self.manager.createClient { data, _ in
+            // Before the client check and the full decode, so a result is
+            // kept even when the rest of the update does not decode (#116).
+            let results = SendResultUpdate.read(data)
+            if !results.isEmpty {
+                Task { for (key, outcome) in results { await sendResults.record(outcome, for: key) } }
+            }
             guard let strongSelf = weakRef.value else { return }
             do {
                 let update = try decoder.decode(Update.self, from: data)
