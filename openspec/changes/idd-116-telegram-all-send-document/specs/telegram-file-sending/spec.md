@@ -124,7 +124,7 @@ The files of one call SHALL be sent in input order. Consecutive entries sent in 
 
 ### Requirement: The tools wait for each file's send result
 
-After the sends of a call are issued, the tool SHALL wait for each file's result, matched by the temporary message id that TDLib returned when the message was created: `updateMessageSendSucceeded` (by its `old_message_id`) SHALL mark the file `sent` with the new message id; `updateMessageSendFailed` SHALL mark it `failed` with TDLib's error code and message; `updateDeleteMessages` naming the temporary id SHALL mark it `deleted`. A result that arrives before the tool starts waiting for that id SHALL still be matched. When `timeout_seconds` (default 300) passes, every file still without a result SHALL be marked `unconfirmed`, with the message "still uploading or already sent; check the chat before sending again", and no upload SHALL be cancelled.
+After the sends of a call are issued, the tool SHALL wait for each file's result, matched by the temporary message id that TDLib returned when the message was created: `updateMessageSendSucceeded` (by its `old_message_id`) SHALL mark the file `sent` with the new message id; `updateMessageSendFailed` SHALL mark it `failed` with TDLib's error code and message; `updateDeleteMessages` naming the temporary id with `from_cache` false SHALL mark it `deleted` (a message removed only from the cache is not deleted). Results are matched by chat id and temporary id. A result that arrives before the tool starts waiting for that id SHALL still be matched. When `timeout_seconds` (default 300) passes, every file still without a result SHALL be marked `unconfirmed`, with the message "still uploading or already sent; check the chat before sending again", and no upload SHALL be cancelled.
 
 #### Scenario: A result arriving early is not lost
 
@@ -150,16 +150,20 @@ After the sends of a call are issued, the tool SHALL wait for each file's result
 | `updateMessageSendFailed` code 400 "PEER_ID_INVALID" | 103 | `failed`, code 400, message "PEER_ID_INVALID" |
 | `updateDeleteMessages` with `message_ids` [104], `is_permanent` true | 104 | `deleted` |
 
-#### Scenario: Send-result updates decode
+#### Scenario: Send-result updates are read without the rest of the message
 
-- **WHEN** TDLib delivers `updateMessageSendSucceeded` or `updateMessageSendFailed` as JSON
-- **THEN** the client's update decoder SHALL decode it into the matching update with `old_message_id` intact
+- **WHEN** TDLib delivers `updateMessageSendSucceeded`, `updateMessageSendFailed` or `updateDeleteMessages` as JSON
+- **THEN** the client SHALL read the chat id, the temporary id, the new message id and the error from it, also when other fields of the message would not decode, so that a result is never lost to a decoding failure of an unrelated field
 
-##### Example: Send-result update JSON decodes with the client decoder
+##### Example: Send-result update JSON is read by the send-result reader
 
-- **GIVEN** a JSON payload `{"@type":"updateMessageSendFailed", …, "old_message_id": 103, "error": {"code": 400, "message": "PEER_ID_INVALID"}}`
-- **WHEN** it is decoded with the decoder the client uses for updates
-- **THEN** the result is `updateMessageSendFailed` with `oldMessageId` 103 and error code 400
+| Payload (abridged) | Read as |
+| ------------------ | ------- |
+| `{"@type":"updateMessageSendSucceeded","old_message_id":101,"message":{"@type":"message","id":5001,"chat_id":42,"content":{"@type":"messageUnknownFutureType"}}}` | chat 42, id 101 → `sent(5001)` |
+| `{"@type":"updateMessageSendFailed","old_message_id":103,"message":{"id":103,"chat_id":42},"error":{"@type":"error","code":400,"message":"PEER_ID_INVALID"}}` | chat 42, id 103 → `failed(400, "PEER_ID_INVALID")` |
+| `{"@type":"updateDeleteMessages","chat_id":42,"message_ids":[104],"is_permanent":true,"from_cache":false}` | chat 42, id 104 → `deleted` |
+| `{"@type":"updateDeleteMessages","chat_id":42,"message_ids":[105],"is_permanent":false,"from_cache":true}` | nothing |
+| `{"@type":"updateNewMessage","message":{"id":7}}` | nothing |
 
 ### Requirement: Results are reported per file
 
