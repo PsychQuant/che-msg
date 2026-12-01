@@ -62,17 +62,19 @@ public enum SendFileCheck {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) throws -> [CheckedFile] {
         let protected = protectedDirectories(home: home, environment: environment)
-        return try paths.map { try checkOne($0, protected: protected) }
+        let identities = Set(protected.compactMap(fileIdentity))
+        return try paths.map { try checkOne($0, protected: protected, identities: identities) }
     }
 
-    private static func checkOne(_ path: String, protected: [String]) throws -> CheckedFile {
+    private static func checkOne(_ path: String, protected: [String], identities: Set<FileIdentity>) throws -> CheckedFile {
         guard ScalarPath.isAbsolute(path), !path.unicodeScalars.contains("\0") else {
             throw SendFileCheckError(path: path, reason: .notAbsolute)
         }
         guard let resolved = resolvedRealPath(path) else {
             throw SendFileCheckError(path: path, reason: .notFound)
         }
-        if protected.contains(where: { isInsideOrEqualIgnoringCase(resolved, directory: $0) }) {
+        if protected.contains(where: { isInsideOrEqualIgnoringCase(resolved, directory: $0) })
+            || hasAncestor(of: resolved, in: identities) {
             throw SendFileCheckError(path: path, reason: .inProtectedDirectory)
         }
         var info = stat()
@@ -89,6 +91,34 @@ public enum SendFileCheck {
         let directoryComponents = ScalarPath.components(of: directory).map { $0.lowercased() }
         return pathComponents.count >= directoryComponents.count
             && zip(pathComponents, directoryComponents).allSatisfy { ScalarPath.same($0, $1) }
+    }
+
+    /// A directory's identity: the same directory reached through another
+    /// name (an APFS firmlink such as `/System/Volumes/Data/Users/...`, a
+    /// mount alias) has the same device and inode.
+    struct FileIdentity: Hashable {
+        let device: dev_t
+        let inode: ino_t
+    }
+
+    static func fileIdentity(_ path: String) -> FileIdentity? {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        return FileIdentity(device: info.st_dev, inode: info.st_ino)
+    }
+
+    /// Whether `path` or one of its ancestor directories has an identity in
+    /// `identities`.
+    static func hasAncestor(of path: String, in identities: Set<FileIdentity>) -> Bool {
+        guard !identities.isEmpty else { return false }
+        var components = ScalarPath.components(of: path)
+        while !components.isEmpty {
+            if let identity = fileIdentity("/" + components.joined(separator: "/")), identities.contains(identity) {
+                return true
+            }
+            components.removeLast()
+        }
+        return false
     }
 
     private static func resolvedRealPath(_ path: String) -> String? {
