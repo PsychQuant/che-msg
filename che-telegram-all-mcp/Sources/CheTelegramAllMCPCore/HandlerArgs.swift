@@ -463,3 +463,43 @@ internal func parseSendMessageIds(_ args: [String: Value]) throws -> SendMessage
         replyToMessageId: try int64ArgValueStrict(args, "reply_to_message_id")
     )
 }
+
+/// The arguments of `send_document` / `send_photo` (#116), checked before
+/// any file is read: `paths` a non-empty array of strings, `timeout_seconds`
+/// 1 to 1800 (default 300), `compress` a boolean (`send_photo` only, default
+/// true).
+internal struct SendFilesArgs: Equatable {
+    let chatId: Int64
+    let paths: [String]
+    let caption: String?
+    let replyToMessageId: Int64?
+    let timeoutSeconds: Int
+    let kind: SendKind
+}
+
+internal let sendFilesTimeoutRange = 1...1800
+internal let sendFilesDefaultTimeout = 300
+
+internal func parseSendFilesArgs(_ args: [String: Value], photo: Bool) throws -> SendFilesArgs {
+    let chatId = try requiredInt64(args, "chat_id")
+    guard let raw = args["paths"]?.arrayValue, !raw.isEmpty else {
+        throw HandlerArgError(message: "paths is required: an array of 1 or more absolute file paths")
+    }
+    let paths = try raw.map { item -> String in
+        guard let path = item.stringValue else { throw HandlerArgError(message: "paths must be an array of strings") }
+        return path
+    }
+    let timeout = try int64ArgValueStrict(args, "timeout_seconds").map(Int.init) ?? sendFilesDefaultTimeout
+    guard sendFilesTimeoutRange.contains(timeout) else {
+        throw HandlerArgError(message: "timeout_seconds must be between 1 and 1800; got \(timeout)")
+    }
+    var compress = true
+    if photo, let value = args["compress"], value != .null {
+        guard let flag = value.boolValue else { throw HandlerArgError(message: "compress must be a boolean") }
+        compress = flag
+    }
+    return SendFilesArgs(
+        chatId: chatId, paths: paths, caption: args["caption"]?.stringValue,
+        replyToMessageId: try int64ArgValueStrict(args, "reply_to_message_id"),
+        timeoutSeconds: timeout, kind: photo ? .photo(compress: compress) : .document)
+}

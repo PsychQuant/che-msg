@@ -153,7 +153,7 @@ final class ToolRoutingTests: XCTestCase {
         let server = try await makeServer()
         let others = CheTelegramAllMCPServer.defineTools().map(\.name)
             .filter { !Self.readerTools.contains($0) && !Self.unsupportedTools.contains($0) && $0 != Self.archiveTool }
-        XCTAssertEqual(others.count, 19)
+        XCTAssertEqual(others.count, 21)
         XCTAssertTrue(others.contains("download_message_media"), "media downloads need TDLib (#69)")
         for tool in others {
             let result = await server.handleToolCall(name: tool, arguments: arguments(for: tool))
@@ -165,6 +165,18 @@ final class ToolRoutingTests: XCTestCase {
         }
         let isOpen = await server.isTDLibOpen
         XCTAssertFalse(isOpen)
+    }
+
+    // spec-example: telegram-file-sending / Held TDLib refuses send_document and send_photo
+    func testHeldTDLibRefusesSendDocumentAndSendPhoto() async throws {
+        try holdTDLib(asPid: 4242)
+        let server = try await makeServer()
+        for tool in ["send_document", "send_photo"] {
+            let result = await server.handleToolCall(
+                name: tool, arguments: ["chat_id": .int(777), "paths": .array([.string("/etc/hosts")])])
+            XCTAssertEqual(result.isError, true, tool)
+            XCTAssertEqual(try json(result)["type"] as? String, "tdlib_in_use", tool)
+        }
     }
 
     /// The holder can be a session or a telegram-all command (#61), and a

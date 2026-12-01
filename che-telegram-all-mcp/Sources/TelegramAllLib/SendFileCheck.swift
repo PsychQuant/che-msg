@@ -12,7 +12,7 @@ public enum SendFileRejection: String, Sendable {
 
 /// The first path of a call that did not pass, and why. Nothing of the call
 /// is sent.
-public struct SendFileCheckError: Error, Equatable, Sendable {
+public struct SendFileCheckError: LocalizedError, Equatable, Sendable {
     public let path: String
     public let reason: SendFileRejection
 
@@ -20,6 +20,9 @@ public struct SendFileCheckError: Error, Equatable, Sendable {
         self.path = path
         self.reason = reason
     }
+
+    /// `<reason>: <path>`, as the tools report it.
+    public var errorDescription: String? { "\(reason.rawValue): \(path)" }
 }
 
 /// A path that passed the check: `path` as given, `resolvedPath` with every

@@ -13,7 +13,7 @@
 ## 3. TDLib 送出與 MCP 工具
 
 - [x] 3.1 `TDLibClient.sendFiles` 先讓 TDLib 認得該對話（呼叫既有的 `knownChat`），依計畫逐組以 `sendMessage`（1 個）或 `sendMessageAlbum`（2 到 10 個）送出 `inputMessageDocument`／`inputMessagePhoto`（`inputFileLocal`），收集暫時 id 後等待結果並產生報告；某組送出時拋錯就停止送後面的組。驗證：`swift build` 通過；需要真實 TDLib 的行為以 spec 中 `No executable check:` 的理由記錄，不寫自動化測試。[after: 1.3, 2.2, 2.3]（Requirement: File sending follows the client's existing chat and lifecycle rules）
-- [ ] 3.2 MCP 工具 `send_document`、`send_photo`：工具定義（參數、描述含「cannot be recalled」）、參數解析（`paths` 非空、`timeout_seconds` 1 到 1800、預設 300）、檢查失敗回 MCP 錯誤；既有工具名單測試（以 `XCTAssertEqual` 比對完整名單）加入兩個名稱。驗證：測試 Example「Tool list includes both file-sending tools」「Timeout outside 1 to 1800 is refused」「Held TDLib refuses send_document and send_photo」（TDLib 被占用時的路由已由「不在 `localReaderTools` 就回 `tdlib_in_use`」涵蓋；依設計「既有 spec 的列舉不改，由新 capability 明文綁定」，不改 lifecycle 與 lib 的既有 spec），帶標記，`swift test` 通過。[after: 3.1]（Requirement: File-sending tools are offered; File sending follows the client's existing chat and lifecycle rules）
+- [x] 3.2 MCP 工具 `send_document`、`send_photo`：工具定義（參數、描述含「cannot be recalled」）、參數解析（`paths` 非空、`timeout_seconds` 1 到 1800、預設 300）、檢查失敗回 MCP 錯誤；既有工具名單測試（以 `XCTAssertEqual` 比對完整名單）加入兩個名稱。驗證：測試 Example「Tool list includes both file-sending tools」「Timeout outside 1 to 1800 is refused」「Held TDLib refuses send_document and send_photo」（TDLib 被占用時的路由已由「不在 `localReaderTools` 就回 `tdlib_in_use`」涵蓋；依設計「既有 spec 的列舉不改，由新 capability 明文綁定」，不改 lifecycle 與 lib 的既有 spec），帶標記，`swift test` 通過。[after: 3.1]（Requirement: File-sending tools are offered; File sending follows the client's existing chat and lifecycle rules）
 
 ## 4. CLI 與文件
 

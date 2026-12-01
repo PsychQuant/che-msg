@@ -284,6 +284,24 @@ public final class CheTelegramAllMCPServer {
                  ],
                  required: ["chat_id", "text"]),
 
+            tool("send_document",
+                 description: "Send local files from your own account as documents: the original files, not compressed. "
+                    + "Paths must be absolute paths to regular files; credential directories and this server's data "
+                    + "directory are refused, and if any path is refused nothing is sent. More than 10 files are sent "
+                    + "as albums of up to 10, in order; the caption goes on the first file. Waits for each file's "
+                    + "result and reports it per file. Sent files cannot be recalled.",
+                 properties: sendFilesProperties(photo: false),
+                 required: ["chat_id", "paths"]),
+
+            tool("send_photo",
+                 description: "Send local images from your own account as photos, compressed by Telegram unless "
+                    + "compress is false (then sent as original files). Every path must be an image, or nothing is "
+                    + "sent. An image over 10 MB, over 10000 px in width plus height, or with an aspect ratio over 20 "
+                    + "is sent as a file instead, noted in its result. Same path rules, grouping, caption and "
+                    + "per-file results as send_document. Sent files cannot be recalled.",
+                 properties: sendFilesProperties(photo: true),
+                 required: ["chat_id", "paths"]),
+
             tool("edit_message",
                  description: "Edit a message you sent",
                  properties: [
@@ -649,6 +667,14 @@ public final class CheTelegramAllMCPServer {
                 }
                 result = try await tdlib.sendMessage(chatId: ids.chatId, text: text, replyToMessageId: ids.replyToMessageId)
 
+            case "send_document", "send_photo":
+                let request = try parseSendFilesArgs(args, photo: name == "send_photo")
+                let files = try SendFileCheck.check(request.paths)
+                result = try await tdlib.sendFiles(
+                    chatId: request.chatId, files: files, kind: request.kind, caption: request.caption,
+                    replyToMessageId: request.replyToMessageId, timeout: .seconds(request.timeoutSeconds)
+                ).json()
+
             case "edit_message":
                 let ids = try parseChatMessageIds(args)
                 guard let text = args["text"]?.stringValue else {
@@ -846,6 +872,24 @@ public final class CheTelegramAllMCPServer {
             "type": .string(type),
             "description": .string(description)
         ])
+    }
+
+    private static func sendFilesProperties(photo: Bool) -> [String: Value] {
+        var properties: [String: Value] = [
+            "chat_id": prop("integer", "Chat ID"),
+            "paths": .object([
+                "type": .string("array"),
+                "description": .string("Absolute paths of the files to send, in order (1 or more)"),
+                "items": .object(["type": .string("string")]),
+            ]),
+            "caption": prop("string", "Optional: text sent with the first file"),
+            "reply_to_message_id": prop("integer", "Optional: message ID the first file replies to"),
+            "timeout_seconds": prop("integer", "Optional: how long to wait for the send results, 1 to 1800 (default 300)"),
+        ]
+        if photo {
+            properties["compress"] = prop("boolean", "Optional: false sends the images as original files (default true)")
+        }
+        return properties
     }
 
     private static func arrayOfIntsProp(_ description: String) -> Value {

@@ -8,7 +8,7 @@ final class CheTelegramAllMCPTests: XCTestCase {
 
     func testToolCount() {
         let tools = CheTelegramAllMCPServer.defineTools()
-        XCTAssertEqual(tools.count, 30)
+        XCTAssertEqual(tools.count, 32)
     }
 
     func testAllExpectedToolsExist() {
@@ -36,6 +36,8 @@ final class CheTelegramAllMCPTests: XCTestCase {
             "dump_chat_to_markdown",
             // Archive (#69)
             "archive_chat_to_markdown", "download_message_media",
+            // File sending (#116)
+            "send_document", "send_photo",
         ]
 
         XCTAssertEqual(names, expected, "Tool set mismatch")
