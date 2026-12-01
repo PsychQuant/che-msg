@@ -73,12 +73,14 @@ Answers from read tools may carry a second text item starting `sync: not-synced`
 | Tool | Purpose |
 |------|---------|
 | `send_message` | Send text to a chat |
+| `send_document` | Send local files as documents (original files; absolute paths; albums of up to 10) |
+| `send_photo` | Send local images as photos (compressed unless `compress: false`; oversized images go as files) |
 | `edit_message` | Edit your own sent message |
 | `forward_messages` | Forward between chats |
 | `delete_messages` | Delete messages |
 | `mark_as_read` | Mark messages read |
 
-> ⚠️ **CRITICAL**: Always confirm with the user before `send_message`, `edit_message`, `delete_messages`, or `forward_messages`. These actions show up in real conversations and cannot always be undone.
+> ⚠️ **CRITICAL**: Always confirm with the user before `send_message`, `send_document`, `send_photo`, `edit_message`, `delete_messages`, or `forward_messages`. These actions show up in real conversations and cannot always be undone.
 
 #### Group management
 | Tool | Purpose |

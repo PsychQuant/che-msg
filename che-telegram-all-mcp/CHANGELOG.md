@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- `send_document` and `send_photo` send local files from your own account: one or more absolute paths, the caption on the first file, more than 10 files as albums of up to 10 in order, photos compressed unless `compress` is false, and an image outside Telegram's compressed-photo limits sent as a file and noted. Each file's result (`sent`, `failed`, `deleted`, or `unconfirmed` after `timeout_seconds`, default 300) is reported per file. Paths inside the server's data directory or the credential directories (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, `~/Library/Keychains`, `~/.config/gh`, `GH_CONFIG_DIR`) are refused, and if any path is refused nothing is sent ([#116](https://github.com/PsychQuant/che-msg/issues/116)).
+- `telegram-all send` takes `--file` (repeatable), `--photo`, `--no-compress` and `--timeout`; with `--file` the text is the caption ([#116](https://github.com/PsychQuant/che-msg/issues/116)).
+
 ### Changed
 - **Behavior change:** the binary runs on macOS 26 or later; the deployment target was macOS 13 ([#91](https://github.com/PsychQuant/che-msg/issues/91)). With a target below macOS 26, Xcode 26 and later link `@rpath/libswiftCompatibilitySpan.dylib` into the binary (swift-collections' `RigidDeque` uses `OutputSpan`); macOS 26 has that library built in, and the release does not ship it. The `v0.8.0` and `v0.9.0` binaries declare macOS 13 but load it, so on macOS 13–15 they most likely do not start unless Xcode 26 or later is installed (not tested on those systems); the stated minimum is now the one the binary has. The TDLibFramework 1.8.60 objects it links are built for macOS 15; with the macOS 13 target the linker warned about each of them (494 warnings in an arm64 build).
 - `get_chat_history` and `dump_chat_to_markdown` check their arguments before opening TDLib: a call with a missing `chat_id` / `output_path`, a bad date or `max_messages` over the cap is answered with that error at once, without holding TDLib or waiting up to 30 s for its login, and before `tdlib_in_use` or a login error ([#27](https://github.com/PsychQuant/che-msg/issues/27)).

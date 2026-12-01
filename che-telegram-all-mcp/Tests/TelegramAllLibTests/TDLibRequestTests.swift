@@ -78,7 +78,7 @@ final class TDLibRequestTests: XCTestCase {
     private let methodsWithAChatId: Set<String> = [
         "getChat", "getChatHistory", "searchMessages", "sendMessage", "editMessage", "deleteMessages",
         "forwardMessages", "getChatMembers", "pinMessage", "unpinMessage", "setChatTitle",
-        "setChatDescription", "addChatMember", "markAsRead", "page", "message",
+        "setChatDescription", "addChatMember", "markAsRead", "page", "message", "sendFiles",
     ]
 
     /// Each method in TelegramAllLib that takes a chat id (any `…chatId: Int64` / `…ChatId:

@@ -227,6 +227,8 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 | `get_chat_history` | Read message history (single page, thin wrapper) |
 | `dump_chat_to_markdown` | Export full chat history to a `.md` file (auto-paginates + date filter + sender resolve + Markdown format). Writes to `output_path` — absolute, ending in `.md`, no `..` component, inside `CHE_TELEGRAM_ALL_EXPORT_ROOT` when that is set — replacing an existing file, and returns summary metadata. |
 | `send_message` | Send a text message |
+| `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result |
+| `send_photo` | Send local images as photos (compressed unless `compress` is false; oversized images go as files); same rules as `send_document` |
 | `edit_message` | Edit your message |
 | `delete_messages` | Delete messages |
 | `forward_messages` | Forward messages |

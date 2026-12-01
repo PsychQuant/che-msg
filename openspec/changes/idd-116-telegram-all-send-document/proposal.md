@@ -24,8 +24,9 @@
 
 ## Impact
 
-- 程式：che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift（傳檔方法、處理送出結果的 update）、新的 TelegramAllLib 檔案（路徑檢查、送出計畫、送出結果的等待）、che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift 與 HandlerArgs.swift（兩支工具）、che-telegram-all-mcp/Sources/telegram-all/TelegramAllCLI.swift（`send` 附檔）。
+- 程式：che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift（update callback 讀送出結果）、新的 TelegramAllLib 檔案（路徑檢查、送出計畫、送出結果的等待與報告、`TDLibClient` 的傳檔方法）、che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift 與 HandlerArgs.swift（兩支工具）、che-telegram-all-mcp/Sources/telegram-all/TelegramAllCLI.swift（`send` 附檔）。
 - 測試：che-telegram-all-mcp/Tests 底下的工具名單、routing、sync note 測試，以及新功能的測試。
-- 文件：plugins/che-telegram-mcp/README.md、plugins/che-telegram-mcp/skills/send/SKILL.md。
+- 文件：plugins/che-telegram-mcp/README.md、plugins/che-telegram-mcp/skills/send/SKILL.md、plugins/che-telegram-mcp/skills/telegram-messaging/SKILL.md、che-telegram-all-mcp/README.md、che-telegram-all-mcp/CHANGELOG.md、README.md（工具數）。
+- 套件：新增測試 target `TelegramAllCLITests`（依賴 `telegram-all` 可執行檔 target，測 `send` 的參數解析）。
 - 既有規則不變：TDLib 被其他程序占用時，新工具與 `send_message` 一樣回 `tdlib_in_use`；新工具是改變資料的工具，不附未同步提示。
 - 依賴不變（TDLibKit 1.5.2-tdlib-1.8.60-cb863c16）。

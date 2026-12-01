@@ -91,9 +91,9 @@ final class SendFileToolsTests: XCTestCase {
     }
 
     func testARefusedPathNamesThePathAndTheReason() {
-        let result = toolErrorResult(SendFileCheckError(path: "/Users/x/.ssh/id", reason: .inProtectedDirectory))
+        let result = toolErrorResult(SendFileCheckError(path: "/tmp/x/.ssh/id", reason: .inProtectedDirectory))
         guard case .text(let text, _, _)? = result.content.first else { return XCTFail("\(result)") }
-        XCTAssertEqual(text, "Error: in a protected directory: /Users/x/.ssh/id")
+        XCTAssertEqual(text, "Error: in a protected directory: /tmp/x/.ssh/id")
         XCTAssertEqual(result.isError, true)
     }
 }

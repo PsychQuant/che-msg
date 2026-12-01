@@ -35,7 +35,7 @@
 
 ### 先到的結果先暫存
 
-update 由 TDLib 的接收執行緒送進 `handleUpdate`，可能比工具拿到暫時 id、開始等待更早。waiter 對尚未有人等待的 id 也先記下結果，等待開始時直接取用。為避免與本工具無關的訊息（例如 `send_message` 的結果）無限累積，記下超過 1 小時仍沒人取用的結果會在下一次 `record` 時清掉。
+update 由 TDLib 的接收執行緒送進 client 的 update callback，可能比工具拿到暫時 id、開始等待更早。waiter 對尚未有人等待的 id 也先記下結果，等待開始時直接取用。為避免與本工具無關的訊息（例如 `send_message` 的結果）無限累積，記下超過 1 小時仍沒人取用的結果會在下一次 `record` 時清掉。
 
 ### update 路由加在 client 的 update callback，以最小解碼器讀送出結果
 
@@ -74,7 +74,7 @@ plugin README 與 `send` skill 原本點名 `send_message` 不預先核准、建
 
 **範圍：**
 
-- 範圍內：上列兩支工具、CLI `send --file`、`handleUpdate` 的三種 update、README 與 `send` skill 的清單、對應測試。
+- 範圍內：上列兩支工具（參數在開啟 TDLib 之前檢查，同 #27 的既有工具）、CLI `send --file`、client update callback 讀三種送出結果、plugin README、`send` 與 `telegram-messaging` skill 的清單、server README 與 CHANGELOG、對應測試。
 - 範圍外：`send_message` 的等待（#130）、影片與音訊的專屬送法、真實傳送的自動化測試、簽章發布（已安裝的 binary 要等發布才有新工具）。
 
 ## Risks / Trade-offs
