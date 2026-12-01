@@ -1,0 +1,111 @@
+import XCTest
+@testable import TelegramAllLib
+
+/// Paths are checked before anything is sent (PsychQuant/che-msg#116): only
+/// absolute paths to existing regular files outside the closed list of
+/// protected directories pass, symlinks resolved, letter case ignored.
+final class SendFileCheckTests: XCTestCase {
+    private var home: String!
+
+    override func setUpWithError() throws {
+        home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("send-file-check-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(atPath: home)
+    }
+
+    private func makeFile(_ relative: String, bytes: Int = 4) throws -> String {
+        let path = home + "/" + relative
+        try FileManager.default.createDirectory(
+            atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: Data(repeating: 0x41, count: bytes)))
+        return path
+    }
+
+    private func rejection(_ paths: [String], environment: [String: String] = [:]) -> SendFileCheckError? {
+        do {
+            _ = try SendFileCheck.check(paths, home: home, environment: environment)
+            return nil
+        } catch let error as SendFileCheckError {
+            return error
+        } catch {
+            XCTFail("unexpected error \(error)")
+            return nil
+        }
+    }
+
+    // spec-example: telegram-file-sending / A path under the ssh directory is refused
+    func testAPathUnderTheSSHDirectoryIsRefused() throws {
+        let notes = try makeFile("notes.txt")
+        let key = try makeFile(".ssh/id_ed25519")
+        XCTAssertEqual(rejection([notes, key]), SendFileCheckError(path: key, reason: .inProtectedDirectory))
+    }
+
+    // spec-example: telegram-file-sending / A symlink into the server data directory is refused
+    func testASymlinkIntoTheServerDataDirectoryIsRefused() throws {
+        let binlog = try makeFile("Library/Application Support/che-telegram-all-mcp/tdlib/td.binlog")
+        let link = home + "/Desktop/db"
+        try FileManager.default.createDirectory(atPath: home + "/Desktop", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: binlog)
+        XCTAssertEqual(rejection([link]), SendFileCheckError(path: link, reason: .inProtectedDirectory))
+    }
+
+    // spec-example: telegram-file-sending / Letter case does not get past the list
+    func testLetterCaseDoesNotGetPastTheList() throws {
+        let key = try makeFile(".SSH/key")
+        XCTAssertEqual(rejection([key]), SendFileCheckError(path: key, reason: .inProtectedDirectory))
+    }
+
+    // spec-example: telegram-file-sending / Non-file entries are refused
+    func testNonFileEntriesAreRefused() throws {
+        let missing = home + "/missing.txt"
+        let cases: [(String, SendFileRejection)] = [
+            ("relative/file.txt", .notAbsolute),
+            (missing, .notFound),
+            (home, .notARegularFile),
+        ]
+        for (entry, reason) in cases {
+            XCTAssertEqual(rejection([entry]), SendFileCheckError(path: entry, reason: reason), entry)
+        }
+    }
+
+    func testReasonsReadAsTheSpecWritesThem() {
+        XCTAssertEqual(SendFileRejection.notAbsolute.rawValue, "not absolute")
+        XCTAssertEqual(SendFileRejection.notFound.rawValue, "not found")
+        XCTAssertEqual(SendFileRejection.notARegularFile.rawValue, "not a regular file")
+        XCTAssertEqual(SendFileRejection.inProtectedDirectory.rawValue, "in a protected directory")
+        XCTAssertEqual(SendFileRejection.notAnImage.rawValue, "not an image")
+    }
+
+    func testEveryListedDirectoryIsProtected() throws {
+        for relative in [".gnupg/k", ".aws/credentials", ".kube/config", ".docker/config.json",
+                         "Library/Keychains/login.keychain-db", ".config/gh/hosts.yml"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .inProtectedDirectory), relative)
+        }
+    }
+
+    func testGHConfigDirIsProtectedOnlyWhenSetAndNotEmpty() throws {
+        let token = try makeFile("custom-gh/hosts.yml")
+        XCTAssertNil(rejection([token]))
+        XCTAssertNil(rejection([token], environment: ["GH_CONFIG_DIR": ""]))
+        XCTAssertEqual(rejection([token], environment: ["GH_CONFIG_DIR": home + "/custom-gh"]),
+                       SendFileCheckError(path: token, reason: .inProtectedDirectory))
+    }
+
+    func testANameThatOnlyStartsLikeAProtectedDirectoryPasses() throws {
+        let file = try makeFile(".sshx/notes.txt")
+        XCTAssertNil(rejection([file]))
+    }
+
+    func testAcceptedFilesKeepInputOrderAndSize() throws {
+        let a = try makeFile("a.txt", bytes: 3)
+        let b = try makeFile("b.txt", bytes: 5)
+        let checked = try SendFileCheck.check([b, a], home: home, environment: [:])
+        XCTAssertEqual(checked.map(\.path), [b, a])
+        XCTAssertEqual(checked.map(\.byteCount), [5, 3])
+    }
+}
