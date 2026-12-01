@@ -96,6 +96,22 @@ final class SendFileCheckTests: XCTestCase {
                        SendFileCheckError(path: token, reason: .inProtectedDirectory))
     }
 
+    /// `/System/Volumes/Data` + a path on the data volume names the same
+    /// directory through an APFS firmlink, under a different string that
+    /// `realpath` keeps; the check compares directory identity, not text.
+    func testTheDataVolumeAliasOfAProtectedDirectoryIsRefused() throws {
+        let key = try makeFile(".ssh/id_ed25519")
+        let resolved = try XCTUnwrap(realpath(key, nil).map { pointer -> String in
+            defer { free(pointer) }
+            return String(cString: pointer)
+        })
+        let alias = "/System/Volumes/Data" + resolved
+        guard FileManager.default.fileExists(atPath: alias) else {
+            throw XCTSkip("no data-volume alias for \(resolved) on this system")
+        }
+        XCTAssertEqual(rejection([alias]), SendFileCheckError(path: alias, reason: .inProtectedDirectory))
+    }
+
     func testANameThatOnlyStartsLikeAProtectedDirectoryPasses() throws {
         let file = try makeFile(".sshx/notes.txt")
         XCTAssertNil(rejection([file]))
