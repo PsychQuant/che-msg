@@ -58,7 +58,7 @@ che-msg/
 │   └── telegram-bot/               #   CLI tool (6 commands)
 ├── che-telegram-all-mcp/           # Telegram personal account via TDLib
 │   ├── TelegramAllLib/             #   TDLib wrapper library
-│   ├── CheTelegramAllMCP/          #   MCP Server (30 tools)
+│   ├── CheTelegramAllMCP/          #   MCP Server (32 tools)
 │   └── telegram-all/               #   CLI tool (10 commands)
 ├── che-slack-mcp/                  # Slack, signed in as you (browser session)
 │   ├── SlackWebLib/                #   Slack Web API client (Foundation only)

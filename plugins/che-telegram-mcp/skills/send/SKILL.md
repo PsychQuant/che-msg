@@ -1,8 +1,8 @@
 ---
 name: send
-description: Send a Telegram message to a chat
+description: Send a Telegram message or local files to a chat
 disable-model-invocation: true
-argument-hint: "[chat] [message]"
+argument-hint: "[chat] [message] [files]"
 allowed-tools:
   - mcp__plugin_che-telegram-mcp_telegram-all__auth_status
   - mcp__plugin_che-telegram-mcp_telegram-all__search_chats
@@ -12,7 +12,10 @@ allowed-tools:
 
 1. Check `auth_status` — must be "ready"
 2. If user didn't specify a chat ID, use `search_chats` to find the target chat by name
-3. Confirm the recipient and message content with the user before sending
-4. Use `send_message` to send
+3. Confirm the recipient, the message and every file path with the user before sending
+4. Send:
+   - text only: `send_message`
+   - files: `send_document` (original files) or `send_photo` (photos, compressed by Telegram; pass `compress: false` when the user wants originals). Paths must be absolute. Put the message in `caption`: it goes on the first file. More than 10 files go out as albums of up to 10, in order.
+5. Report the result. For files, report each file's `status`; for an `unconfirmed` file, tell the user to check the chat before sending it again, since it may already have arrived.
 
-**Always confirm before sending** — messages cannot be unsent from the recipient's view.
+**Always confirm before sending** — messages and files cannot be unsent from the recipient's view.

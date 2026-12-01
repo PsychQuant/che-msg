@@ -197,22 +197,22 @@ Each skill's `allowed-tools` lets Claude call the listed tools **without a permi
 | `auth` | `auth_status`, `auth_run`, `auth_set_parameters`, `auth_send_phone`, `auth_send_code`, `auth_send_password` | **`logout`** — it resets the local session, so Claude asks you first |
 | `chats` | `auth_status`, `get_chats` | — |
 | `search` | `auth_status`, `search_chats`, `search_messages`, `get_chat_history` | — |
-| `send` | `auth_status`, `search_chats` | **`send_message`** — a sent message cannot be recalled, so it is left out on purpose |
+| `send` | `auth_status`, `search_chats` | **`send_message`**, **`send_document`**, **`send_photo`** — sent messages and files cannot be recalled, so they are left out on purpose |
 | `archive-telegram` | `auth_status` | **`archive_chat_to_markdown`**, **`download_message_media`** — they write files, so they keep their prompt |
 
 `archive-telegram-search` pre-approves nothing and calls no MCP tool: it runs its bundled search script through Bash, which asks under your normal permission settings, so you see each search before it reads the archive.
 
 For `auth` this mostly covers the first turn: once Claude asks for the SMS code (or, without the Keychain items, the phone number or the 2FA password) and you reply, the grant has already cleared, so the `auth_run` call that sends it, and any step tool, goes through your normal permission settings unless you re-invoke `/che-telegram-mcp:auth` with the value.
 
-Leaving `send_message` out means it goes through your normal [permission settings](https://code.claude.com/docs/en/permissions). If you want to be asked before Claude sends or changes anything, whatever mode you are in, add ask rules to `permissions.ask` in your settings: Claude Code never auto-approves a tool matched by an explicit ask rule, not even in auto or `bypassPermissions` mode, and in `dontAsk` mode it refuses the call instead of asking. Hooks can still approve such a call without asking you: for example a `PermissionRequest` hook — in your settings, in a plugin's `hooks.json`, or in a skill's or agent's frontmatter — can answer the prompt, and an installed mod that handles `tool.check` can approve the call (permissions docs, *Extend permissions with hooks*; permission-modes docs).
+Leaving `send_message`, `send_document` and `send_photo` out means they go through your normal [permission settings](https://code.claude.com/docs/en/permissions). If you want to be asked before Claude sends or changes anything, whatever mode you are in, add ask rules to `permissions.ask` in your settings: Claude Code never auto-approves a tool matched by an explicit ask rule, not even in auto or `bypassPermissions` mode, and in `dontAsk` mode it refuses the call instead of asking. Hooks can still approve such a call without asking you: for example a `PermissionRequest` hook — in your settings, in a plugin's `hooks.json`, or in a skill's or agent's frontmatter — can answer the prompt, and an installed mod that handles `tool.check` can approve the call (permissions docs, *Extend permissions with hooks*; permission-modes docs).
 
-- `/che-telegram-mcp:send` does not tie itself to one server, so cover `send_message` on both: `mcp__plugin_che-telegram-mcp_telegram-all__send_message` and `mcp__plugin_che-telegram-mcp_telegram-bot__send_message`.
+- `/che-telegram-mcp:send` does not tie itself to one server, so cover `send_message` on both: `mcp__plugin_che-telegram-mcp_telegram-all__send_message` and `mcp__plugin_che-telegram-mcp_telegram-bot__send_message`. It also sends local files from your own account, so cover `mcp__plugin_che-telegram-mcp_telegram-all__send_document` and `mcp__plugin_che-telegram-mcp_telegram-all__send_photo` too.
 - The other tools that send, change or delete something — and that `telegram-messaging` can reach from a natural-language request — need ask rules of their own. On `telegram-all`: everything in the Write, Manage and Group lists below, plus `logout`, `dump_chat_to_markdown`, `archive_chat_to_markdown` and `download_message_media` (they write files) and the Auth list's login steps — `auth_run`, `auth_set_parameters`, `auth_send_phone`, `auth_send_code` and `auth_send_password` — which send codes and change the login. On `telegram-bot`: every tool except `get_me`, `get_chat`, `get_chat_administrators`, `get_chat_member_count`, `get_chat_member` and `get_my_commands` (`get_updates` with an offset drops pending updates for good).
 - Or add a whole-server rule, `mcp__plugin_che-telegram-mcp_telegram-all` or `mcp__plugin_che-telegram-mcp_telegram-bot`, to be asked for every call to that server, reads and the skills' pre-approved lookups included.
 
 Without such a rule, what happens depends on the [permission mode](https://code.claude.com/docs/en/permission-modes) and your allow rules:
 
-- **Manual** (config value `default`) and `acceptEdits`: Claude Code asks before sending, unless an allow rule matches `send_message`.
+- **Manual** (config value `default`) and `acceptEdits`: Claude Code asks before sending, unless an allow rule matches the sending tool.
 - **auto**: a classifier reviews the call instead of you, and there is normally no prompt; an allow rule that matches skips the classifier too. Auto falls back to asking after repeated classifier blocks. Auto is the mode interactive terminal and VS Code sessions start in unless you configure another: on every plan and provider since Claude Code v2.1.284 per the changelog (the permission-modes page says v2.1.283), and earlier on Pro, Max and Team plans.
 - `bypassPermissions`: no prompt.
 - `dontAsk`: the call is refused unless an allow rule matches it; with one, it is sent without a prompt.
@@ -294,13 +294,13 @@ The skill turns your request into filters — text terms (all must occur, case-i
 
 ## Available Tools
 
-### `telegram-all` (Personal Account, TDLib) — 30 tools
+### `telegram-all` (Personal Account, TDLib) — 32 tools
 
 **Auth (6)**: `auth_status`, `auth_run`, `auth_set_parameters`, `auth_send_phone`, `auth_send_code`, `auth_send_password`
 
 **Read (8)**: `get_me`, `get_chats`, `get_chat`, `get_chat_history`, `search_chats`, `search_messages`, `get_chat_members`, `get_contacts`
 
-**Write (5)**: `send_message`, `edit_message`, `delete_messages`, `forward_messages`, `mark_as_read`
+**Write (7)**: `send_message`, `send_document`, `send_photo`, `edit_message`, `delete_messages`, `forward_messages`, `mark_as_read`
 
 **Manage (4)**: `pin_message`, `unpin_message`, `set_chat_title`, `set_chat_description`
 

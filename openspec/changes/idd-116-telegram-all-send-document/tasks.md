@@ -18,4 +18,4 @@
 ## 4. CLI 與文件
 
 - [x] 4.1 CLI 與 MCP 共用同一套送出流程：`telegram-all send` 加入可重複的 `--file`、`--photo`、`--no-compress`（只能搭配 `--photo`）、`--timeout`；有 `--file` 時文字成為選填的 caption，沒有 `--file` 時維持原本的文字訊息。驗證：解析測試 Example「send parses repeated file options」「send without text or files is a usage error」，帶 `spec-example: telegram-all-cli / <Example title>` 標記，`swift test` 通過。[after: 3.1]（Requirement: CLI send attaches files）
-- [ ] 4.2 送出確認的清單寫進 README 與 send skill：plugin README 與 `send` skill 在點名 `send_message` 不預先核准、建議 ask 規則的地方，以完整工具名稱加入 `send_document` 與 `send_photo`，並說明傳出的檔案收不回。驗證：測試 Example「README ask-rule list names both file-sending tools」讀取 README 檢查兩個完整工具名稱，帶標記，`swift test` 通過。（Requirement: The send skill and README keep file sending behind confirmation）
+- [x] 4.2 送出確認的清單寫進 README 與 send skill：plugin README 與 `send` skill 在點名 `send_message` 不預先核准、建議 ask 規則的地方，以完整工具名稱加入 `send_document` 與 `send_photo`，並說明傳出的檔案收不回。驗證：測試 Example「README ask-rule list names both file-sending tools」讀取 README 檢查兩個完整工具名稱，帶標記，`swift test` 通過。（Requirement: The send skill and README keep file sending behind confirmation）

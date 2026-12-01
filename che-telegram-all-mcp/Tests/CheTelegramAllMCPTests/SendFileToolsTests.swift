@@ -73,6 +73,23 @@ final class SendFileToolsTests: XCTestCase {
         XCTAssertThrowsError(try parseSendFilesArgs(raw, photo: true))
     }
 
+    /// The plugin README, from this file's location in the repository.
+    private static let pluginDirectory = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("plugins/che-telegram-mcp")
+
+    // spec-example: telegram-file-sending / README ask-rule list names both file-sending tools
+    func testREADMEAskRuleListNamesBothFileSendingTools() throws {
+        let readme = try String(contentsOf: Self.pluginDirectory.appendingPathComponent("README.md"), encoding: .utf8)
+        for tool in ["send_document", "send_photo"] {
+            XCTAssertTrue(readme.contains("mcp__plugin_che-telegram-mcp_telegram-all__" + tool), tool)
+        }
+        let skill = try String(contentsOf: Self.pluginDirectory.appendingPathComponent("skills/send/SKILL.md"), encoding: .utf8)
+        XCTAssertTrue(skill.contains("send_document") && skill.contains("send_photo"))
+        XCTAssertFalse(skill.contains("telegram-all__send_document") || skill.contains("telegram-all__send_photo"),
+                       "the send skill must not pre-approve the file-sending tools")
+    }
+
     func testARefusedPathNamesThePathAndTheReason() {
         let result = toolErrorResult(SendFileCheckError(path: "/Users/x/.ssh/id", reason: .inProtectedDirectory))
         guard case .text(let text, _, _)? = result.content.first else { return XCTFail("\(result)") }
