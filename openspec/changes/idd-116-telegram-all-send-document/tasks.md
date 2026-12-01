@@ -8,7 +8,7 @@
 
 - [x] 2.1 送出結果的等待以暫時訊息 id 對應：`SendResultWaiter` actor 記錄 `sent`／`failed`／`deleted`，對一組 id 等待並在逾時時回 `unconfirmed`；先到的結果先暫存，超過 1 小時沒人取用的在下一次記錄時清掉。驗證：測試 Example「Result before registration is matched」「Missing result becomes unconfirmed at the timeout」「Failure and deletion are matched to their files」，帶標記，`swift test` 通過。（Requirement: The tools wait for each file's send result）
 - [x] 2.2 update 路由加在 client 的 update callback，以最小解碼器讀送出結果：`updateMessageSendSucceeded`、`updateMessageSendFailed`、`updateDeleteMessages`（`from_cache` 為 false）轉給 waiter，其他 update 照舊交給 `handleUpdate`。驗證：測試 Example「Send-result update JSON is read by the send-result reader」，帶標記，`swift test` 通過。[after: 2.1]（Requirement: The tools wait for each file's send result）
-- [ ] 2.3 工具回傳不因個別檔案失敗而成為錯誤：`SendReport` 依輸入順序列出每個檔案的 `status`、`sent_as`、`message_id`、`fallback_reason`、`error`、`note`，加上 `summary` 計數；某組被拒絕時該組與之後各組記為 `failed`。驗證：測試 Example「Mixed outcome report keeps input order」，帶標記，`swift test` 通過。[after: 2.1]（Requirement: Results are reported per file）
+- [x] 2.3 工具回傳不因個別檔案失敗而成為錯誤：`SendReport` 依輸入順序列出每個檔案的 `status`、`sent_as`、`message_id`、`fallback_reason`、`error`、`note`，加上 `summary` 計數；某組被拒絕時該組與之後各組記為 `failed`。驗證：測試 Example「Mixed outcome report keeps input order」，帶標記，`swift test` 通過。[after: 2.1]（Requirement: Results are reported per file）
 
 ## 3. TDLib 送出與 MCP 工具
 
