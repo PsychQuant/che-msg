@@ -72,6 +72,7 @@ internal func preflightArgumentError(name: String, arguments args: [String: Valu
         switch name {
         case "get_chat_history": _ = try parseGetChatHistoryArgs(args)
         case "dump_chat_to_markdown": _ = try parseDumpChatToMarkdownArgs(args)
+        case "send_document", "send_photo": _ = try parseSendFilesArgs(args, photo: name == "send_photo")
         default: return nil
         }
         return nil

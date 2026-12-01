@@ -76,6 +76,7 @@ final class ToolRoutingTests: XCTestCase {
         case "dump_chat_to_markdown":
             return ["chat_id": .int(777), "output_path": .string(cache.appendingPathComponent("chat.md").path)]
         case "get_user": return ["user_id": .int(1001)]
+        case "send_document", "send_photo": return ["chat_id": .int(777), "paths": .array([.string("/etc/hosts")])]
         default: return [:]
         }
     }
@@ -270,6 +271,10 @@ final class ToolRoutingTests: XCTestCase {
              "Error: Date format invalid: expected YYYY-MM-DD, got \"17-04-2026\""),
             ("dump_chat_to_markdown", ["chat_id": .int(777)], "Error: output_path is required"),
             ("dump_chat_to_markdown", ["output_path": output], "Error: chat_id is required"),
+            ("send_document", ["chat_id": .int(777)],
+             "Error: paths is required: an array of 1 or more absolute file paths"),
+            ("send_photo", ["chat_id": .int(777), "paths": .array([.string("/tmp/a.png")]), "timeout_seconds": .int(0)],
+             "Error: timeout_seconds must be between 1 and 1800; got 0"),
         ]
         for c in cases {
             let result = preflightArgumentError(name: c.tool, arguments: c.args)
