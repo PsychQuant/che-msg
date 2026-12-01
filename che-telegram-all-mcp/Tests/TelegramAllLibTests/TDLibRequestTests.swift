@@ -88,6 +88,7 @@ final class TDLibRequestTests: XCTestCase {
     /// The signature runs to the line that opens the body, which ends at the closing brace at the
     /// declaration's indentation; a method written on one line has no line of its own for the
     /// call and fails.
+    // spec-example: telegram-file-sending / sendFiles loads the chat before its first request
     func testEveryMethodWithAChatIdLoadsTheChatFirst() throws {
         let declaration = try NSRegularExpression(
             pattern: #"^(\s*)(?:(?:public|private|internal|fileprivate|static|override|final|@\w+)\s+)*func\s+(\w+)"#)
