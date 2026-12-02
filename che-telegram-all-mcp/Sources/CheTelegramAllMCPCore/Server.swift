@@ -286,8 +286,10 @@ public final class CheTelegramAllMCPServer {
 
             tool("send_document",
                  description: "Send local files from your own account as documents: the original files, not compressed. "
-                    + "Paths must be absolute paths to regular files; credential directories and this server's data "
-                    + "directory are refused, and if any path is refused nothing is sent. More than 10 files are sent "
+                    + "Paths must be absolute paths to regular files; credential and browser data directories, "
+                    + "~/.config, this server's data directory, home-directory credential files (.netrc, "
+                    + ".git-credentials, .npmrc, .pypirc) and .env files are refused, and if any path is refused "
+                    + "nothing is sent. More than 10 files are sent "
                     + "as albums of up to 10, in order; the caption goes on the first file. Waits for each file's "
                     + "result and reports it per file. Sent files cannot be recalled.",
                  properties: sendFilesProperties(photo: false),
