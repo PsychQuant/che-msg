@@ -6,4 +6,4 @@
 
 ## 2. 描述與文件
 
-- [ ] 2.1 兩支工具的描述寫出受保護的憑證檔與 `.env`，CHANGELOG 的 Unreleased 條目改列新的清單。驗證：`swift test` 通過（工具定義測試仍檢查「cannot be recalled」），內容審閱 CHANGELOG 與描述一致。（Requirement: Paths are checked before anything is sent）[after: 1.3]
+- [x] 2.1 兩支工具的描述寫出受保護的憑證檔與 `.env`，CHANGELOG 的 Unreleased 條目改列新的清單。驗證：`swift test` 通過（工具定義測試仍檢查「cannot be recalled」），內容審閱 CHANGELOG 與描述一致。（Requirement: Paths are checked before anything is sent）[after: 1.3]
