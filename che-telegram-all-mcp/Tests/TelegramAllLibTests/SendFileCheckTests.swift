@@ -78,6 +78,7 @@ final class SendFileCheckTests: XCTestCase {
         XCTAssertEqual(SendFileRejection.notARegularFile.rawValue, "not a regular file")
         XCTAssertEqual(SendFileRejection.inProtectedDirectory.rawValue, "in a protected directory")
         XCTAssertEqual(SendFileRejection.notAnImage.rawValue, "not an image")
+        XCTAssertEqual(SendFileRejection.protectedFile.rawValue, "protected file")
     }
 
     func testEveryListedDirectoryIsProtected() throws {
@@ -128,6 +129,19 @@ final class SendFileCheckTests: XCTestCase {
             let file = try makeFile(relative)
             XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .inProtectedDirectory), relative)
         }
+    }
+
+    // spec-example: telegram-file-sending / A credential file in the home directory is refused
+    func testACredentialFileInTheHomeDirectoryIsRefused() throws {
+        for name in [".netrc", ".git-credentials", ".npmrc", ".pypirc"] {
+            let file = try makeFile(name)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .protectedFile), name)
+        }
+        let link = home + "/Desktop/netrc-copy"
+        try FileManager.default.createDirectory(atPath: home + "/Desktop", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: home + "/.netrc")
+        XCTAssertEqual(rejection([link]), SendFileCheckError(path: link, reason: .protectedFile))
+        XCTAssertNil(rejection([try makeFile("projects/.npmrc")]))
     }
 
     func testANameThatOnlyStartsLikeAProtectedDirectoryPasses() throws {
