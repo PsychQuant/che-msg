@@ -144,6 +144,22 @@ final class SendFileCheckTests: XCTestCase {
         XCTAssertNil(rejection([try makeFile("projects/.npmrc")]))
     }
 
+    // spec-example: telegram-file-sending / An env file anywhere is refused
+    func testAnEnvFileAnywhereIsRefused() throws {
+        for relative in ["project/.env", "project/.env.local", "project/.ENV"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .protectedFile), relative)
+        }
+        let toEnv = home + "/link.txt"
+        try FileManager.default.createSymbolicLink(atPath: toEnv, withDestinationPath: home + "/project/.env")
+        XCTAssertEqual(rejection([toEnv]), SendFileCheckError(path: toEnv, reason: .protectedFile))
+        let notes = try makeFile("project/notes.txt")
+        let namedEnv = home + "/.env"
+        try FileManager.default.createSymbolicLink(atPath: namedEnv, withDestinationPath: notes)
+        XCTAssertEqual(rejection([namedEnv]), SendFileCheckError(path: namedEnv, reason: .protectedFile))
+        XCTAssertNil(rejection([try makeFile("project/.environment"), try makeFile("project/env.txt")]))
+    }
+
     func testANameThatOnlyStartsLikeAProtectedDirectoryPasses() throws {
         let file = try makeFile(".sshx/notes.txt")
         XCTAssertNil(rejection([file]))
