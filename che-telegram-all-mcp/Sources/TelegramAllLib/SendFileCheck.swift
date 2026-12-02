@@ -65,8 +65,9 @@ public enum SendFileCheck {
 
     /// Checks every entry of `paths`, in order, and returns them as checked
     /// files, or throws for the first entry that is not an absolute path to an
-    /// existing regular file outside the protected directories. Nothing is
-    /// read from the files.
+    /// existing regular file outside the protected directories, other than the
+    /// protected files, and without a protected name. Nothing is read from the
+    /// files.
     public static func check(
         _ paths: [String],
         home: String = NSHomeDirectory(),
@@ -94,7 +95,8 @@ public enum SendFileCheck {
             throw SendFileCheckError(path: path, reason: .inProtectedDirectory)
         }
         if files.contains(where: { isSameIgnoringCase(resolved, $0) })
-            || fileIdentity(resolved).map(fileIdentities.contains) == true {
+            || fileIdentity(resolved).map(fileIdentities.contains) == true
+            || isProtectedFileName(path) || isProtectedFileName(resolved) {
             throw SendFileCheckError(path: path, reason: .protectedFile)
         }
         var info = stat()
@@ -102,6 +104,14 @@ public enum SendFileCheck {
             throw SendFileCheckError(path: path, reason: .notARegularFile)
         }
         return CheckedFile(path: path, resolvedPath: resolved, byteCount: Int64(info.st_size))
+    }
+
+    /// Whether the last component of `path` is `.env` or begins with
+    /// `.env.`, without regard to letter case (#131): the one protected name
+    /// that is matched wherever the file is.
+    static func isProtectedFileName(_ path: String) -> Bool {
+        guard let name = ScalarPath.components(of: path).last?.lowercased() else { return false }
+        return name == ".env" || name.hasPrefix(".env.")
     }
 
     /// Whether `a` and `b` name the same path, compared component by
