@@ -8,6 +8,7 @@ public enum SendFileRejection: String, Sendable {
     case notARegularFile = "not a regular file"
     case inProtectedDirectory = "in a protected directory"
     case notAnImage = "not an image"
+    case protectedFile = "protected file"
 }
 
 /// The first path of a call that did not pass, and why. Nothing of the call
@@ -47,6 +48,10 @@ public enum SendFileCheck {
         "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox",
     ]
 
+    /// The protected files, relative to the home directory (#131): credential
+    /// files that sit directly in it. A closed list.
+    static let protectedHomeFiles = [".netrc", ".git-credentials", ".npmrc", ".pypirc"]
+
     /// The protected directories for `home` and `environment`, each with its
     /// own symlinks resolved on its longest existing prefix (a directory that
     /// does not exist is compared by what it would resolve to).
@@ -69,10 +74,15 @@ public enum SendFileCheck {
     ) throws -> [CheckedFile] {
         let protected = protectedDirectories(home: home, environment: environment)
         let identities = Set(protected.compactMap(fileIdentity))
-        return try paths.map { try checkOne($0, protected: protected, identities: identities) }
+        let files = protectedHomeFiles.map { home + "/" + $0 }.map { resolvedOnLongestExistingPrefix($0) ?? $0 }
+        let fileIdentities = Set(files.compactMap(fileIdentity))
+        return try paths.map {
+            try checkOne($0, protected: protected, identities: identities, files: files, fileIdentities: fileIdentities)
+        }
     }
 
-    private static func checkOne(_ path: String, protected: [String], identities: Set<FileIdentity>) throws -> CheckedFile {
+    private static func checkOne(_ path: String, protected: [String], identities: Set<FileIdentity>,
+                                 files: [String], fileIdentities: Set<FileIdentity>) throws -> CheckedFile {
         guard ScalarPath.isAbsolute(path), !path.unicodeScalars.contains("\0") else {
             throw SendFileCheckError(path: path, reason: .notAbsolute)
         }
@@ -83,11 +93,21 @@ public enum SendFileCheck {
             || hasAncestor(of: resolved, in: identities) {
             throw SendFileCheckError(path: path, reason: .inProtectedDirectory)
         }
+        if files.contains(where: { isSameIgnoringCase(resolved, $0) })
+            || fileIdentity(resolved).map(fileIdentities.contains) == true {
+            throw SendFileCheckError(path: path, reason: .protectedFile)
+        }
         var info = stat()
         guard stat(resolved, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
             throw SendFileCheckError(path: path, reason: .notARegularFile)
         }
         return CheckedFile(path: path, resolvedPath: resolved, byteCount: Int64(info.st_size))
+    }
+
+    /// Whether `a` and `b` name the same path, compared component by
+    /// component and without regard to letter case.
+    static func isSameIgnoringCase(_ a: String, _ b: String) -> Bool {
+        ScalarPath.components(of: a).map { $0.lowercased() } == ScalarPath.components(of: b).map { $0.lowercased() }
     }
 
     /// Whether `path` is `directory` or lies inside it, compared component by
