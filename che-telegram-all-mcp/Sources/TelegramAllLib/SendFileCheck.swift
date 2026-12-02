@@ -35,13 +35,16 @@ public struct CheckedFile: Equatable, Sendable {
 
 public enum SendFileCheck {
     /// The protected directories, relative to the home directory: the
-    /// server's data directory (it holds the TDLib database), then the
-    /// credential directories. With `GH_CONFIG_DIR` they are the closed list
-    /// of decision 7 on #116; nothing is added by similarity.
+    /// server's data directory (it holds the TDLib database), the credential
+    /// directories (#116 decision 7, with `~/.config` widened from
+    /// `~/.config/gh`) and the browser data directories (#131). With
+    /// `GH_CONFIG_DIR` they are a closed list; nothing is added by similarity.
     static let protectedHomeDirectories = [
         "Library/Application Support/che-telegram-all-mcp",
         ".ssh", ".gnupg", ".aws", ".kube", ".docker",
-        "Library/Keychains", ".config/gh",
+        "Library/Keychains", ".config",
+        "Library/Cookies", "Library/Safari",
+        "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox",
     ]
 
     /// The protected directories for `home` and `environment`, each with its

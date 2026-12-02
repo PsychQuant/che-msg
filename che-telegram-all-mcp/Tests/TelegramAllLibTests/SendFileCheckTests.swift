@@ -112,6 +112,24 @@ final class SendFileCheckTests: XCTestCase {
         XCTAssertEqual(rejection([alias]), SendFileCheckError(path: alias, reason: .inProtectedDirectory))
     }
 
+    // spec-example: telegram-file-sending / Browser data directories are refused
+    func testBrowserDataDirectoriesAreRefused() throws {
+        for relative in ["Library/Cookies/Cookies.binarycookies", "Library/Safari/History.db",
+                         "Library/Application Support/Google/Chrome/Default/Cookies",
+                         "Library/Application Support/Firefox/Profiles/a.default/cookies.sqlite"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .inProtectedDirectory), relative)
+        }
+    }
+
+    // spec-example: telegram-file-sending / Any tool's settings under the config directory are refused
+    func testAnyToolsSettingsUnderTheConfigDirectoryAreRefused() throws {
+        for relative in [".config/gh/hosts.yml", ".config/other-tool/settings.json"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .inProtectedDirectory), relative)
+        }
+    }
+
     func testANameThatOnlyStartsLikeAProtectedDirectoryPasses() throws {
         let file = try makeFile(".sshx/notes.txt")
         XCTAssertNil(rejection([file]))
