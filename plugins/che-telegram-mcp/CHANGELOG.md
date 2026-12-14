@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-14
+
+Pins binaries v0.10.0 (`DESIRED_VERSION`, with the sha256 of each release asset in `SHA256_PIN`) ([#133](https://github.com/PsychQuant/che-msg/issues/133)).
+
+### Added
+- With binary 0.10.0, telegram-all has `send_document` and `send_photo`, which send local files from your own account ([#116](https://github.com/PsychQuant/che-msg/issues/116)). The README's ask rule and the `send` and `telegram-messaging` skills already name both tools; neither is pre-approved, and a sent file cannot be recalled.
+
+### Changed
+- **Behavior change:** the pinned binaries run on macOS 26 or later ([#91](https://github.com/PsychQuant/che-msg/issues/91)).
+- README "Archiving chats" and `telegram-messaging` say that what binary 0.9.0 does not do (#72, #75, #76, #82, #27, #61) comes with 0.10.0, which this version pins.
+
 ## [1.9.1] - 2026-11-17
 
 Pins binaries v0.9.0 (`DESIRED_VERSION`), as 1.9.0 does.
