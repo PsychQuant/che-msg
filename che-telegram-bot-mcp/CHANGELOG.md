@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.0] - 2026-12-14
 
 ### Changed
 - **Behavior change:** the binary runs on macOS 26 or later; the deployment target was macOS 13 ([#91](https://github.com/PsychQuant/che-msg/issues/91)). With a target below macOS 26, Xcode 26 and later link `@rpath/libswiftCompatibilitySpan.dylib` into the binary (swift-collections' `RigidDeque` uses `OutputSpan`); macOS 26 has that library built in, and the release does not ship it. The `v0.8.0` and `v0.9.0` binaries declare macOS 13 but load it, so on macOS 13–15 they most likely do not start unless Xcode 26 or later is installed (not tested on those systems); the stated minimum is now the one the binary has.

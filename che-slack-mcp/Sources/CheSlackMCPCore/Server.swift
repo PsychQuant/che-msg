@@ -10,7 +10,7 @@ public final class CheSlackMCPServer {
     public static let name = "che-slack-mcp"
     /// The version reported as `serverInfo.version`. `slack-all` reports its
     /// own copy of the same number (Sources/slack-all/main.swift); bump both.
-    public static let version = "0.9.0"
+    public static let version = "0.10.0"
 
     /// The line `CheSlackMCP --version` prints. The release build runs the
     /// built binary with `--version` and expects exactly this line

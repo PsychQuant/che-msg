@@ -25,7 +25,7 @@ slack-all auth import --from-desktop   # or from the Slack desktop app
 
 3. Restart Claude Code (or reconnect with `/mcp`), then ask, for example, "list my Slack workspaces".
 
-The server binary `CheSlackMCP` 0.9.0 ships with the che-msg release v0.9.0; the wrapper downloads it on first use (see [How the wrapper works](#how-the-wrapper-works)).
+The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; the wrapper downloads it on first use (see [How the wrapper works](#how-the-wrapper-works)).
 
 ## Get slack-all
 
@@ -179,29 +179,29 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 3. `~/.local/bin/CheSlackMCP`
 4. A source build at `~/Developer/che-msg/che-slack-mcp/.build/release/CheSlackMCP`
 
-If none is there, it downloads the asset `CheSlackMCP` of the pinned release (`DESIRED_VERSION`, now v0.9.0) into `~/bin`, removes the quarantine flag and records the version in `~/bin/.CheSlackMCP.version`. When the plugin later pins another version, the copy in `~/bin` is downloaded again; if that fails, the existing binary is kept. The wrapper asks only for the pinned release, never for the latest one, and never replaces a binary outside `~/bin`.
+If none is there, it downloads the asset `CheSlackMCP` of the pinned release (`DESIRED_VERSION`, now v0.10.0) into `~/bin`, removes the quarantine flag and records the version in `~/bin/.CheSlackMCP.version`. When the plugin later pins another version, the copy in `~/bin` is downloaded again; if that fails, the existing binary is kept. The wrapper asks only for the pinned release, never for the latest one, and never replaces a binary outside `~/bin`.
 
 It then starts the binary with nothing added to its environment. It does not read the Keychain and does not check whether any workspace is imported: with none imported, the server still starts and its tools tell you to run `slack-all auth import`.
 
 ### When slack does not start
 
-The wrapper stops before starting the server only when there is no binary at all and it could not install one: the download of v0.9.0 failed (no network, or the release does not exist yet), the downloaded file could not be moved into `~/bin`, or another start held the install lock for more than 60 seconds. `/mcp` then shows that reason. When a binary is already there, any of these only prints a warning and the existing binary starts. Install the binary by hand, or build it as in [Get slack-all](#get-slack-all), then reconnect with `/mcp`.
+The wrapper stops before starting the server only when there is no binary at all and it could not install one: the download of v0.10.0 failed (no network, or the release does not exist yet), the downloaded file could not be moved into `~/bin`, or another start held the install lock for more than 60 seconds. `/mcp` then shows that reason. When a binary is already there, any of these only prints a warning and the existing binary starts. Install the binary by hand, or build it as in [Get slack-all](#get-slack-all), then reconnect with `/mcp`.
 
 ### Manual install
 
 ```bash
 mkdir -p ~/bin
-curl -fL https://github.com/PsychQuant/che-msg/releases/download/v0.9.0/CheSlackMCP -o ~/bin/CheSlackMCP
+curl -fL https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheSlackMCP -o ~/bin/CheSlackMCP
 chmod +x ~/bin/CheSlackMCP
 xattr -dr com.apple.quarantine ~/bin/CheSlackMCP
-echo 0.9.0 > ~/bin/.CheSlackMCP.version
+echo 0.10.0 > ~/bin/.CheSlackMCP.version
 ```
 
 The last line records the installed version; without it the wrapper downloads the binary again on the next start.
 
 ## Version
 
-Plugin version 0.1.0. Pins `CheSlackMCP` 0.9.0, which ships with the che-msg release v0.9.0. See [CHANGELOG.md](CHANGELOG.md).
+Plugin version 0.1.1. Pins `CheSlackMCP` 0.10.0, which ships with the che-msg release v0.10.0. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Source
 
