@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.0] - 2026-12-14
 
 ### Added
 - `send_document` and `send_photo` send local files from your own account: one or more absolute paths, the caption on the first file, more than 10 files as albums of up to 10 in order, photos compressed unless `compress` is false, and an image outside Telegram's compressed-photo limits sent as a file and noted. Each file's result (`sent`, `failed`, `deleted`, or `unconfirmed` after `timeout_seconds`, default 300) is reported per file. Paths inside the server's data directory or the credential directories (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, `~/Library/Keychains`, `~/.config/gh`, `GH_CONFIG_DIR`) are refused, and if any path is refused nothing is sent ([#116](https://github.com/PsychQuant/che-msg/issues/116)).

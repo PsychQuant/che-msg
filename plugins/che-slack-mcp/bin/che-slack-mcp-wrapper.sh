@@ -21,7 +21,7 @@ GITHUB_REPO="PsychQuant/che-msg"
 INSTALL_DIR="$HOME/bin"
 INSTALLED_BINARY="$INSTALL_DIR/$BINARY_NAME"
 VERSION_FILE="$INSTALL_DIR/.${BINARY_NAME}.version"
-DESIRED_VERSION="0.9.0"
+DESIRED_VERSION="0.10.0"
 DOWNLOAD_TIMEOUT=180
 
 # --- Startup errors Claude Code can show (as in che-telegram-mcp, #31) ---

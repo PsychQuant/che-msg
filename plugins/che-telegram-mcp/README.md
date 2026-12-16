@@ -148,8 +148,8 @@ Download both binaries next to their final place, then check them:
 
 ```bash
 mkdir -p ~/bin
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.9.0/CheTelegramAllMCP -o ~/bin/CheTelegramAllMCP.new
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.9.0/CheTelegramBotMCP -o ~/bin/CheTelegramBotMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheTelegramAllMCP -o ~/bin/CheTelegramAllMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheTelegramBotMCP -o ~/bin/CheTelegramBotMCP.new
 shasum -a 256 ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramBotMCP.new
 ```
 
@@ -159,8 +159,8 @@ If a `curl` stops part-way, run the same line again: `-C -` continues where it s
 chmod +x ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramBotMCP.new
 mv ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramAllMCP
 mv ~/bin/CheTelegramBotMCP.new ~/bin/CheTelegramBotMCP
-echo 0.9.0 > ~/bin/.CheTelegramAllMCP.version
-echo 0.9.0 > ~/bin/.CheTelegramBotMCP.version
+echo 0.10.0 > ~/bin/.CheTelegramAllMCP.version
+echo 0.10.0 > ~/bin/.CheTelegramBotMCP.version
 ```
 
 Each file is moved into place in one step, so a session that is running the old binary keeps running it; writing over `~/bin/CheTelegramAllMCP` directly would change the file under that session. The last two lines record the installed version. Without them the wrapper keeps reading the old record, which no longer describes the binary: an older record makes it download again on the next start, and a newer one hides the version you installed.
@@ -270,7 +270,7 @@ When a group is upgraded to a supergroup its `chat_id` changes (to a `-100…` i
 
 Needs `che-telegram-all-mcp` 0.8.0 or later (the release that adds `archive_chat_to_markdown` and `download_message_media`).
 
-The 0.9.0 binaries this plugin pins do not yet do the following; they come with the first release after 0.9.0. Blocks written from the local cache carry no provisional marker and are not replaced later ([#72](https://github.com/PsychQuant/che-msg/issues/72)). Media whose message no longer exists stay on the retry list, saved media carry no quarantine attribute, and messages without a date are not counted ([#75](https://github.com/PsychQuant/che-msg/issues/75)). A day file that is a symbolic link, FIFO or directory, or that has CR line endings below its frontmatter, is not refused ([#76](https://github.com/PsychQuant/che-msg/issues/76)). Poll, sticker and location messages are archived as `[poll]`, `[sticker]` and `[location]` without their details ([#82](https://github.com/PsychQuant/che-msg/issues/82)). Outside archiving: `get_contacts` ignores `limit` and returns every contact ([#27](https://github.com/PsychQuant/che-msg/issues/27)), and a `telegram-all` command does not take the TDLib lock, so it is never the process a `tdlib_in_use` error names ([#61](https://github.com/PsychQuant/che-msg/issues/61)).
+Binaries 0.9.0 and earlier do not do the following; it comes with 0.10.0, which this plugin pins. Blocks written from the local cache carry no provisional marker and are not replaced later ([#72](https://github.com/PsychQuant/che-msg/issues/72)). Media whose message no longer exists stay on the retry list, saved media carry no quarantine attribute, and messages without a date are not counted ([#75](https://github.com/PsychQuant/che-msg/issues/75)). A day file that is a symbolic link, FIFO or directory, or that has CR line endings below its frontmatter, is not refused ([#76](https://github.com/PsychQuant/che-msg/issues/76)). Poll, sticker and location messages are archived as `[poll]`, `[sticker]` and `[location]` without their details ([#82](https://github.com/PsychQuant/che-msg/issues/82)). Outside archiving: `get_contacts` ignores `limit` and returns every contact ([#27](https://github.com/PsychQuant/che-msg/issues/27)), and a `telegram-all` command does not take the TDLib lock, so it is never the process a `tdlib_in_use` error names ([#61](https://github.com/PsychQuant/che-msg/issues/61)).
 
 ## Searching the archive (`/archive-telegram-search`)
 
@@ -387,7 +387,7 @@ This plugin requires:
 
 ## Version
 
-Plugin version: 1.9.1 (currently pins `che-telegram-all-mcp` v0.9.0 + `che-telegram-bot-mcp` v0.9.0 binaries; the wrapper upgrades a binary whose version record is older than the pin)
+Plugin version: 1.10.0 (currently pins `che-telegram-all-mcp` v0.10.0 + `che-telegram-bot-mcp` v0.10.0 binaries; the wrapper upgrades a binary whose version record is older than the pin)
 
 ### Changelog
 
