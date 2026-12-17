@@ -96,3 +96,37 @@ internal func loadChat<Found>(
         throw TDLibClient.TDError.unknownChat(chatId: chatId, code: 400, message: notFound)
     }
 }
+
+extension TDLibKit.TDLibClient {
+    /// TDLib's answer to `query` as raw JSON (PsychQuant/che-msg#130), for a request whose
+    /// answer TDLibKit's typed decode cannot read: `forwardMessages` answers `null` for a
+    /// message it could not forward, but TDLibKit types its list as `[Message]`, so one
+    /// `null` made the whole answer fail to decode after the other messages were forwarded.
+    /// Sent the way TDLibKit sends its typed requests (a `DTO` with this client's encoder);
+    /// TDLib's `error` answer is thrown as TDLibKit's error, so a caller writes it inside
+    /// `tdlibCall` like every other request and gets the same error, 406 without its message.
+    func rawAnswer<Query: Codable>(to query: Query) async throws -> Data {
+        let answer: Data = try await withCheckedThrowingContinuation { continuation in
+            do {
+                try send(query: DTO(query, encoder: encoder)) { continuation.resume(returning: $0) }
+            } catch {
+                continuation.resume(throwing: error)
+            }
+        }
+        return try Self.checkedRawAnswer(answer)
+    }
+
+    /// `answer` unless it is TDLib's `error` object, which is thrown as TDLibKit's error.
+    static func checkedRawAnswer(_ answer: Data) throws -> Data {
+        struct Head: Decodable {
+            let type: String
+            let code: Int?
+            let message: String?
+            enum CodingKeys: String, CodingKey { case type = "@type", code, message }
+        }
+        if let head = try? JSONDecoder().decode(Head.self, from: answer), head.type == "error" {
+            throw TDLibKit.Error(code: head.code ?? 0, message: head.message ?? "")
+        }
+        return answer
+    }
+}
