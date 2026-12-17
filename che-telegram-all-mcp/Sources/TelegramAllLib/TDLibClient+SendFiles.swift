@@ -92,7 +92,7 @@ extension TDLibClient {
     static func immediateOutcome(sendingState: MessageSendingState?, messageId: Int64) -> SendOutcome? {
         switch sendingState {
         case .none: return .sent(messageId: messageId)
-        case .messageSendingStateFailed(let failed): return .failed(code: failed.error.code, message: failed.error.message)
+        case .messageSendingStateFailed(let failed): return .failure(code: failed.error.code, message: failed.error.message)
         case .messageSendingStatePending: return nil
         }
     }

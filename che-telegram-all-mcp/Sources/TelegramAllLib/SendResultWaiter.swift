@@ -18,6 +18,14 @@ public enum SendOutcome: Equatable, Sendable {
     case failed(code: Int, message: String)
     case deleted
     case unconfirmed
+
+    /// A failure with TDLib's code and message. The message of code 406 must
+    /// not be shown (TDLib's rule, applied by `tdlibCall` to refused requests),
+    /// so it is dropped here too, for failures that arrive as updates or on a
+    /// message TDLib returns already failed (#130).
+    public static func failure(code: Int, message: String) -> SendOutcome {
+        .failed(code: code, message: code == 406 ? "" : message)
+    }
 }
 
 /// Reads send results from TDLib's raw update JSON (#116), using only the
@@ -64,7 +72,7 @@ public enum SendResultUpdate {
             guard let old = payload.oldMessageId, let message = payload.message else { return [] }
             let error = payload.error
             return [(SendKey(chatId: message.chatId, messageId: old),
-                     .failed(code: error?.code ?? 0, message: error?.message ?? "send failed"))]
+                     .failure(code: error?.code ?? 0, message: error?.message ?? "send failed"))]
         case "updateDeleteMessages":
             guard payload.fromCache == false, let chat = payload.chatId else { return [] }
             return (payload.messageIds ?? []).map { (SendKey(chatId: chat, messageId: $0), .deleted) }
