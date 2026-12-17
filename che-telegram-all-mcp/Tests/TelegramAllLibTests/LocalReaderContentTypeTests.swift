@@ -37,7 +37,8 @@ final class LocalReaderContentTypeTests: XCTestCase {
         84: "messageUpgradedGiftPurchaseOffer", 85: "messageUpgradedGiftPurchaseOfferRejected",
     ]
 
-    /// The internal content types with more than one API constructor: chosen by the payload, or for
+    /// The internal content types reported as `other` that have more than one API constructor
+    /// (`Text` and `Photo` have two as well, but a named `type`): chosen by the payload, or for
     /// `PaidMessagesPrice` (74) by whether the chat is a broadcast channel.
     static let payloadDependent: Set<Int32> = [13, 17, 30, 41, 43, 50, 51, 53, 66, 72, 74, 82]
 
@@ -101,7 +102,7 @@ final class LocalReaderContentTypeTests: XCTestCase {
                 XCTAssertNil(object["content_type"], "content type 0 has a named type and no content_type")
             } else if let named = Self.namedTypes[contentType] {
                 XCTAssertEqual(type, named, "content type \(contentType)")
-                XCTAssertNil(name, "content type \(contentType) has a named type and no content_type")
+                XCTAssertNil(object["content_type"], "content type \(contentType) has a named type and no content_type")
             } else if Self.payloadDependent.contains(contentType) {
                 XCTAssertEqual(type, "other", "content type \(contentType)")
                 XCTAssertNil(object["content_type"], "content type \(contentType) has more than one constructor")
@@ -110,6 +111,16 @@ final class LocalReaderContentTypeTests: XCTestCase {
                 XCTAssertEqual(name, Self.expectedNames[contentType], "content type \(contentType)")
             }
         }
+    }
+
+    // spec-example: telegram-local-reader / a one-emoji text stays text
+    func testAOneEmojiTextStaysText() {
+        let object = TDLibMessageDecoder.message(chatId: 777, messageId: 5_242_880, senderColumn: 1001,
+                                                 data: LocalReaderRecords.message(id: 5_242_880, sender: 1001,
+                                                                                  date: 1_760_000_000, text: "👍")).dictionary
+        XCTAssertEqual(object["type"] as? String, "text")
+        XCTAssertEqual(object["text"] as? String, "👍")
+        XCTAssertNil(object["content_type"])
     }
 
     func testTheNameTableCoversEveryOtherValueOnce() {
