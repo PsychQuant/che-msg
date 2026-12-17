@@ -7,7 +7,7 @@
 ## 2. send_message
 
 - [x] 2.1 [after: 1.2, 1.3] （requirement: send_message answers after the send result）`TDLibClient.sendMessage` 接受逾時，送出後經 `settle` 與 `respond` 才回答；`send_message` 工具加 `timeout_seconds`（1–1800，預設 60）與說明，失敗與刪除以錯誤結果回報。驗證：先寫並看到失敗的參數測試帶 `spec-example: telegram-all-lib / Send timeout arguments`；工具說明提到 `status` 與 `unconfirmed` 的測試通過。
-- [ ] 2.2 [after: 2.1] （requirement: CLI send attaches files）CLI `send` 的文字路徑走同一個 `sendMessage`；`--timeout` 省略時文字 60 秒、傳檔 300 秒；失敗時以非 0 結束；`unconfirmed` 的輸出說明程式已結束、先到對話確認。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-cli / send resolves the default timeout`；既有 `SendCommandTests` 照樣通過（`timeout` 的斷言改看解析後的等待秒數）。
+- [x] 2.2 [after: 2.1] （requirement: CLI send attaches files）CLI `send` 的文字路徑走同一個 `sendMessage`；`--timeout` 省略時文字 60 秒、傳檔 300 秒；失敗時以非 0 結束；`unconfirmed` 的輸出說明程式已結束、先到對話確認。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-cli / send resolves the default timeout`；既有 `SendCommandTests` 照樣通過（`timeout` 的斷言改看解析後的等待秒數）。
 
 ## 3. forward_messages
 

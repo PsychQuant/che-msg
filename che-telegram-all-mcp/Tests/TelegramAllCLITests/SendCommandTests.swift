@@ -32,10 +32,29 @@ final class SendCommandTests: XCTestCase {
     }
 
     func testTimeoutIsBetween1And1800() throws {
-        XCTAssertEqual(try TelegramAll.Send.parse(["42", "--file", "/tmp/a.pdf"]).timeout, 300)
-        XCTAssertEqual(try TelegramAll.Send.parse(["42", "--file", "/tmp/a.pdf", "--timeout", "1800"]).timeout, 1800)
+        XCTAssertEqual(try TelegramAll.Send.parse(["42", "--file", "/tmp/a.pdf", "--timeout", "1800"]).waitSeconds, 1800)
+        XCTAssertThrowsError(try TelegramAll.Send.parse(["42", "hello", "--timeout", "0"]))
         for bad in ["0", "1801"] {
             XCTAssertThrowsError(try TelegramAll.Send.parse(["42", "--file", "/tmp/a.pdf", "--timeout", bad]), bad)
         }
+    }
+
+    // spec-example: telegram-all-cli / send resolves the default timeout
+    func testSendResolvesTheDefaultTimeout() throws {
+        XCTAssertEqual(try TelegramAll.Send.parse(["42", "hello"]).waitSeconds, 60)
+        XCTAssertEqual(try TelegramAll.Send.parse(["42", "--file", "/tmp/a.pdf"]).waitSeconds, 300)
+        XCTAssertEqual(try TelegramAll.Send.parse(["42", "hello", "--timeout", "5"]).waitSeconds, 5)
+        XCTAssertEqual(try TelegramAll.Send.parse(["42", "--file", "/tmp/a.pdf", "--timeout", "900"]).waitSeconds, 900)
+    }
+
+    /// The CLI closes TDLib right after answering, so an unconfirmed text
+    /// message is reported with what that means (#130).
+    func testAnUnconfirmedTextMessageGetsTheExitNotice() throws {
+        let notice = try XCTUnwrap(TelegramAll.Send.exitNotice(forAnswer: #"{"id":101,"status":"unconfirmed"}"#))
+        for phrase in ["exited", "may not have been sent", "check the chat"] {
+            XCTAssertTrue(notice.lowercased().contains(phrase), phrase)
+        }
+        XCTAssertNil(TelegramAll.Send.exitNotice(forAnswer: #"{"id":5001,"status":"sent"}"#))
+        XCTAssertNil(TelegramAll.Send.exitNotice(forAnswer: "not json"))
     }
 }
