@@ -732,21 +732,28 @@ public final class TDLibClient {
         return "{\"ok\": true}"
     }
 
-    public func forwardMessages(chatId: Int64, fromChatId: Int64, messageIds: [Int64]) async throws -> String {
+    /// Forwards `messageIds` and reports each message's result once it is known or
+    /// `timeout` has passed (#130), as `ForwardResult.entries` builds it. The answer is
+    /// read raw, so a message TDLib could not forward (`null`) is reported on its own
+    /// and does not make the call fail; once TDLib accepted the request, no entry's
+    /// result is thrown.
+    public func forwardMessages(chatId: Int64, fromChatId: Int64, messageIds: [Int64],
+                                timeout: Duration = .seconds(60)) async throws -> String {
         try requireOpen(authorized: true)
         try await knownChat(fromChatId)
         try await knownChat(chatId)
-        let result = try await tdlibCall { try await openClient.forwardMessages(
-            chatId: chatId,
-            fromChatId: fromChatId,
-            messageIds: messageIds,
-            options: nil,
-            removeCaption: false,
-            sendCopy: false,
-            topicId: nil
-        ) }
-        let messages = result.messages?.map { messageToDict($0) } ?? []
-        return toJSON(messages)
+        let query = ForwardMessages(chatId: chatId, fromChatId: fromChatId, messageIds: messageIds,
+                                    options: nil, removeCaption: false, sendCopy: false, topicId: nil)
+        let answer = try await tdlibCall { try await openClient.rawAnswer(to: query) }
+        let forwarded = try ForwardResult.read(answer)
+        let present = forwarded.indices.filter { forwarded[$0] != nil }
+        let settled = await SendSettle.settle(
+            chatId: chatId, messages: present.compactMap { forwarded[$0].map { ($0.id, $0.state) } },
+            waiter: sendResults, timeout: timeout)
+        var outcomes = [SendOutcome?](repeating: nil, count: forwarded.count)
+        for (position, outcome) in zip(present, settled) { outcomes[position] = outcome }
+        return toJSON(ForwardResult.entries(sourceIds: messageIds, forwarded: forwarded, outcomes: outcomes,
+                                            fields: messageToDict))
     }
 
     public func searchMessages(chatId: Int64, query: String, limit: Int = 50) async throws -> String {

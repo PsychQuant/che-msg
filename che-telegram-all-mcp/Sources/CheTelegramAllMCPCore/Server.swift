@@ -327,11 +327,17 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id", "message_ids"]),
 
             tool("forward_messages",
-                 description: "Forward messages from one chat to another",
+                 description: "Forward messages from one chat to another. Answers once Telegram reports each "
+                    + "message's result: one entry per message_ids item, in order, each with source_message_id and "
+                    + "status (\"sent\" with the forwarded message and its final id; \"failed\" with error, also for "
+                    + "a message that cannot be forwarded; \"deleted\"; \"unconfirmed\" with the temporary id and a "
+                    + "note when no result arrived within timeout_seconds: check the chat before forwarding again). "
+                    + "Some entries failing does not make the call an error. Forwarded messages cannot be recalled.",
                  properties: [
                     "chat_id": prop("integer", "Target chat ID"),
                     "from_chat_id": prop("integer", "Source chat ID"),
                     "message_ids": arrayOfIntsProp("List of message IDs to forward"),
+                    "timeout_seconds": prop("integer", "Optional: how long to wait for the send results, 1 to 1800 (default 60)"),
                  ],
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
@@ -703,7 +709,9 @@ public final class CheTelegramAllMCPServer {
                 guard let msgIds = int64ArrayArg(args, "message_ids") else {
                     return errorResult("message_ids is required")
                 }
-                result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds)
+                let wait = try parseSendWaitSeconds(args)
+                result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds,
+                                                         timeout: .seconds(wait))
 
             case "search_messages":
                 let chatId = try requiredInt64(args, "chat_id")

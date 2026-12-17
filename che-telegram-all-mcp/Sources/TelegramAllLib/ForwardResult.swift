@@ -59,4 +59,41 @@ public enum ForwardResult {
             return Forwarded(id: keys.id, state: state, message: try? decoder.decode(Message.self, from: data))
         }
     }
+
+    /// The error of a message TDLib could not forward (it answered `null`).
+    public static let notForwardedMessage = "TDLib could not forward this message"
+
+    /// The answer of `forward_messages`: one entry per id in `sourceIds`, in order, each
+    /// with `source_message_id` and `status`. `forwarded` and `outcomes` are by position (an
+    /// outcome for each forwarded message, nil where TDLib answered `null`); a position the
+    /// answer does not reach is reported as not forwarded. A sent entry carries the message's
+    /// fields (`fields`) with the new id, an unconfirmed one the temporary id and the note.
+    public static func entries(sourceIds: [Int64], forwarded: [Forwarded?], outcomes: [SendOutcome?],
+                               fields: (Message) -> [String: Any]) -> [[String: Any]] {
+        sourceIds.enumerated().map { position, sourceId -> [String: Any] in
+            let item = position < forwarded.count ? forwarded[position] : nil
+            let outcome = position < outcomes.count ? outcomes[position] : nil
+            guard let item, let outcome else {
+                return ["source_message_id": sourceId, "status": "failed",
+                        "error": ["code": 0, "message": notForwardedMessage] as [String: Any]]
+            }
+            var entry = item.message.map(fields) ?? [:]
+            entry["id"] = item.id
+            entry["source_message_id"] = sourceId
+            switch outcome {
+            case .sent(let id):
+                entry["id"] = id
+                entry["status"] = "sent"
+            case .failed(let code, let message):
+                entry["status"] = "failed"
+                entry["error"] = ["code": code, "message": message] as [String: Any]
+            case .deleted:
+                entry["status"] = "deleted"
+            case .unconfirmed:
+                entry["status"] = "unconfirmed"
+                entry["note"] = SendSettle.unconfirmedNote
+            }
+            return entry
+        }
+    }
 }

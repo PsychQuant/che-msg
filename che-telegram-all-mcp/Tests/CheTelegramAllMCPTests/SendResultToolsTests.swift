@@ -36,4 +36,13 @@ final class SendResultToolsTests: XCTestCase {
             XCTAssertTrue(description.contains(phrase), phrase)
         }
     }
+
+    func testForwardMessagesOffersTimeoutAndExplainsTheResult() throws {
+        let (tool, properties) = try tool("forward_messages")
+        XCTAssertNotNil(properties["timeout_seconds"])
+        let description = try XCTUnwrap(tool.description)
+        for phrase in ["source_message_id", "status", "unconfirmed"] {
+            XCTAssertTrue(description.contains(phrase), phrase)
+        }
+    }
 }

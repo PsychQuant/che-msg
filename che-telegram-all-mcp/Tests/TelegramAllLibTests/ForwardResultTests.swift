@@ -64,4 +64,54 @@ final class ForwardResultTests: XCTestCase {
     func testAnAnswerWithoutAMessageListCannotBeRead() {
         XCTAssertThrowsError(try ForwardResult.read(Data(#"{"@type":"ok"}"#.utf8)))
     }
+
+    // spec-example: telegram-all-lib / Forward report keeps the input order
+    func testForwardReportKeepsTheInputOrder() {
+        let forwarded: [ForwardResult.Forwarded?] = [
+            ForwardResult.Forwarded(id: 301, state: .pending, message: Self.message(id: 301, sendingState: pending)),
+            nil,
+            ForwardResult.Forwarded(id: 303, state: .pending, message: Self.message(id: 303, sendingState: pending)),
+        ]
+        let entries = ForwardResult.entries(
+            sourceIds: [11, 12, 13], forwarded: forwarded,
+            outcomes: [.sent(messageId: 7001), nil, .unconfirmed],
+            fields: { ["id": $0.id, "chat_id": $0.chatId, "text": "forwarded"] })
+        XCTAssertEqual(entries.count, 3)
+
+        XCTAssertEqual(entries[0]["source_message_id"] as? Int64, 11)
+        XCTAssertEqual(entries[0]["status"] as? String, "sent")
+        XCTAssertEqual(entries[0]["id"] as? Int64, 7001)
+        XCTAssertEqual(entries[0]["text"] as? String, "forwarded")
+
+        XCTAssertEqual(entries[1]["source_message_id"] as? Int64, 12)
+        XCTAssertEqual(entries[1]["status"] as? String, "failed")
+        let error = entries[1]["error"] as? [String: Any]
+        XCTAssertEqual(error?["message"] as? String, ForwardResult.notForwardedMessage)
+        XCTAssertTrue(ForwardResult.notForwardedMessage.contains("could not forward"))
+
+        XCTAssertEqual(entries[2]["source_message_id"] as? Int64, 13)
+        XCTAssertEqual(entries[2]["status"] as? String, "unconfirmed")
+        XCTAssertEqual(entries[2]["id"] as? Int64, 303)
+        XCTAssertEqual(entries[2]["note"] as? String, SendSettle.unconfirmedNote)
+    }
+
+    func testFailedAndDeletedEntriesCarryTheirResult() {
+        let forwarded: [ForwardResult.Forwarded?] = [
+            ForwardResult.Forwarded(id: 401, state: .pending, message: nil),
+            ForwardResult.Forwarded(id: 402, state: .pending, message: nil),
+        ]
+        let entries = ForwardResult.entries(
+            sourceIds: [21, 22], forwarded: forwarded,
+            outcomes: [.failed(code: 403, message: "CHAT_WRITE_FORBIDDEN"), .deleted], fields: { _ in [:] })
+        XCTAssertEqual(entries[0]["status"] as? String, "failed")
+        XCTAssertEqual((entries[0]["error"] as? [String: Any])?["code"] as? Int, 403)
+        XCTAssertEqual(entries[1]["status"] as? String, "deleted")
+        XCTAssertEqual(entries[1]["source_message_id"] as? Int64, 22)
+    }
+
+    func testAMissingAnswerEntryIsReportedFailed() {
+        let entries = ForwardResult.entries(sourceIds: [31, 32], forwarded: [nil], outcomes: [nil], fields: { _ in [:] })
+        XCTAssertEqual(entries.map { $0["source_message_id"] as? Int64 }, [31, 32])
+        XCTAssertEqual(entries.map { $0["status"] as? String }, ["failed", "failed"])
+    }
 }
