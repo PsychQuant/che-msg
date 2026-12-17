@@ -488,7 +488,7 @@ The local reader SHALL answer `get_chats`, `search_chats`, `get_chat_history`, `
 
 #### Scenario: Content type of a message the reader does not map
 
-- **WHEN** the cache holds a message whose internal content type is outside the types the reader maps to a named `type`
+- **WHEN** the reader decodes a cached message as far as its content, and the internal content type is outside the types the reader maps to a named `type`
 - **THEN** its object has `type` `other`, and `content_type` exactly when TDLib names that internal type with one constructor
 
 ##### Example: a cached contact carries its content type
@@ -511,7 +511,7 @@ The local reader SHALL answer `get_chats`, `search_chats`, `get_chat_history`, `
 
 #### Scenario: Audio from the local cache
 
-- **WHEN** the cache holds a message whose internal content type is 2 (`Audio`)
+- **WHEN** the reader decodes a cached message as far as its content, and the internal content type is 2 (`Audio`)
 - **THEN** its object has `type` `audio` and no `content_type`
 
 ##### Example: a cached audio message
@@ -519,6 +519,17 @@ The local reader SHALL answer `get_chats`, `search_chats`, `get_chat_history`, `
 - **GIVEN** the cache holds message 5242880 in chat 777 sent by user 1001 at Unix time 1760000000 whose internal content type is 2 (`Audio`)
 - **WHEN** `get_chat_history` is called with `chat_id` 777, and `dump_chat_to_markdown` is called for the same chat
 - **THEN** the array contains `{"id":5242880,"chat_id":777,"date":1760000000,"sender":{"type":"user","user_id":1001},"is_outgoing":false,"type":"audio"}`, and the dump writes the message as `[audio]`
+
+#### Scenario: A named type follows the internal content type, not the payload
+
+- **WHEN** the reader decodes a cached text message whose whole text is one emoji
+- **THEN** its object has `type` `text`, the emoji as `text`, and no `content_type`, although TDLib mode can report that message as `other` with `content_type` `messageAnimatedEmoji`
+
+##### Example: a one-emoji text stays text
+
+- **GIVEN** a cached message whose internal content type is 0 (`Text`) and whose text is `👍`
+- **WHEN** the reader decodes it
+- **THEN** its object has `type` `text`, `text` `👍` and no `content_type`
 
 #### Scenario: History pages strictly below from_message_id, like TDLib
 
