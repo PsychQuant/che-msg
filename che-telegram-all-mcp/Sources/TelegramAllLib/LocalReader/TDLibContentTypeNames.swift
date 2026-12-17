@@ -7,9 +7,9 @@
 /// internal types that function turns into one constructor whatever the payload and
 /// that the reader does not map to a named `type`.
 ///
-/// Nil for the reader's named types, for the 12 internal types with more than one constructor —
-/// picked by the payload for `ChatChangePhoto` 13, `ChatJoinedByLink` 17, `PaymentSuccessful` 30,
-/// `Dice` 41, `GroupCall` 43, `TopicEdit` 50, `SuggestProfilePhoto` 51, `RequestedDialog` 53,
+/// Nil for the reader's named types, for the 12 internal types among the others that have more
+/// than one constructor — picked by the payload for `ChatChangePhoto` 13, `ChatJoinedByLink` 17,
+/// `PaymentSuccessful` 30, `Dice` 41, `GroupCall` 43, `TopicEdit` 50, `SuggestProfilePhoto` 51, `RequestedDialog` 53,
 /// `DialogShared` 66, `StarGiftUnique` 72 and `SuggestedPostApproval` 82, and by whether the chat
 /// is a broadcast channel for `PaidMessagesPrice` 74 — and for a value TDLib 1.8.60 does not
 /// define. The reader does not decode those payloads or look up the chat while decoding a
