@@ -1,8 +1,8 @@
 ## 1. 共用的送出結果
 
-- [ ] 1.1 （requirement: The tools wait for each file's send result）建立失敗結果時一律經 `SendOutcome.failure(code:message:)`，code 406 的訊息為空字串；`SendResultUpdate.read` 與 `TDLibClient.immediateOutcome` 的失敗分支都改用它。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-file-sending / Code 406 drops the failure message`，三列都成立；既有 `SendResultWaiterTests`、`SendReportTests` 照樣通過。
-- [ ] 1.2 [after: 1.1] 新增 `SendSettle.settle`：給定每則訊息的送出狀態、暫時 id、`SendResultWaiter` 與逾時，回傳每則的 `SendOutcome`；`TDLibClient.sendFiles` 改用它，回報格式不變。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-lib / Settle mixes immediate, awaited and timed-out results`；既有傳檔測試（`SendFilesContentTests`、`SendReportTests`）照樣通過。
-- [ ] 1.3 新增 `SendSettle.respond`：訊息物件加上 outcome，`sent` 換新 id 並加 `status`，`unconfirmed` 保留暫時 id 並加 `status` 與 `note`，`failed` 與 `deleted` 丟出錯誤。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-lib / Text send outcomes become answers`，四列都成立。
+- [x] 1.1 （requirement: The tools wait for each file's send result）建立失敗結果時一律經 `SendOutcome.failure(code:message:)`，code 406 的訊息為空字串；`SendResultUpdate.read` 與 `TDLibClient.immediateOutcome` 的失敗分支都改用它。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-file-sending / Code 406 drops the failure message`，三列都成立；既有 `SendResultWaiterTests`、`SendReportTests` 照樣通過。
+- [x] 1.2 [after: 1.1] 新增 `SendSettle.settle`：給定每則訊息的送出狀態、暫時 id、`SendResultWaiter` 與逾時，回傳每則的 `SendOutcome`；`TDLibClient.sendFiles` 改用它，回報格式不變。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-lib / Settle mixes immediate, awaited and timed-out results`；既有傳檔測試（`SendFilesContentTests`、`SendReportTests`）照樣通過。
+- [x] 1.3 新增 `SendSettle.respond`：訊息物件加上 outcome，`sent` 換新 id 並加 `status`，`unconfirmed` 保留暫時 id 並加 `status` 與 `note`，`failed` 與 `deleted` 丟出錯誤。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-lib / Text send outcomes become answers`，四列都成立。
 
 ## 2. send_message
 
