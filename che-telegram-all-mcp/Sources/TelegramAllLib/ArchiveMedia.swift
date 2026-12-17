@@ -77,12 +77,15 @@ public enum ArchiveMedia {
     }
 
     public enum DownloadError: Error, LocalizedError, Equatable {
-        case noFile(messageId: Int64)
+        /// `contentType` is the message's `content_type`, else its `type` (#117).
+        case noFile(messageId: Int64, contentType: String? = nil)
         case failed(messageId: Int64)
 
         public var errorDescription: String? {
             switch self {
-            case .noFile(let id): return "message \(id) has no media file to download"
+            case .noFile(let id, let contentType?):
+                return "message \(id) is \(contentType), which has no media file to download"
+            case .noFile(let id, nil): return "message \(id) has no media file to download"
             case .failed(let id): return "downloading the media of message \(id) failed"
             }
         }
@@ -93,8 +96,9 @@ public enum ArchiveMedia {
     public static func downloadOne(chatId: Int64, messageId: Int64, outputDir: URL,
                                    downloader: ArchiveMediaDownloading) async throws -> String {
         let message = try await downloader.message(chatId: chatId, messageId: messageId)
+        let contentType = message["content_type"] as? String ?? message["type"] as? String
         guard let type = message["type"] as? String, file(of: message) != nil else {
-            throw DownloadError.noFile(messageId: messageId)
+            throw DownloadError.noFile(messageId: messageId, contentType: contentType)
         }
         let chatDir = outputDir.appendingPathComponent(String(chatId))
         let saved: URL
@@ -109,7 +113,7 @@ public enum ArchiveMedia {
         case .failed, .skipped:
             throw DownloadError.failed(messageId: messageId)
         case .noFile:
-            throw DownloadError.noFile(messageId: messageId)
+            throw DownloadError.noFile(messageId: messageId, contentType: contentType)
         }
         let size = (try? FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? NSNumber)?.int64Value ?? 0
         let object: [String: Any] = ["message_id": NSNumber(value: messageId), "type": type,
