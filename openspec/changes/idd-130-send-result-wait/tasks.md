@@ -12,7 +12,7 @@
 ## 3. forward_messages
 
 - [x] 3.1 新增以原始查詢呼叫 TDLib、拿回 JSON 的請求函式，TDLib 回 `error` 時照 `tdlibCall` 的規則丟出（code 406 訊息為空）。驗證：對回 `error` 的 JSON 與一般 JSON 的轉換測試通過。
-- [ ] 3.2 [after: 3.1] 新增 `ForwardResult`：逐則讀 `forwardMessages` 的原始回答，`null` 是不能轉傳，非 null 的先讀 id、chat_id、送出狀態，再試著解完整的 `Message`。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-lib / Forward result with a null entry is read per message` 與 `spec-example: telegram-all-lib / Forwarded entry without decodable fields keeps its result`。
+- [x] 3.2 [after: 3.1] 新增 `ForwardResult`：逐則讀 `forwardMessages` 的原始回答，`null` 是不能轉傳，非 null 的先讀 id、chat_id、送出狀態，再試著解完整的 `Message`。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-lib / Forward result with a null entry is read per message` 與 `spec-example: telegram-all-lib / Forwarded entry without decodable fields keeps its result`。
 - [ ] 3.3 [after: 1.2, 1.3, 3.2] （requirement: forward_messages reports each message's result）組成轉傳報告：陣列順序同 `message_ids`，每項 `source_message_id` 與 `status`，`sent` 帶新 id，其他帶 `error` 或 `note`；`TDLibClient.forwardMessages` 改用原始查詢、`settle` 與這份報告，TDLib 接受請求後不回報為錯誤；`forward_messages` 加 `timeout_seconds` 與說明。驗證：先寫並看到失敗的測試帶 `spec-example: telegram-all-lib / Forward report keeps the input order`；`Send timeout arguments` 的測試也涵蓋 `forward_messages`。
 
 ## 4. 文件
