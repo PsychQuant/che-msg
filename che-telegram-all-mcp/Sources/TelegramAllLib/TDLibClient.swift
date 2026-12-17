@@ -672,7 +672,12 @@ public final class TDLibClient {
 
     // MARK: - Message Operations
 
-    public func sendMessage(chatId: Int64, text: String, replyToMessageId: Int64? = nil) async throws -> String {
+    /// Sends `text` and answers once its send result is known or `timeout`
+    /// has passed (#130), as `SendSettle.respond` builds it: the message with
+    /// `status` "sent" and its final id, or "unconfirmed" with the temporary
+    /// id and a note; a failed or deleted send throws.
+    public func sendMessage(chatId: Int64, text: String, replyToMessageId: Int64? = nil,
+                            timeout: Duration = .seconds(60)) async throws -> String {
         try requireOpen(authorized: true)
         try await knownChat(chatId)
         let content = InputMessageContent.inputMessageText(
@@ -696,7 +701,9 @@ public final class TDLibClient {
             replyTo: replyTo,
             topicId: nil
         ) }
-        return toJSON(messageToDict(result))
+        let outcome = await SendSettle.settle(
+            chatId: chatId, messages: [(result.id, SendState(result.sendingState))], waiter: sendResults, timeout: timeout)
+        return toJSON(try SendSettle.respond(messageToDict(result), outcome: outcome.first ?? .unconfirmed))
     }
 
     public func editMessage(chatId: Int64, messageId: Int64, text: String) async throws -> String {

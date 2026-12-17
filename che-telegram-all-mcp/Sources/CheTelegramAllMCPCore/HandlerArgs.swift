@@ -479,6 +479,19 @@ internal struct SendFilesArgs: Equatable {
 }
 
 internal let sendFilesTimeoutRange = 1...1800
+
+/// `timeout_seconds` of `send_message` / `forward_messages` (#130): how long
+/// to wait for the send results, 1 to 1800 (the range of the file tools),
+/// default 60 because a text message usually settles within seconds.
+internal let sendWaitDefaultSeconds = 60
+
+internal func parseSendWaitSeconds(_ args: [String: Value]) throws -> Int {
+    let seconds = try int64ArgValueStrict(args, "timeout_seconds").map(Int.init) ?? sendWaitDefaultSeconds
+    guard sendFilesTimeoutRange.contains(seconds) else {
+        throw HandlerArgError(message: "timeout_seconds must be between 1 and 1800; got \(seconds)")
+    }
+    return seconds
+}
 internal let sendFilesDefaultTimeout = 300
 
 internal func parseSendFilesArgs(_ args: [String: Value], photo: Bool) throws -> SendFilesArgs {

@@ -276,11 +276,17 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id"]),
 
             tool("send_message",
-                 description: "Send a text message to any chat (personal, group, channel)",
+                 description: "Send a text message to any chat (personal, group, channel). Answers once Telegram "
+                    + "reports the send result: the message with status \"sent\" and its final id; an error result "
+                    + "when the send failed or the message was deleted before it was sent; status \"unconfirmed\" "
+                    + "with the temporary id and a note when no result arrived within timeout_seconds (the message may "
+                    + "already have been sent: check the chat before sending again or editing it). Sent messages "
+                    + "cannot be recalled.",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "text": prop("string", "Message text"),
                     "reply_to_message_id": prop("integer", "Optional: message ID to reply to"),
+                    "timeout_seconds": prop("integer", "Optional: how long to wait for the send result, 1 to 1800 (default 60)"),
                  ],
                  required: ["chat_id", "text"]),
 
@@ -665,7 +671,9 @@ public final class CheTelegramAllMCPServer {
                 guard let text = args["text"]?.stringValue else {
                     return errorResult("text is required")
                 }
-                result = try await tdlib.sendMessage(chatId: ids.chatId, text: text, replyToMessageId: ids.replyToMessageId)
+                let wait = try parseSendWaitSeconds(args)
+                result = try await tdlib.sendMessage(chatId: ids.chatId, text: text, replyToMessageId: ids.replyToMessageId,
+                                                     timeout: .seconds(wait))
 
             case "send_document", "send_photo":
                 let request = try parseSendFilesArgs(args, photo: name == "send_photo")
