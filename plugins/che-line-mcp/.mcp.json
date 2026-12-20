@@ -1,0 +1,6 @@
+{
+  "line": {
+    "type": "stdio",
+    "command": "${CLAUDE_PLUGIN_ROOT}/bin/che-line-mcp-wrapper.sh"
+  }
+}
