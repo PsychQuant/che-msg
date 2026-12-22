@@ -10,7 +10,7 @@ When the TDLib authorization state advances to `WaitTdlibParameters`, `WaitPhone
 | `WaitPhoneNumber` | `TELEGRAM_PHONE` in the process environment, then the Keychain item with account `che-telegram-all-mcp` and service `TELEGRAM_PHONE` |
 | `WaitPassword` | `TELEGRAM_2FA_PASSWORD` in the process environment, then the Keychain item with account `che-telegram-all-mcp` and service `TELEGRAM_2FA_PASSWORD` |
 
-The client SHALL consult the Keychain only when the process environment does not provide the value, and SHALL NOT run the Keychain lookup on TDLib's update-callback thread. The plugin wrapper SHALL NOT export `TELEGRAM_PHONE` or `TELEGRAM_2FA_PASSWORD` into the server's environment; the binary reads them from the Keychain itself, only when TDLib asks for them.
+The client SHALL consult the Keychain only when the process environment does not provide the value, and SHALL NOT run the Keychain lookup on TDLib's update-callback thread. The `telegram-all` CLI opens the client with a source that never reads the Keychain, so for the CLI the process environment is the only source (PsychQuant/che-msg#96). The plugin wrapper SHALL NOT export `TELEGRAM_PHONE` or `TELEGRAM_2FA_PASSWORD` into the server's environment; the binary reads them from the Keychain itself, only when TDLib asks for them.
 
 When no source provides a credential, the client MUST NOT attempt auto-fire and MUST leave the state unchanged so that an explicit caller can supply the value via `auth_run` or the corresponding individual MCP tool.
 
