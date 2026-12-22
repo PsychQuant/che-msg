@@ -29,7 +29,7 @@ struct AuthImportTests {
 
     // MARK: - The spec scenario
 
-    /// "One of two workspaces fails verification".
+    /// spectra-scenario: slack-credentials / One of two workspaces fails verification / beta is rejected and alpha is imported
     @Test("alpha verifies and beta gets invalid_auth: only alpha is stored, beta is reported rejected with invalid_auth")
     func oneOfTwoFails() async throws {
         let transport = TokenTransport([Fake.alphaToken: Fake.authTestOK(team: "T01", user: "U01"),
@@ -182,7 +182,7 @@ struct AuthImportTests {
         expectNoSecrets(terminal.lines, error)
     }
 
-    /// "Index changed while the import waits".
+    /// spectra-scenario: slack-credentials / Index changed while the import waits / gamma stays removed and epsilon is kept
     @Test("an index change made by another process while the import waits for the cookie is kept")
     func indexChangedWhileWaiting() async throws {
         let gamma = SlackWorkspace(teamID: "T03", domain: "gamma", name: "Gamma", userID: "U03")

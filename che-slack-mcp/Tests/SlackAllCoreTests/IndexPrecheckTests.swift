@@ -163,7 +163,7 @@ struct IndexPrecheckTests {
         let terminal = RecordingTerminal()
         let verifier = ImportVerifier(store: SlackCredentialStore(reader: keychain, writer: keychain),
                                       client: fakeClient(transport), terminal: terminal)
-        let candidates = try ClipboardImport.candidates(from: ManyWorkspaces.clipboardList(1...40))
+        let candidates = try ClipboardImport.workspaces(from: ManyWorkspaces.clipboardList(1...40)).candidates
 
         let error = await #expect(throws: SlackAuthCommandError.self) {
             _ = try await verifier.verifyAndStore(candidates, cookie: Fake.cookie,

@@ -31,6 +31,10 @@ public struct SlackImportResult: Equatable, Sendable {
 ///   clears the clipboard only when it holds `xox` (it may hold a token);
 ///   anything else the user had copied is left alone. The second read is
 ///   always cleared, before it is checked.
+/// - A workspace without a string in each of the five fields is skipped
+///   and counted, as in the desktop import, so one incomplete entry does not
+///   cost the complete ones. Its token, if it has one, is scrubbed from
+///   output like the others, and none of its values is printed.
 /// - The index is checked to fit one Keychain write right after the
 ///   workspace list is read, so a list that could not be stored is refused
 ///   before the user copies the cookie; the clipboard, which still holds
@@ -74,15 +78,18 @@ public struct SlackAuthImport: Sendable {
     public func run() async throws -> [SlackImportResult] {
         let existing = try await store.workspaces()
 
-        terminal.say("Step 1 of 2: open https://app.slack.com in the browser where you are signed in to Slack, "
-            + "open its JavaScript console (Safari: Develop > Show JavaScript Console), paste this line and press Return:")
+        terminal.say("This reads the workspaces signed in on a web browser. If you are signed in only in the Slack desktop app, "
+            + "press Control-C and run slack-all auth import --from-desktop instead.")
+        terminal.say("Step 1 of 2: open https://app.slack.com in the browser where you are signed in to Slack and "
+            + "open its JavaScript console (Safari: Develop > Show JavaScript Console). "
+            + "Paste the next line there, not in this terminal, and press Return:")
         terminal.say(Self.consoleCommand)
-        terminal.say("It copies the workspaces signed in on that browser. Then press Enter here.")
+        terminal.say("It copies the workspaces signed in on that browser. Then come back to this terminal and press Enter.")
         guard terminal.waitForEnter() else { throw Self.inputEnded }
         let first = clipboard.text()
-        let candidates: [ImportCandidate]
+        let copied: ClipboardWorkspaces
         do {
-            candidates = try ClipboardImport.candidates(from: first)
+            copied = try ClipboardImport.workspaces(from: first)
         } catch {
             clearIfToken(first)
             throw error
@@ -91,9 +98,11 @@ public struct SlackAuthImport: Sendable {
         // Names come from Slack's data and are not trusted to be free of
         // credentials: every line from here on is scrubbed of the tokens,
         // and once it is read, of the cookie.
-        var redact = Redaction(secrets: candidates.map(\.token))
+        let candidates = copied.candidates
+        var redact = copied.redaction
         let names = candidates.map(\.workspace.name).joined(separator: ", ")
         terminal.say(redact("Read \(candidates.count) workspace(s): \(names)."))
+        if let skipped = copied.skippedLine { terminal.say(skipped) }
         let verifier = ImportVerifier(store: store, client: client, terminal: terminal)
         do {
             try verifier.checkIndexFits(candidates, existing: existing)

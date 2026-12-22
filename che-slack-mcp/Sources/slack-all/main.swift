@@ -52,7 +52,7 @@ extension Auth {
                         safeStorage: SecuritySafeStorageReader()).run()
                 }
                 return try await SlackAuthImport(store: store, client: client,
-                                                 clipboard: PasteboardClipboard(), terminal: StandardTerminal()).run()
+                                                 clipboard: PasteboardClipboard(.general), terminal: StandardTerminal()).run()
             }
             let status = SlackAuthImport.exitStatus(for: results)
             if status != 0 { throw ExitCode(status) }
@@ -103,17 +103,6 @@ func reportingErrors<T>(_ body: () async throws -> T) async throws -> T {
     } catch {
         FileHandle.standardError.write(Data("slack-all: \(error)\n".utf8))
         throw ExitCode.failure
-    }
-}
-
-/// The general pasteboard. Only this executable touches it.
-struct PasteboardClipboard: SlackClipboard {
-    func text() -> String? {
-        NSPasteboard.general.string(forType: .string)
-    }
-
-    func clear() {
-        NSPasteboard.general.clearContents()
     }
 }
 

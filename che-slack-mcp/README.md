@@ -29,6 +29,8 @@ Run these in a terminal; the imports wait for you to copy something and press En
 | `slack-all auth status` | Lists the imported workspaces and whether each session is still valid. |
 | `slack-all auth remove <workspace>` | Deletes a workspace's token and cookie from the Keychain and drops it from the index; takes a team id (`T0123ABCD`) or a domain (`myteam`). |
 
+In the first step of `slack-all auth import`, the printed line goes into the browser's JavaScript console, not into the terminal. The error that stops that step says what the clipboard held instead of the workspace list: no text, text that is not JSON (often something copied earlier, since the clipboard stays as it was when the console command fails), JSON that is not a list, an empty list, or a list in which no workspace is complete. A workspace without a string `id`, `domain`, `name`, `token` and `user_id` is skipped, with the number skipped and the missing fields printed; the complete ones are imported.
+
 No command prints a token or cookie. Exit status: `auth import` 0 when at least one workspace was imported; `auth status` 0 when at least one is imported and every one is valid.
 
 ### Keychain layout

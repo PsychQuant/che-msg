@@ -65,32 +65,6 @@ enum SlackLocalConfig {
     }
 
     private struct Config: Decodable {
-        let teams: [String: Team]
-    }
-
-    /// A team entry; any field that is missing or not a string is nil, and
-    /// an entry that is not an object has every field nil.
-    private struct Team: Decodable {
-        let id, domain, name, token, userID: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id, domain, name, token
-            case userID = "user_id"
-        }
-
-        init(from decoder: Decoder) throws {
-            let fields = try? decoder.container(keyedBy: CodingKeys.self)
-            func string(_ key: CodingKeys) -> String? { (try? fields?.decodeIfPresent(String.self, forKey: key)) ?? nil }
-            id = string(.id)
-            domain = string(.domain)
-            name = string(.name)
-            token = string(.token)
-            userID = string(.userID)
-        }
-
-        var candidate: ImportCandidate? {
-            guard let id, let domain, let name, let token, let userID else { return nil }
-            return ImportCandidate(workspace: SlackWorkspace(teamID: id, domain: domain, name: name, userID: userID), token: token)
-        }
+        let teams: [String: WorkspaceEntry]
     }
 }

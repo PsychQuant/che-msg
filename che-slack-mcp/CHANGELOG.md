@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- `slack-all auth import` says that its console line goes into the browser's JavaScript console and not into the terminal, and points users who are signed in only in the Slack desktop app to `--from-desktop` ([#103](https://github.com/PsychQuant/che-msg/issues/103)).
+- When the first clipboard read holds no workspace to import, the error says which case it is: no text, text that is not JSON, JSON that is not a list, an empty list, or no complete workspace (with the missing fields). Three of these used to share one message ([#103](https://github.com/PsychQuant/che-msg/issues/103)).
+- An incomplete workspace in the copied list is skipped, with the number skipped and the names of the missing fields printed; before, one incomplete workspace stopped the import of all of them ([#103](https://github.com/PsychQuant/che-msg/issues/103)).
+
 ## [0.10.0] - 2026-12-14
 
 ### Distribution

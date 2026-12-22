@@ -1,9 +1,9 @@
 import Foundation
 import SlackWebLib
 
-/// The system clipboard, as `slack-all auth import` uses it. The executable
-/// provides the AppKit one; tests provide a fake, so no test ever touches
-/// the user's clipboard.
+/// The system clipboard, as `slack-all auth import` uses it: a
+/// `PasteboardClipboard` in the executable, a fake in the import's tests, so
+/// no test ever touches the user's clipboard.
 public protocol SlackClipboard: Sendable {
     /// The clipboard's text, or nil when it holds none.
     func text() -> String?
