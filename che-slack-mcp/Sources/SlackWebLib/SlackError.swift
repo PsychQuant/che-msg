@@ -8,8 +8,9 @@ import Foundation
 public enum SlackError: Error, Equatable, Sendable {
     /// `invalid_auth`, `not_authed`, `token_revoked` or `account_inactive`.
     case sessionInvalid(workspace: String, error: String)
-    /// HTTP 429 or `ratelimited`, after the client's retries ran out. Carries
-    /// the wait the last answer asked for.
+    /// HTTP 429 or `ratelimited`, after the client's retries ran out or for
+    /// a wait over `SlackWebClient.maxRetryAfterSeconds`. Carries the wait
+    /// the last answer asked for (`Int.max` for a number too large for `Int`).
     case rateLimited(retryAfterSeconds: Int)
     /// An error beginning with `enterprise_`, or `team_is_restricted`.
     case enterpriseRestricted(workspace: String, error: String)
@@ -112,13 +113,13 @@ enum SlackResponseClassifier {
 
     /// The `Retry-After` value in whole seconds, or 1 when the header is
     /// absent or not a non-negative integer (an HTTP date, a sign, a decimal
-    /// point, or digits too large for `Int`). Surrounding whitespace is not
+    /// point). Digits too large for `Int` are the longest wait, not a missing
+    /// one, so they become `Int.max`. Surrounding whitespace is not
     /// part of an HTTP field value, so it is ignored.
     static func retryAfterSeconds(_ header: String?) -> Int {
         guard let value = header?.trimmingCharacters(in: .whitespaces), !value.isEmpty,
-              value.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
-              let seconds = Int(value)
+              value.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
         else { return 1 }
-        return seconds
+        return Int(value) ?? .max   // only digits, so nil means out of range
     }
 }

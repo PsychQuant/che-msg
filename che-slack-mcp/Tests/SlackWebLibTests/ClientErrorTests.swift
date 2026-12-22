@@ -36,6 +36,7 @@ struct ClientErrorTests {
         #expect(error.description.contains("myteam"))
     }
 
+    // spectra-scenario: slack-web-client / Revoked session is classified / classification table
     @Test("spec classification table, rows answered on the first attempt", arguments: [
         (ScriptedStep.slackError("token_revoked"), SlackError.sessionInvalid(workspace: "T01", error: "token_revoked")),
         (.slackError("enterprise_is_restricted"), .enterpriseRestricted(workspace: "T01", error: "enterprise_is_restricted")),

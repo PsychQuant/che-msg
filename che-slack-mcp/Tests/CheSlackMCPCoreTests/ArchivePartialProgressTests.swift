@@ -58,6 +58,27 @@ struct ArchivePartialProgressTests {
         ArchiveManifestTests.at(ArchiveManifestTests.firstRun, try await readHandler(transport).0)
     }
 
+    /// A wait over the client's longest one stops the run like retries that
+    /// ran out do, after one request, and the note does not speak of retries.
+    @Test("a Retry-After over 300 s stops the run at once, keeps what was written and reports the wait")
+    func longWaitStopsAtOnce() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let slack = Self.twoPages([ArchiveToolTests.alexPlain],
+                                  then: .response(status: 429, headers: ["Retry-After": "86400"], body: ""))
+
+        let result = await ArchiveToolTests.archive(try await Self.handler(slack), into: output, Self.lookback0)
+
+        #expect(result.isError == false, "\(text(result))")
+        for phrase in [#""complete":false"#, #""stopped_reason":"rate_limited""#, #""retry_after_seconds":86400"#,
+                       "asked for a longer wait than the 300 s the client waits before it retries, so the run stopped "
+                           + "early with 1 message written."] {
+            #expect(text(result).contains(phrase), "\(text(result))")
+        }
+        #expect(slack.methods.filter { $0 == "conversations.history" }.count == 2)
+        #expect(output.listing().contains("T01/C01/2026-11-01.md"))
+    }
+
     /// spec: "Rate limit stops a run midway". The manifest is written only
     /// to record the continuation; its reply records stay as they were.
     @Test("spec: a rate limit midway keeps the day files, leaves newest_ts at 1793451600.000100, records 1793498700.000100 to continue below, not an error")
@@ -243,8 +264,9 @@ struct ArchivePartialProgressTests {
     }
 
     /// Other Slack errors keep their behaviour: an error result. Every page
-    /// merged before the error stays written; the manifest is not written.
-    @Test("a session error on page 2 is an error result; page 1 stays written, no manifest, the lock is released")
+    /// merged before the error stays written, and the manifest records it
+    /// (`ArchiveSavedProgressTests`).
+    @Test("a session error on page 2 is an error result; page 1 stays written and recorded, the lock is released")
     func otherErrorsStayErrors() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
@@ -253,7 +275,7 @@ struct ArchivePartialProgressTests {
         let result = await ArchiveToolTests.archive(try await Self.handler(slack), into: output)
 
         expectError(result, containing: ["T01 alpha", "invalid_auth"])
-        #expect(output.listing() == ["T01", "T01/C01", "T01/C01/2026-11-01.md"])
+        #expect(output.listing() == ["T01", "T01/C01", "T01/C01/2026-11-01.md", ArchiveManifestTests.manifestPath])
         #expect(!ArchiveLockProbe.isLocked(ArchiveConcurrencyTests.conversationDir(output)))
     }
 }

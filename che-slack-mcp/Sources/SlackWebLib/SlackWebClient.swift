@@ -9,6 +9,13 @@ public struct SlackWebClient: Sendable {
     /// error is thrown (spec: slack-web-client, "Rate limit retry").
     public static let maxRateLimitRetries = 3
 
+    /// The longest `Retry-After`, in seconds, a call waits before it retries;
+    /// a longer one is thrown at once (spec: slack-web-client, "Rate limit
+    /// retry"). Without a limit one answer could hold a tool call for a day,
+    /// and `Task.sleep` ends the process for a number of seconds near
+    /// `Int.max`. Our own choice, without a measurement behind it.
+    public static let maxRetryAfterSeconds = 300
+
     private let transport: SlackTransport
     private let clock: SlackClock
     /// Shared by every copy of this client, so copies pace together.
@@ -45,18 +52,33 @@ public struct SlackWebClient: Sendable {
     /// HTTP 200 with `"ok": true`; otherwise throws a `SlackError` (see
     /// `SlackResponseClassifier` for the full table). A `rateLimited` answer
     /// is retried after its `Retry-After` wait, up to
-    /// `maxRateLimitRetries` times; after that the last answer's wait is
-    /// thrown without waiting it. Every attempt, retries included, goes
+    /// `maxRateLimitRetries` times; after that, or when the wait is over
+    /// `maxRetryAfterSeconds`, the last answer's wait is thrown without
+    /// waiting it. Every attempt, retries included, goes
     /// through the workspace's pacing; the `Retry-After` wait itself holds no
-    /// concurrency slot. Cancellation propagates as `CancellationError`.
+    /// concurrency slot. A cancelled call throws `CancellationError`, at once
+    /// while it waits, and sends nothing more (spec: "Cancelled calls").
     public func call(_ method: String, parameters: [String: String], credential: SlackCredential) async throws -> Data {
+        do {
+            return try await callReportingInFlight(method, parameters: parameters, credential: credential)
+        } catch is SlackCancelledInFlight {
+            throw CancellationError()
+        }
+    }
+
+    /// `call`, except that a call cancelled between its request going out
+    /// and the answer throws `SlackCancelledInFlight`, for a method after
+    /// which it matters that Slack may have acted.
+    func callReportingInFlight(_ method: String, parameters: [String: String],
+                               credential: SlackCredential) async throws -> Data {
         let request = request(method: method, parameters: parameters, credential: credential)
         var retries = 0
         while true {
             switch try await attempt(request, credential: credential) {
             case let .success(data):
                 return data
-            case let .failure(.rateLimited(seconds)) where retries < Self.maxRateLimitRetries:
+            case let .failure(.rateLimited(seconds))
+                where retries < Self.maxRateLimitRetries && seconds <= Self.maxRetryAfterSeconds:
                 retries += 1
                 try await clock.sleep(for: .seconds(seconds))
             case let .failure(error):
@@ -66,7 +88,10 @@ public struct SlackWebClient: Sendable {
     }
 
     /// One paced send and its classification. Throws only
-    /// `CancellationError`.
+    /// `CancellationError`, when nothing was sent, and
+    /// `SlackCancelledInFlight`. An error thrown while the task is cancelled
+    /// is the cancellation, whatever its type: `URLSession` throws
+    /// `URLError.cancelled`. An answer that did arrive is still used.
     private func attempt(_ request: URLRequest, credential: SlackCredential) async throws -> Result<Data, SlackError> {
         let workspace = credential.teamID
         try await pacer.acquire(workspace: workspace)
@@ -74,12 +99,12 @@ public struct SlackWebClient: Sendable {
         do {
             sent = .success(try await transport.send(request))
         } catch {
-            sent = .failure(error)
+            sent = .failure(Task.isCancelled || error is CancellationError ? SlackCancelledInFlight() : error)
         }
         await pacer.release(workspace: workspace)
 
         switch sent {
-        case let .failure(error) where error is CancellationError:
+        case let .failure(error) where error is SlackCancelledInFlight:
             throw error
         case let .failure(error):
             return .failure(SlackError.network(error.localizedDescription).redacting(credential))
