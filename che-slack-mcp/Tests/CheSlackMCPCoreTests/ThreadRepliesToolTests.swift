@@ -33,7 +33,7 @@ struct ThreadRepliesToolTests {
             "conversation_id": .string("C01"), "thread_ts": .string("1730000300.000300"),
         ])
 
-        expectJSON(result, #"{"conversation_id":"C01","has_more":false,"messages":["#
+        expectJSON(result, "{" + noticeField + #","conversation_id":"C01","has_more":false,"messages":["#
             + #"{"reply_count":2,"text":"question","thread_ts":"1730000300.000300","ts":"1730000300.000300","user_id":"U02"},"#
             + #"{"text":"answer 1","thread_ts":"1730000300.000300","ts":"1730000310.000310","user_id":"U03"},"#
             + #"{"text":"answer 2","thread_ts":"1730000300.000300","ts":"1730000320.000320","user_id":"U02"}],"#

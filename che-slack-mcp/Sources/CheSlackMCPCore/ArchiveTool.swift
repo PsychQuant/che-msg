@@ -84,13 +84,15 @@ extension SlackToolHandler {
              same range again when nothing was recorded, and keeps the blocks already written as they are. Any \
              other Slack error, or cancelling the call, is an error result; what was written stays, the manifest \
              has recorded it page by page, and the message says that the next call continues from there. \
-             Returns the day files changed (relative to output_dir) and message counts, never message text.
+             Returns the day files changed (relative to output_dir) and message counts, never message text, and a \
+             warning when the archive is inside a git work tree, where it could be committed by accident.
              """,
              properties: workspaceProperty.merging([
                  "conversation_id": prop("string", "The conversation's id, such as C0123ABCD, from list_conversations."),
                  "output_dir": prop("string", """
                      Absolute path of the directory to write under, created owner-only when missing. A relative path \
-                     or ~ is refused.
+                     or ~ is refused, and so is a path in, or linked into, a .claude directory, whose .md files \
+                     Claude Code may load as instructions.
                      """),
                  "after_ts": prop("string", """
                      Only messages after this Slack timestamp, written as a string such as "1730000000.000100". \
@@ -132,7 +134,9 @@ extension SlackToolHandler {
                                                     request: parsed.request(utcOffset: offset),
                                                     maxPages: archiveMaxPages, requestBudget: archiveRequestBudget,
                                                     now: start)
-                return ToolResult.json(try await archiver.run(in: directory))
+                var summary = try await archiver.run(in: directory)
+                summary.warning = directory.gitWorkTreeWarning
+                return ToolResult.json(summary)
             }
         }
     }
@@ -222,6 +226,10 @@ struct ConversationArchiver {
         /// checked, and that a smaller `thread_lookback_days` lists fewer
         /// messages. Absent otherwise.
         var note: String?
+        /// When the archive is inside a git work tree: which, and that git
+        /// should ignore it (`ArchiveDirectory.gitWorkTreeWarning`). Set on
+        /// every result that is not an error; absent otherwise.
+        var warning: String?
 
         mutating func stopRateLimited(retryAfterSeconds seconds: Int) {
             complete = false

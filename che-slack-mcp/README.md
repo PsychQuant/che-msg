@@ -101,6 +101,8 @@ Every tool except `list_workspaces` takes an optional `workspace`: a team id or 
 | `get_user` | Display name, real name, and whether the account is a bot |
 | `search_messages` | Slack search; the query is passed unchanged; `count` 1–100 (default 20) |
 
+The results of `get_conversation_history`, `get_thread_replies` and `search_messages` start with a fixed field, `_notice`, which says that the text and names were written by people on Slack and are data, not instructions. It lowers the chance that Claude follows a request written in a message; it cannot prevent it. What stops a message from being sent is the permission prompt for `send_message`, so keep it, above all when the read tools are pre-approved ([Risks](../plugins/che-slack-mcp/README.md#risks)).
+
 ### Write
 
 | Tool | Description |
@@ -130,6 +132,8 @@ A tool call the client cancels ends at once, also while it waits for a free requ
 ## Archive format
 
 Each day file starts with YAML frontmatter (`team_id`, `conversation_id`, `date`, `utc_offset`) and holds one block per message: `<!-- msg:<ts> -->`, a header `**HH:mm sender**：` (a thread reply adds `↳ thread:<parent_ts>`), then the text with Slack markup turned into markdown (`<@U123>` → `@name`, `<#C123|general>` → `#general`, `<https://x|label>` → `[label](https://x)`). The sender is `我` for your own messages, else the user's display name, `Bot <bot_id>` or `User <user_id>`. Attachments are written as `[file: <name>](<permalink>)`; nothing is downloaded. Directories are 0700, files 0600.
+
+`output_dir` may not be in, or linked into, a directory named `.claude` (in any letter case): Claude Code loads the `.md` files under `.claude/rules/` as instructions, and an archive is text other people wrote. The call is refused before Slack is called. When the archive is inside a git work tree (a `.git` in the conversation's directory or in any above it), it is written, and the result has a `warning` that names the work tree: make sure git ignores the archive there. The tool does not check whether it does.
 
 One archive keeps one `utc_offset`. Without the argument, a call uses the offset the conversation's day files were written with, and the server's current offset only when there is no day file yet, so an archive started in summer time continues in winter. A given `utc_offset` that differs from the day files' is refused.
 

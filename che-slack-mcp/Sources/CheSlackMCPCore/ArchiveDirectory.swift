@@ -46,8 +46,9 @@ struct ArchiveDirectory {
 
     // MARK: - Before Slack is called
 
-    /// Refuses, before anything is fetched or written, an `output_dir` that
-    /// is not a directory, a team or conversation directory that is a link
+    /// Refuses, before anything is fetched or written, an `output_dir` inside
+    /// a `.claude` directory (`ArchiveLocation.swift`) or that is not a
+    /// directory, a team or conversation directory that is a link
     /// or not a directory, a day file that is not a regular file, and day
     /// files written at another offset. Returns the offset this archive
     /// uses (spec: "Slack archive tool parameters"): `given`; without it,
@@ -55,6 +56,7 @@ struct ArchiveDirectory {
     /// The manifest is not asked: without day files there is no offset to
     /// disagree with.
     func preflight(utcOffset given: String?, fallback: String) throws(ToolFailure) -> String {
+        try checkOutsideClaudeDirectory()
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: outputDir.path, isDirectory: &isDirectory), !isDirectory.boolValue {
             throw ToolFailure("output_dir \(outputDir.path) exists and is not a directory.")
