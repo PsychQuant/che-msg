@@ -189,6 +189,7 @@ final class AuthStatusNextStepTests: XCTestCase {
         XCTAssertEqual(payload, expected)
     }
 
+    // spectra-scenario: telegram-auth-coordination / offline at ready is not stalled / response shape
     /// Example "response shape": ready rows.
     func testReadyRowsOfTheResponseShapeExample() throws {
         let short = try parsePayload(authStatusResult(state: .ready, lastError: nil, sync: sync("connectionStateUpdating", 60)))
