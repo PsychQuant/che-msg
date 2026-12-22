@@ -148,7 +148,7 @@ make test-release            # 跑 tests/release/ 的三組，遇到第一組失
 
 ## 發布
 
-步驟在 `RELEASING.md`，摘要：在 branch 上 bump 所有版號（含 plugin）→ `make check-versions`（版號一致、tag 還沒用過）→ commit 並 push branch → 可選的 `make sign-check`（要 `DEVELOPER_ID`；簽章、不 notarize，仍要連網取時間戳）→ `make release-signed`（要 `DEVELOPER_ID` 與 `NOTARY_PROFILE`；簽章、notarize、打包，產物在 `.build/dist/vX/`：三支 binary、兩個 Telegram 的 `.mcpb`、各自的 `.sha256`）→ 0.9.0 這一版必做：用另一個 macOS 帳號從零以 Keychain 登入一次，做法見 `RELEASING.md` 第 7 步（#97）→ 建 GitHub release → 用 merge commit 合進 `main` → 關掉所有 Claude Code session 再更新本機。
+步驟在 `RELEASING.md`，摘要：在 branch 上 bump binary 的版號 → `make check-build-versions`（版號一致、tag 還沒用過）→ commit 並 push branch → 可選的 `make sign-check`（要 `DEVELOPER_ID`；簽章、不 notarize，仍要連網取時間戳）→ `make release-signed`（要 `DEVELOPER_ID` 與 `NOTARY_PROFILE`；簽章、notarize、打包，產物在 `.build/dist/vX/`：三支 binary、兩個 Telegram 的 `.mcpb`、各自的 `.sha256`）→ 0.9.0 這一版必做：用另一個 macOS 帳號從零以 Keychain 登入一次，做法見 `RELEASING.md` 第 7 步（#97）→ 兩個 plugin 改 pin 新版本與 build 的 sha256，`make check-sha256` → 建 GitHub release → 用 merge commit 合進 `main` → 關掉所有 Claude Code session 再更新本機。
 
 ## all-mcp 認證流程（一次性）
 
