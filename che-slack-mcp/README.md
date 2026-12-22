@@ -61,7 +61,7 @@ claude plugin marketplace add PsychQuant/che-msg
 claude plugin install che-slack-mcp@che-msg
 ```
 
-The plugin's wrapper downloads `CheSlackMCP` from the che-msg release v0.9.0, or uses a build at `~/Developer/che-msg/che-slack-mcp/.build/release/CheSlackMCP`. See [plugins/che-slack-mcp](../plugins/che-slack-mcp/).
+The plugin's wrapper downloads `CheSlackMCP` from the che-msg release it pins, or uses a build at `~/Developer/che-msg/che-slack-mcp/.build/release/CheSlackMCP`. See [plugins/che-slack-mcp](../plugins/che-slack-mcp/).
 
 ### Option B: Claude Code CLI
 
