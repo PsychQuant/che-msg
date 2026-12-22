@@ -6,10 +6,12 @@ import Foundation
 /// `makeAPI()` clears it.
 final class StubbedTelegram: URLProtocol {
     private static let lock = NSLock()
-    private static var recorded: [[String: Any]] = []
+    private static var recorded: [(method: String, body: [String: Any])] = []
 
     /// The JSON bodies sent since `makeAPI()`, in order; an unreadable one is empty.
-    static var bodies: [[String: Any]] { lock.withLock { recorded } }
+    static var bodies: [[String: Any]] { lock.withLock { recorded.map(\.body) } }
+    /// The Bot API methods called since `makeAPI()`, in order.
+    static var methods: [String] { lock.withLock { recorded.map(\.method) } }
 
     static func makeAPI() -> TelegramAPI {
         lock.withLock { recorded = [] }
@@ -24,7 +26,7 @@ final class StubbedTelegram: URLProtocol {
 
     override func startLoading() {
         let body = (try? JSONSerialization.jsonObject(with: Self.body(of: request))) as? [String: Any]
-        Self.lock.withLock { Self.recorded.append(body ?? [:]) }
+        Self.lock.withLock { Self.recorded.append((request.url?.lastPathComponent ?? "", body ?? [:])) }
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(#"{"ok":true,"result":{"message_id":7}}"#.utf8))
