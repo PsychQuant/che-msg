@@ -62,6 +62,7 @@ extension SlackToolHandler {
     static func archiveArguments(_ args: ToolArguments) throws(ToolFailure) -> ArchiveArguments {
         let conversationID = try args.id("conversation_id", conversationIDMeaning)
         let outputDir = try args.absoluteDirectory("output_dir")
+        if case let .string(given)? = args.values["output_dir"] { try ArchiveDirectory.checkGiven(given) }
         let afterTS = try args.optionalTimestamp("after_ts")
         let utcOffset = try args.optionalUTCOffset("utc_offset")
         let since = try args.optionalDate("since_date")

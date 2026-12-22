@@ -11,28 +11,32 @@ extension ArchiveDirectory {
     /// similar.
     private static let refusedComponent = ".claude"
 
-    /// Refuses an `output_dir` that is, is inside or leads into `.claude`:
-    /// the path as given and the path it resolves to are both looked at, so
-    /// neither a link into `.claude` nor a `.claude` that is itself a link
-    /// gets past. A directory moved or linked into `.claude` later cannot be
-    /// seen from here.
+    /// Refuses an `output_dir` that leads into `.claude` through a link.
+    /// With `checkGiven`, which looks at the path as given, neither a link
+    /// into `.claude` nor a `.claude` that is itself a link gets past. A
+    /// directory moved or linked into `.claude` later cannot be seen from
+    /// here.
     func checkOutsideClaudeDirectory() throws(ToolFailure) {
-        let resolved = resolvedOutputDir
-        let leadsTo: String
-        if Self.isInsideClaudeDirectory(outputDir) {
-            leadsTo = "is inside a .claude directory"
-        } else if Self.isInsideClaudeDirectory(resolved) {
-            leadsTo = "leads into a .claude directory (\(resolved.path))"
-        } else {
-            return
-        }
-        throw ToolFailure("output_dir \(outputDir.path) \(leadsTo). Claude Code loads the .md files under .claude/rules "
-                          + "as instructions, and an archive holds text other people wrote; choose a directory outside "
-                          + ".claude.")
+        let resolved = resolvedOutputDir.path
+        guard Self.isInsideClaudeDirectory(resolved) else { return }
+        throw Self.claudeRefusal(outputDir.path, "leads into a .claude directory (\(resolved))")
     }
 
-    private static func isInsideClaudeDirectory(_ url: URL) -> Bool {
-        url.pathComponents.contains { $0.lowercased() == refusedComponent }
+    /// Refuses an `output_dir` with a `.claude` component as given, before
+    /// `..` is resolved.
+    static func checkGiven(_ path: String) throws(ToolFailure) {
+        guard isInsideClaudeDirectory(path) else { return }
+        throw claudeRefusal(path, "goes through a .claude directory")
+    }
+
+    private static func claudeRefusal(_ path: String, _ leadsTo: String) -> ToolFailure {
+        ToolFailure("output_dir \(path) \(leadsTo). Claude Code loads the .md files under .claude/rules "
+                    + "as instructions, and an archive holds text other people wrote; choose a directory outside "
+                    + ".claude.")
+    }
+
+    private static func isInsideClaudeDirectory(_ path: String) -> Bool {
+        path.split(separator: "/").contains { $0.lowercased() == refusedComponent }
     }
 
     /// The warning for an archive inside a git work tree, nil when it is in

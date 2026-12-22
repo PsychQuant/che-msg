@@ -59,6 +59,23 @@ struct ArchiveLocationTests {
         #expect(root.listing() == before)
     }
 
+    /// The path as given is what is refused, also where `..` leaves the
+    /// directory again.
+    @Test("a .claude component that .. leads out of again refuses the call")
+    func claudeDirectoryLeftAgain() async throws {
+        let root = TemporaryDirectory()
+        defer { root.remove() }
+        try Self.make("project/.claude", in: root)
+        let before = root.listing()
+        let transport = ArchiveSafetyTests.slack()
+
+        let result = try await Self.archive(transport, to: root.path + "/project/.claude/../notes")
+
+        expectError(result, containing: ["output_dir", "project/.claude/../notes", ".claude"])
+        #expect(transport.calls.isEmpty)
+        #expect(root.listing() == before)
+    }
+
     // spectra-scenario: slack-chat-archive / Output directory inside a git work tree / which archives get a warning
     @Test("spec: an archive inside a git work tree is written, with a warning naming the work tree",
           arguments: [("directory", "project/notes/slack"), ("file", "project/notes/slack"),
