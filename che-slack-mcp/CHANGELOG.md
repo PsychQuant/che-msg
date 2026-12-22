@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- `Retry-After` is waited only up to 300 s. When Slack asks for more, the call fails at once as rate limited, with the number of seconds Slack asked for, instead of keeping the tool call waiting for that long; `archive_conversation_to_markdown` then stops as it does for any other rate limit, with what it wrote kept and `retry_after_seconds` in the result ([#108](https://github.com/PsychQuant/che-msg/issues/108)).
+
+### Fixed
+- A `Retry-After` near the largest 64-bit integer no longer ends the server process, and one too large for a 64-bit integer counts as a wait over 300 s; it was read as 1 second ([#108](https://github.com/PsychQuant/che-msg/issues/108)).
+- A cancelled call ends at once. Before, a call waiting for one of the workspace's 3 request slots stayed in the queue until a request finished, and then still sent its own request, so a cancelled `send_message` could post its message ([#108](https://github.com/PsychQuant/che-msg/issues/108)).
+- A call cancelled while Slack is answering is reported as cancelled, not as a network error. For `send_message` the result still says that the message may have been posted ([#108](https://github.com/PsychQuant/che-msg/issues/108)).
+
 ## [0.10.0] - 2026-12-14
 
 ### Distribution

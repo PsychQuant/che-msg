@@ -120,10 +120,12 @@ Every failure is a tool result with `isError: true`, in one of five classes:
 | Class | When | What the message says |
 |-------|------|-----------------------|
 | Session invalid | `invalid_auth`, `not_authed`, `token_revoked`, `account_inactive` | Which workspace, and to import it again with `slack-all auth import` or `slack-all auth import --from-desktop` |
-| Rate limited | HTTP 429 or `ratelimited`, after 3 retries | When to try again |
+| Rate limited | HTTP 429 or `ratelimited`, after 3 retries; at once when Slack asks for a wait over 300 s | When to try again |
 | Enterprise Grid | An `enterprise_…` error or `team_is_restricted` | That Enterprise Grid may end automated sessions; use Slack's official MCP server for that workspace |
 | Other Slack error | Any other `ok: false` | Slack's error string |
 | Network | The request did not complete | The network error |
+
+A tool call the client cancels ends at once, also while it waits for a free request slot or for `Retry-After`, and sends nothing more to Slack. If `send_message` is cancelled after its request went out, the result says that the message may have been posted.
 
 ## Archive format
 

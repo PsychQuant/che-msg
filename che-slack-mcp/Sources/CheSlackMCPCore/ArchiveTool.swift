@@ -71,7 +71,7 @@ extension SlackToolHandler {
              whose walk gets to it, leave a recorded range as it is. One archive of a conversation into an \
              output_dir runs at a time, across server processes \
              too: a call made while another runs is an error and writes nothing. When Slack keeps rate limiting \
-             after the client's retries, the call stops early and is not an error: the day files written so far \
+             after the client's retries, or asks for a wait over \(SlackWebClient.maxRetryAfterSeconds) s, the call stops early and is not an error: the day files written so far \
              stay, the manifest's newest ts does not move, the point to continue below is recorded when the walk \
              stopped above its lower bound, a thread cut short in this call is recorded with the newest reply \
              written (other reply records do not move), and the result has complete false, stopped_reason \
@@ -182,7 +182,8 @@ struct ConversationArchiver {
         var lookback_complete = false
         /// Why the run stopped early; absent when it did not.
         enum StopReason: String, Encodable {
-            /// Slack kept rate limiting after the client's retries.
+            /// Slack kept rate limiting after the client's retries, or asked
+            /// for a longer wait than the client makes.
             case rate_limited
         }
 
@@ -201,7 +202,11 @@ struct ConversationArchiver {
             stopped_reason = .rate_limited
             retry_after_seconds = seconds
             let written = new_messages
-            note = "Slack kept rate limiting this workspace after the client's retries, so the run stopped early "
+            let reason = seconds > SlackWebClient.maxRetryAfterSeconds
+                ? "Slack rate limited this workspace and asked for a longer wait than the "
+                    + "\(SlackWebClient.maxRetryAfterSeconds) s the client waits before it retries"
+                : "Slack kept rate limiting this workspace after the client's retries"
+            note = reason + ", so the run stopped early "
                 + "with \(written == 1 ? "1 message" : "\(written) messages") written. The manifest's newest ts did "
                 + "not move: calling the tool again, after retry_after_seconds, continues where the manifest records "
                 + "this walk stopped, or reads the same range again when nothing was recorded, and leaves the blocks "

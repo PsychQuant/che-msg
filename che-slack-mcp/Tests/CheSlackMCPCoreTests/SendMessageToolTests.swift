@@ -246,6 +246,47 @@ struct SendMessageSlackErrorTests {
         #expect(transport.methods == ["chat.postMessage"])
     }
 
+    /// The client gives up at once on a wait over its longest one, so the
+    /// text must not say that retries ran out.
+    @Test("a Retry-After over the longest wait is an error result at once, after one request")
+    func longRateLimit() async throws {
+        let transport = MethodTransport { _ in .response(status: 429, headers: ["Retry-After": "86400"], body: "") }
+
+        let result = try await Self.send(transport)
+
+        expectError(result, containing: ["T01 alpha", "rate limiting", "86400 s"])
+        #expect(!text(result).contains("retries ran out"))
+        #expect(!text(result).contains(Self.mayHavePosted))
+        #expect(transport.methods == ["chat.postMessage"])
+    }
+
+    // spectra-scenario: slack-mcp-tools / A cancelled send may have posted / cancelled in flight and cancelled before it was sent
+    @Test("cancelled in flight says the message may have been posted; cancelled before it was sent does not")
+    func cancelled() async throws {
+        let held = HeldTransport(MethodTransport(["chat.postMessage": SendMessageToolTests.posted()]))
+        let handler = try await archiveHandler(over: held)
+        let arguments: [String: Value] = ["conversation_id": .string("C01"), "text": .string("收到")]
+        let inFlight = Task { await handler.callTool(name: "send_message", arguments: arguments) }
+        try await held.entered.pass()
+        inFlight.cancel()
+        let sent = await inFlight.value
+
+        expectError(sent, containing: ["T01 alpha", "cancelled", Self.mayHavePosted,
+                                       "get_conversation_history before sending it again"])
+
+        let transport = MethodTransport([:])
+        let (other, _) = try await readHandler(transport)
+        let before = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await other.callTool(name: "send_message", arguments: arguments)
+        }
+        let unsent = await before.value
+
+        expectError(unsent, containing: ["cancelled"])
+        #expect(!text(unsent).contains(Self.mayHavePosted))
+        #expect(transport.calls.isEmpty)
+    }
+
     /// spec: "internal_error may have posted". Slack's chat.postMessage
     /// reference says that after `internal_error` or `fatal_error` part of
     /// the operation may have succeeded, so these two `ok: false` codes do

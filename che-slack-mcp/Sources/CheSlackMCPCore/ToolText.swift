@@ -33,6 +33,10 @@ enum ToolText {
         switch error {
         case let .sessionInvalid(_, code):
             return "The Slack session for workspace \(name) is no longer valid (\(code)). \(importAgain(workspace))"
+        case let .rateLimited(seconds) where seconds > SlackWebClient.maxRetryAfterSeconds:
+            return "Slack is rate limiting workspace \(name) and asks for a longer wait than the "
+                + "\(SlackWebClient.maxRetryAfterSeconds) s this server waits before it retries; try again after "
+                + "\(seconds) s."
         case let .rateLimited(seconds):
             return "Slack is rate limiting workspace \(name) and the retries ran out; try again after \(seconds) s."
         case let .enterpriseRestricted(_, code):
