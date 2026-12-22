@@ -43,7 +43,7 @@ Changes can be parked（暫存）— temporarily moved out of `openspec/changes/
 | `.claude-plugin/marketplace.json` | marketplace `che-msg`，用相對路徑列出上面三個 plugin | — |
 | `tests/` | 三個 plugin 的結構、wrapper、設定檔測試（`tests/che-telegram-mcp/`、`tests/che-slack-mcp/`、`tests/che-archive-lines/`）；`tests/release/` 是發布腳本的測試，`tests/frontmatter-subset-fuzz/` 比對兩種 YAML 解析器，`tests/lib/` 是共用 helper | bash + python3 |
 | `scripts/release/` | 發布腳本：版號一致性檢查、universal build、簽章與 notarize、打包（#40） | bash |
-| `Makefile` | 發布入口：`check-build-versions`、`sign-check`、`release-signed`、`check-sha256`、`check-pins`、`check-versions`、`test-release`；`make help` 列出每個目標做什麼 | make |
+| `Makefile` | 發布入口：`check-build-versions`、`sign-check`、`release-signed`、`check-sha256`、`release-status`、`check-pins`、`check-versions`、`test-release`；`make help` 列出每個目標做什麼 | make |
 | `RELEASING.md` | 發布 binary 的步驟與順序；只寫在那裡，這份檔案不重述 | — |
 
 ## 架構
@@ -143,7 +143,7 @@ bash tests/frontmatter-subset-fuzz/run.sh   # 另需 bun：比對 PyYAML 與 Bun
 發布腳本的測試（離線，build 與簽章工具都是假的，不會簽章也不會上傳）：
 
 ```bash
-make test-release            # 跑 tests/release/ 的三組，遇到第一組失敗就停
+make test-release            # 跑 tests/release/ 的四組，遇到第一組失敗就停
 ```
 
 ## 發布

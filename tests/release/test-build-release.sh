@@ -459,6 +459,8 @@ if [ "$builds" -ge 4 ] && [ -z "$unpinned" ]; then pass "every swift build ($bui
 if ! git -C "$R" status --porcelain -- che-telegram-all-mcp/mcpb che-telegram-bot-mcp/mcpb | grep -qv stale.mcpb; then pass "tracked mcpb directories untouched"; else fail "mcpb directories changed: $(git -C "$R" status --porcelain)"; fi
 if printf '%s' "$OUT" | grep -qF "$(git -C "$R" rev-parse HEAD)"; then pass "prints the commit it was built from"; else fail "commit not printed"; fi
 if ! ls -d "$R"/.build/release-stage* >/dev/null 2>&1; then pass "staging directory removed"; else fail "staging left: $(ls -d "$R"/.build/release-stage*)"; fi
+# spectra-scenario: release-status / The release build finishes / the last line of each build mode
+case "$(printf '%s\n' "$OUT" | tail -1)" in *"v$X is not released yet"*"make release-status"*) pass "the last line says v$X is not released yet (#135)" ;; *) fail "last line: $(printf '%s\n' "$OUT" | tail -1)" ;; esac
 
 test_case "a telegram-all binary that reports another version"
 R=$(make_repo wrong wrong-version)
@@ -602,6 +604,8 @@ if [ -f "$R/.build/dist/v$X-sign-only/CheTelegramBotMCP" ] && [ ! -e "$R/.build/
 n=$(calls "$R" "codesign --force" | wc -l | tr -d ' ')
 if [ "$n" -eq 3 ]; then pass "all three binaries signed"; else fail "$n codesign calls"; fi
 if signed "$R/.build/dist/v$X-sign-only/CheTelegramAllMCP"; then pass "dist holds the signed file"; else fail "dist holds an unsigned file"; fi
+# spectra-scenario: release-status / The release build finishes / the last line of each build mode
+case "$OUT" in *"not released yet"*) fail "a build that is never released speaks of a release" ;; *"Do not release these files."*) pass "says only that these files are not for release" ;; *) fail "last line: $(printf '%s\n' "$OUT" | tail -1)" ;; esac
 
 test_case "--sign-only without DEVELOPER_ID"
 R=$(make_repo sign-only-no-id)
