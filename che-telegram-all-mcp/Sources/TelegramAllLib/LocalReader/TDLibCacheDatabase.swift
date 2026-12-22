@@ -19,6 +19,8 @@ public final class TDLibCacheDatabase {
 
     public let userVersion: Int
     private let db: OpaquePointer
+    /// What `isBroadcastChannel(chatId:)` has found, nil values included.
+    var broadcastChannels: [Int64: Bool?] = [:]
 
     /// The version and commit of the TDLib linked into this binary.
     public static func linkedTDLibVersion() -> (version: String, commit: String) {

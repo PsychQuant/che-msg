@@ -151,8 +151,13 @@ actor GateState {
 /// flight at once. Answers `{"ok":true}`.
 final class GatedTransport: SlackTransport, @unchecked Sendable {
     let gate = GateState()
+    private let lock = NSLock()
+    private var sent: [String] = []
+    /// The Slack method of each request, in the order they were sent.
+    var methods: [String] { lock.withLock { sent } }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        lock.withLock { sent.append(request.url?.lastPathComponent ?? "") }
         await gate.enter()
         await gate.leave()
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!

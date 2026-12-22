@@ -43,6 +43,18 @@ extension TDLibCacheDatabase {
         return LocalChat(id: id, title: nil, type: .unknown)
     }
 
+    /// Whether the chat is a channel that is not a megagroup (`DialogManager::is_broadcast_channel`),
+    /// or nil when it is a channel whose record is missing or undecodable. Only a channel's record
+    /// is read, and only once while this database is open.
+    func isBroadcastChannel(chatId: Int64) throws -> Bool? {
+        guard case .channel = DialogKind(dialogId: chatId) else { return false }
+        if let known = broadcastChannels[chatId] { return known }
+        let type = try chat(id: chatId).type
+        let answer = type == .unknown ? nil : type == .channel
+        broadcastChannels.updateValue(answer, forKey: chatId)
+        return answer
+    }
+
     /// The user's name as TDLib titles their private chat, or nil when the
     /// record is missing or undecodable.
     func userTitle(id: Int64) throws -> String? {

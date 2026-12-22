@@ -45,14 +45,15 @@ extension Auth {
             let results = try await reportingErrors {
                 let store = SlackCredentialStore()
                 let client = SlackWebClient(pacing: .fromEnvironment())
+                let indexLock = SlackIndexLock.standard(home: FileManager.default.homeDirectoryForCurrentUser)
                 if fromDesktop {
                     return try await SlackDesktopImport(
-                        store: store, client: client, terminal: StandardTerminal(),
+                        store: store, indexLock: indexLock, client: client, terminal: StandardTerminal(),
                         data: .standard(home: FileManager.default.homeDirectoryForCurrentUser),
                         safeStorage: SecuritySafeStorageReader()).run()
                 }
-                return try await SlackAuthImport(store: store, client: client,
-                                                 clipboard: PasteboardClipboard(), terminal: StandardTerminal()).run()
+                return try await SlackAuthImport(store: store, indexLock: indexLock, client: client,
+                                                 clipboard: PasteboardClipboard(.general), terminal: StandardTerminal()).run()
             }
             let status = SlackAuthImport.exitStatus(for: results)
             if status != 0 { throw ExitCode(status) }
@@ -84,7 +85,9 @@ extension Auth {
 
         func run() async throws {
             try await reportingErrors {
-                try await SlackAuthRemove(store: SlackCredentialStore(), terminal: StandardTerminal()).run(workspace)
+                let indexLock = SlackIndexLock.standard(home: FileManager.default.homeDirectoryForCurrentUser)
+                try await SlackAuthRemove(store: SlackCredentialStore(), indexLock: indexLock,
+                                          terminal: StandardTerminal()).run(workspace)
             }
         }
     }
@@ -103,17 +106,6 @@ func reportingErrors<T>(_ body: () async throws -> T) async throws -> T {
     } catch {
         FileHandle.standardError.write(Data("slack-all: \(error)\n".utf8))
         throw ExitCode.failure
-    }
-}
-
-/// The general pasteboard. Only this executable touches it.
-struct PasteboardClipboard: SlackClipboard {
-    func text() -> String? {
-        NSPasteboard.general.string(forType: .string)
-    }
-
-    func clear() {
-        NSPasteboard.general.clearContents()
     }
 }
 

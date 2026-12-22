@@ -22,7 +22,7 @@ struct SearchMessagesToolTests {
           ]}}
         """#
 
-    static let expected = #"{"matches":["#
+    static let expected = "{" + noticeField + #","matches":["#
         + #"{"conversation_id":"C01","conversation_name":"general","permalink":"https://alpha.slack.com/archives/C01/p1730000300000300","#
         + #""sender_name":"alice.chen","text":"deploy done","ts":"1730000300.000300","user_id":"U02"},"#
         + #"{"conversation_id":"D01","conversation_name":"U02","permalink":"https://alpha.slack.com/archives/D01/p1730000200000200","#
@@ -49,7 +49,7 @@ struct SearchMessagesToolTests {
         let result = await handler.callTool(name: "search_messages",
                                             arguments: ["query": .string("deploy"), "count": .int(count)])
 
-        expectJSON(result, #"{"matches":[],"total":0}"#)
+        expectJSON(result, "{" + noticeField + #","matches":[],"total":0}"#)
         #expect(transport.calls.map(\.parameters) == [["query": "deploy", "count": String(count)]])
     }
 

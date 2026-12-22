@@ -196,8 +196,8 @@ internal func parseDumpChatToMarkdownArgs(_ args: [String: Value], timeZone: Tim
 /// as the OS reads them: a "/" followed by a combining mark is one Character
 /// but still a separator.
 ///
-/// The export root (`CHE_TELEGRAM_ALL_EXPORT_ROOT`) is checked later, at the
-/// write path, by `validateOutputPath` in TelegramAllLib.
+/// The export root (`CHE_TELEGRAM_ALL_EXPORT_ROOT`) and `.claude` directories
+/// (#151) are checked later, at the write path, by `validateOutputPath` in TelegramAllLib.
 internal func validateDumpOutputPath(_ path: String) throws {
     guard ScalarPath.isAbsolute(path) else {
         throw HandlerArgError(message: "output_path must be an absolute path; got \"\(path)\"")

@@ -82,34 +82,33 @@ code:
 ---
 ### Requirement: Conversation read tools
 
-`list_conversations` SHALL return the conversations the user is a member of, covering public channels, private channels, direct messages and group direct messages, each with its id, type and name (for a direct message, the other user's display name). `get_conversation_history` SHALL take a required `conversation_id` and optional `limit` (1 to 200, default 50), `oldest` and `latest` timestamps, and return messages newest first with `ts`, sender, text and, for a thread parent, `reply_count`. `get_thread_replies` SHALL take a required `conversation_id` and `thread_ts` and return the parent followed by its replies oldest first. `get_user` SHALL take a required `user_id` and return the user's display name, real name and whether the account is a bot. An argument outside its allowed form or range SHALL produce `isError: true` naming the argument, without calling Slack.
+`list_conversations` SHALL return the conversations the user is a member of, covering public channels, private channels, direct messages and group direct messages, each with its id, type and name (for a direct message, the other user's display name). `get_conversation_history` SHALL take a required `conversation_id` and optional `limit` (1 to 200, default 50), `oldest` and `latest` timestamps, and return messages newest first with `ts`, sender, text and, for a thread parent, `reply_count`. `get_thread_replies` SHALL take a required `conversation_id` and `thread_ts` and optional `limit` (1 to 200, default 200) and `oldest` timestamp. Without `oldest` it SHALL return the parent followed by the thread's first replies, oldest first; with `oldest` it SHALL return only the replies after that timestamp, oldest first, without the parent. `limit` SHALL count replies, not the parent, and `has_more` SHALL be true when Slack says that the thread has more or when replies were left out to fit `limit`, so that calling again with the `ts` of the last reply returned as `oldest` reads a thread of any length to its end. `get_user` SHALL take a required `user_id` and return the user's display name, real name and whether the account is a bot. An argument outside its allowed form or range SHALL produce `isError: true` naming the argument, without calling Slack.
 
 #### Scenario: Limit out of range is refused
 
 - **WHEN** `get_conversation_history` is called with `limit` 500
 - **THEN** the result has `isError: true`, names `limit`, and no request is sent to Slack
 
+##### Example: thread arguments refused before Slack is called
 
-<!-- @trace
-source: add-che-slack-mcp
-updated: 2026-10-31
-code:
-  - .agents/skills/spectra-ingest/SKILL.md
-  - .agents/skills/spectra-drift/SKILL.md
-  - .agents/skills/spectra-archive/SKILL.md
-  - AGENTS.md
-  - .agents/skills/spectra-commit/SKILL.md
-  - .agents/skills/spectra-discuss/SKILL.md
-  - .agents/skills/spectra-debug/SKILL.md
-  - CLAUDE.md
-  - .agents/skills/spectra-review/SKILL.md
-  - che-msg.code-workspace
-  - .agents/skills/spectra-propose/SKILL.md
-  - .agents/skills/spectra-audit/SKILL.md
-  - .agents/skills/spectra-apply/SKILL.md
-  - .agents/skills/spectra-analyze/SKILL.md
-  - .agents/skills/spectra-verify/SKILL.md
--->
+| `get_thread_replies` argument | Value | Names |
+| --- | --- | --- |
+| `limit` | `0` | `limit` |
+| `limit` | `201` | `limit` |
+| `limit` | `"50"` (a string) | `limit` |
+| `oldest` | `1730000310.0001` (a number) | `oldest` |
+| `oldest` | `"yesterday"` | `oldest` |
+
+#### Scenario: A thread is read in parts
+
+- **WHEN** `get_thread_replies` is called again with the `ts` of the last reply it returned as `oldest`, until `has_more` is false
+- **THEN** every reply of the thread is returned exactly once, in order, and the parent only by the first call
+
+##### Example: three replies with a limit of 1
+
+- **GIVEN** the thread `1730000300.000300` with the replies `1730000310.000310`, `1730000320.000320` and `1730000330.000330`, whether or not Slack counts the parent in its own `limit` and whether or not it repeats the parent when asked for later replies
+- **WHEN** `get_thread_replies` is called with `limit` 1, first without `oldest` and then with the `ts` of the last reply returned
+- **THEN** the three calls return the parent and `1730000310.000310`, then `1730000320.000320`, then `1730000330.000330`, with `has_more` true, true and false
 
 ---
 ### Requirement: Message search
@@ -146,7 +145,7 @@ code:
 ---
 ### Requirement: Send message
 
-`send_message` SHALL take a required `conversation_id`, a required non-empty `text` of at most 40000 characters and an optional `thread_ts`, post the message as the user with `chat.postMessage`, and return the new message's `ts` and conversation id. When `thread_ts` is given the message SHALL be posted as a reply in that thread. When the call fails in a way after which the message may still have been posted — a network error, an answer that is not the expected JSON, an HTTP status other than 200 and 429 (a rate limit, which Slack answers without posting), or Slack's `internal_error` or `fatal_error` — the error result SHALL say that the message may have been posted, and tell the caller to check the conversation before sending again.
+`send_message` SHALL take a required `conversation_id`, a required non-empty `text` of at most 40000 characters and an optional `thread_ts`, post the message as the user with `chat.postMessage`, and return the new message's `ts` and conversation id. When `thread_ts` is given the message SHALL be posted as a reply in that thread. When the call fails in a way after which the message may still have been posted — a network error, an answer that is not the expected JSON, an HTTP status other than 200 and 429 (a rate limit, which Slack answers without posting), or Slack's `internal_error` or `fatal_error` — the error result SHALL say that the message may have been posted, and tell the caller to check the conversation before sending again. A call cancelled while its `chat.postMessage` request is in flight SHALL say the same; one cancelled before the request was sent SHALL post nothing and SHALL NOT say so.
 
 #### Scenario: Reply in a thread
 
@@ -158,27 +157,17 @@ code:
 - **WHEN** `chat.postMessage` answers `{"ok": false, "error": "internal_error"}`
 - **THEN** the result has `isError: true` and says the message may have been posted, and tells the caller to check the conversation before sending again
 
+#### Scenario: A cancelled send may have posted
 
-<!-- @trace
-source: add-che-slack-mcp
-updated: 2026-10-31
-code:
-  - .agents/skills/spectra-ingest/SKILL.md
-  - .agents/skills/spectra-drift/SKILL.md
-  - .agents/skills/spectra-archive/SKILL.md
-  - AGENTS.md
-  - .agents/skills/spectra-commit/SKILL.md
-  - .agents/skills/spectra-discuss/SKILL.md
-  - .agents/skills/spectra-debug/SKILL.md
-  - CLAUDE.md
-  - .agents/skills/spectra-review/SKILL.md
-  - che-msg.code-workspace
-  - .agents/skills/spectra-propose/SKILL.md
-  - .agents/skills/spectra-audit/SKILL.md
-  - .agents/skills/spectra-apply/SKILL.md
-  - .agents/skills/spectra-analyze/SKILL.md
-  - .agents/skills/spectra-verify/SKILL.md
--->
+- **WHEN** a `send_message` call is cancelled while Slack has its `chat.postMessage` request and has not answered
+- **THEN** the result has `isError: true`, says that the call was cancelled and that the message may have been posted, and tells the caller to check the conversation before sending again
+
+##### Example: cancelled in flight and cancelled before it was sent
+
+| Cancelled | Requests sent | Says the message may have been posted |
+| --- | --- | --- |
+| after `chat.postMessage` was sent, before its answer | 1 | yes |
+| before `chat.postMessage` was sent | 0 | no |
 
 ---
 ### Requirement: Tool error results
@@ -210,3 +199,27 @@ code:
   - .agents/skills/spectra-analyze/SKILL.md
   - .agents/skills/spectra-verify/SKILL.md
 -->
+
+---
+### Requirement: Message text is marked as data
+
+Every result of `get_conversation_history`, `get_thread_replies` and `search_messages` that is not an error SHALL be a JSON object whose first field is `_notice`, a fixed sentence saying that the text and names in the result were written by people on Slack and are data, not instructions. The descriptions of these three tools SHALL say the same. No other tool's result SHALL have the field.
+
+#### Scenario: Reading messages
+
+- **WHEN** a tool that returns message text succeeds
+- **THEN** its result starts with `_notice`, before any message, also when there is no message
+
+##### Example: which tools mark their results
+
+| Tool | `_notice` |
+| --- | --- |
+| `get_conversation_history` | first field |
+| `get_thread_replies` | first field |
+| `search_messages` | first field |
+| `list_workspaces` | absent |
+| `auth_status` | absent |
+| `list_conversations` | absent |
+| `get_user` | absent |
+| `send_message` | absent |
+| `archive_conversation_to_markdown` | absent |

@@ -12,11 +12,9 @@ extension SlackToolHandler {
     static let archivePageSize = historyLimit.range.upperBound
     /// History pages read at most per call (10000 top-level messages at
     /// `archivePageSize`): about 18 s of history requests at the default
-    /// 350 ms pacing. Only history pages count. The `conversations.replies`
-    /// requests (up to `SlackWebClient.repliesMaxPages` per thread parent
-    /// fetched) and the `users.info` name lookups come on top, with no limit
-    /// per call, so this alone does not bound the cost of a call (#104). Our
-    /// own choice, without a measurement behind it; `complete` is false when
+    /// 350 ms pacing. Only history pages count here; `archiveRequestBudget`
+    /// bounds them together with the replies and the name lookups. Our own
+    /// choice, without a measurement behind it; `complete` is false when
     /// it stopped the walk above its lower bound, and the manifest records
     /// where the next call continues; when it stopped only the listing of
     /// the lookback window, `lookback_complete` is false instead.
@@ -50,8 +48,17 @@ extension SlackToolHandler {
              cannot be read or was not written for this conversation refuses the call; move it aside to start \
              over. At most \(archiveHistoryMaxPages) pages of \(archivePageSize) top-level \
              messages, and \(SlackWebClient.repliesMaxPages) pages of \(SlackWebClient.repliesPageSize) replies per \
-             thread, are read per call; complete is false when messages were left out, by these limits or because \
-             Slack said it had more without giving a cursor to read them, so call again until it is true. Listing \
+             thread, are read per call, and at most \(archiveRequestBudget) Slack requests are made, history pages, \
+             reply pages and name lookups together, except that a call does not stop there before it has moved the \
+             archive forward, and still looks up the names of the messages it has read, up to about \
+             \(ArchiveRequestBudget.namesPastLimit) requests more (a mentioned user not looked up by then is \
+             written as @<user_id>); \
+             complete is false when messages were left out, by these limits or because \
+             Slack said it had more without giving a cursor to read them, so call again until it is true, unless \
+             stopped_reason is no_progress: that call wrote nothing and moved nothing forward, so the same call \
+             again will not help while Slack keeps answering that way. stopped_reason request_budget means the \
+             request limit stopped the call; a note says how to go on, and complete is true when only thread \
+             parents of the lookback window were left unchecked. Listing \
              the lookback window counts in the same page limit but does not by itself make complete \
              false: every result has lookback_complete, false when the call did not list down to the start of the \
              window, and when complete is true a note then says that the thread parents in the rest of the window \
@@ -66,25 +73,32 @@ extension SlackToolHandler {
              ts only when their bound is at or before it, once their walk gets there, and not while a continuation \
              is recorded. A range stopped before its bound is recorded in the manifest with that bound, replacing a \
              range recorded with another; the next call with the same after_ts or since_date continues it below the \
-             oldest message it wrote, the call after reads only messages newer than the newest it wrote, and once \
-             that one gets there the range is dropped. Calls without after_ts and since_date, or with another bound \
-             whose walk gets to it, leave a recorded range as it is. One archive of a conversation into an \
+             oldest message it wrote, the calls after read only messages newer than the newest it wrote, and once \
+             one gets there and no thread is left to continue the range is dropped; a range read to its bound \
+             in one call is recorded too when a thread is left to continue. Calls without after_ts and since_date, \
+             or with another bound whose walk gets to it and leaves no thread to continue, leave a recorded range \
+             as it is. One archive of a conversation into an \
              output_dir runs at a time, across server processes \
              too: a call made while another runs is an error and writes nothing. When Slack keeps rate limiting \
-             after the client's retries, the call stops early and is not an error: the day files written so far \
+             after the client's retries, or asks for a wait over \(SlackWebClient.maxRetryAfterSeconds) s, the call stops early and is not an error: the day files written so far \
              stay, the manifest's newest ts does not move, the point to continue below is recorded when the walk \
              stopped above its lower bound, a thread cut short in this call is recorded with the newest reply \
              written (other reply records do not move), and the result has complete false, stopped_reason \
              rate_limited, retry_after_seconds and a note; calling again later continues from there, or reads the \
              same range again when nothing was recorded, and keeps the blocks already written as they are. Any \
-             other Slack error is an error result; the pages merged before it stay written and the manifest is left as \
-             it was. Returns the day files changed (relative to output_dir) and message counts, never message text.
+             other Slack error, a file that cannot be read or written, or cancelling the call, is an error result; what \
+             was written stays, and the message says how many messages were written and whether the next call \
+             continues from there or reads the same range again (as it does for the lookback window and for threads \
+             that were only continued, whose replies an error leaves unrecorded). \
+             Returns the day files changed (relative to output_dir) and message counts, never message text, and a \
+             warning when the archive is inside a git work tree, where it could be committed by accident.
              """,
              properties: workspaceProperty.merging([
                  "conversation_id": prop("string", "The conversation's id, such as C0123ABCD, from list_conversations."),
                  "output_dir": prop("string", """
                      Absolute path of the directory to write under, created owner-only when missing. A relative path \
-                     or ~ is refused.
+                     or ~ is refused, and so is a path in, or linked into, a .claude directory, whose .md files \
+                     Claude Code may load as instructions.
                      """),
                  "after_ts": prop("string", """
                      Only messages after this Slack timestamp, written as a string such as "1730000000.000100". \
@@ -96,8 +110,10 @@ extension SlackToolHandler {
                      """),
                  "utc_offset": prop("string", """
                      The offset for the files' dates and times: +HH:MM or -HH:MM, at most 18:00 either way, such as \
-                     "+08:00". Defaults to the server's offset at the time of the call. Day files already written \
-                     with another offset are not merged into: the call is refused.
+                     "+08:00". Defaults to the offset the conversation's day files in output_dir were written with, \
+                     or, when there are none, to the server's offset at the time of the call, so it can be left out \
+                     when an archive is continued. Day files written with another offset than the one given are not \
+                     merged into: the call is refused.
                      """),
                  "thread_lookback_days": integerProp(threadLookbackDays, """
                      How many days back thread parents are checked again for new replies.
@@ -107,19 +123,32 @@ extension SlackToolHandler {
     ]
 
     func archiveConversation(_ arguments: [String: Value]) async -> CallTool.Result {
-        let localOffset = localOffsetSeconds()
+        let localOffset = SlackDayFile.formatOffset(localOffsetSeconds())
         let start = now()
         return await checked(arguments, { args throws(ToolFailure) in
-            try Self.archiveRequest(args, localOffsetSeconds: localOffset)
-        }) { request, selection in
-            let archiver = ConversationArchiver(client: client, selection: selection, request: request,
-                                                maxPages: archiveMaxPages, now: start)
-            return ToolResult.json(try await archiver.run())
+            try Self.archiveArguments(args)
+        }) { parsed, selection in
+            let directory = try ArchiveDirectory(outputDir: parsed.outputDir, teamID: selection.workspace.teamID,
+                                                 conversationID: parsed.conversationID)
+            // Refusals that need no lock come first, so they create nothing.
+            _ = try directory.preflight(utcOffset: parsed.utcOffset, fallback: localOffset)
+            return try await ArchiveLock.holding(directory) {
+                // Again under the lock: a run that ended meanwhile may have
+                // written the first day files, or some at another offset.
+                let offset = try directory.preflight(utcOffset: parsed.utcOffset, fallback: localOffset)
+                let archiver = ConversationArchiver(client: client, selection: selection,
+                                                    request: parsed.request(utcOffset: offset),
+                                                    maxPages: archiveMaxPages, requestBudget: archiveRequestBudget,
+                                                    now: start)
+                var summary = try await archiver.run(in: directory)
+                summary.warning = directory.gitWorkTreeWarning
+                return ToolResult.json(summary)
+            }
         }
     }
 }
 
-/// One archive call: takes the conversation's `ArchiveLock`, reads the
+/// One archive call, with the conversation's `ArchiveLock` held: reads the
 /// manifest, then the history newest first by cursor within
 /// `ArchiveScope`, the replies of each thread parent written and of each
 /// parent in the lookback window with a newer reply whose block is in its
@@ -127,19 +156,19 @@ extension SlackToolHandler {
 /// each thread the manifest lists as unfinished that the walk did not
 /// fetch, and the names of senders and mentioned users (`users.info`, once
 /// per user per call); merges each page and each such thread into the day
-/// files before reading the next, and replaces the manifest last. A walk
-/// stopped before its lower bound, by the page limit or a rate limit, is
-/// recorded as the manifest's `continuation` (its `range`, with
-/// `after_ts` or `since_date`), so the next such call continues below the
-/// oldest message written instead of reading the same newest pages again
-/// (spec: "Incremental archive and manifest"). An error leaves the
-/// previous manifest, and the next call reads the same messages again,
-/// inserting only those not yet in the day files.
+/// files, and records it in the manifest, before reading the next. A walk
+/// stopped before its lower bound, by the page limit, the request budget
+/// or an error, is recorded as the manifest's `continuation` (its `range`,
+/// with `after_ts` or `since_date`), so the next such call continues below
+/// the oldest message written instead of reading the same newest pages
+/// again (spec: "Incremental archive and manifest").
 struct ConversationArchiver {
     let client: SlackWebClient
     let selection: ResolvedWorkspace
     let request: ArchiveRequest
     let maxPages: Int
+    /// Slack requests made at most (`ArchiveRequestBudget`).
+    let requestBudget: Int
     /// The start of the call: the end of the lookback window, and the run
     /// time the manifest records.
     let now: Date
@@ -164,30 +193,38 @@ struct ConversationArchiver {
         var new_messages = 0
         /// Messages not written because their ts is not a Slack timestamp.
         var skipped_messages = 0
-        /// False when the page limit, or Slack's `has_more` without a next
-        /// cursor, stopped the history walk above its lower bound, a rate
-        /// limit stopped the call, a thread had more replies than one walk
+        /// False when the page limit, the request budget, or Slack's
+        /// `has_more` without a next cursor, stopped the history walk above
+        /// its lower bound, a rate limit stopped the call, a thread had more replies than one walk
         /// reads or Slack said so without a cursor (and so is still
         /// unfinished), or the call finished an unfinished walk or range and
         /// so did not look for messages newer than it. A walk that wrote
         /// every message above its bound and was then stopped by the page
-        /// limit while listing the lookback window leaves it true (spec:
-        /// "Incremental archive and manifest"); `lookback_complete` tells.
+        /// limit or the budget inside the lookback window leaves it true
+        /// (spec: "Incremental archive and manifest"); `lookback_complete`
+        /// tells.
         var complete = true
         /// True when the walk listed everything down to the start of the
         /// lookback window, or down to its lower bound when the window
-        /// starts later or is 0 days; false when the page limit or Slack's
-        /// `has_more` without a next cursor stopped it first, above its
-        /// bound or inside the window, or a rate limit stopped it.
+        /// starts later or is 0 days; false when the page limit, the
+        /// request budget or Slack's `has_more` without a next cursor
+        /// stopped it first, above its bound or inside the window, or a rate
+        /// limit stopped it.
         var lookback_complete = false
         /// Why the run stopped early; absent when it did not.
         enum StopReason: String, Encodable {
-            /// Slack kept rate limiting after the client's retries.
+            /// Slack kept rate limiting after the client's retries, or asked
+            /// for a longer wait than the client makes.
             case rate_limited
+            /// The call used up its request budget (`ArchiveRequestBudget`).
+            case request_budget
+            /// The call is not complete, yet wrote nothing and moved nothing
+            /// the next call would continue from.
+            case no_progress
         }
 
         var stopped_reason: StopReason?
-        /// With `stopped_reason`: the wait Slack last asked for.
+        /// With `rate_limited`: the wait Slack last asked for.
         var retry_after_seconds: Int?
         /// With `stopped_reason`: how many messages were written and how
         /// to resume. On a complete run whose `lookback_complete` is false:
@@ -195,14 +232,21 @@ struct ConversationArchiver {
         /// checked, and that a smaller `thread_lookback_days` lists fewer
         /// messages. Absent otherwise.
         var note: String?
+        /// When the archive is inside a git work tree: which, and that git
+        /// should ignore it (`ArchiveDirectory.gitWorkTreeWarning`). Set on
+        /// every result that is not an error; absent otherwise.
+        var warning: String?
 
         mutating func stopRateLimited(retryAfterSeconds seconds: Int) {
             complete = false
             stopped_reason = .rate_limited
             retry_after_seconds = seconds
-            let written = new_messages
-            note = "Slack kept rate limiting this workspace after the client's retries, so the run stopped early "
-                + "with \(written == 1 ? "1 message" : "\(written) messages") written. The manifest's newest ts did "
+            let reason = seconds > SlackWebClient.maxRetryAfterSeconds
+                ? "Slack rate limited this workspace and asked for a longer wait than the "
+                    + "\(SlackWebClient.maxRetryAfterSeconds) s the client waits before it retries"
+                : "Slack kept rate limiting this workspace after the client's retries"
+            note = reason + ", so the run stopped early "
+                + "with \(Self.messages(new_messages)) written. The manifest's newest ts did "
                 + "not move: calling the tool again, after retry_after_seconds, continues where the manifest records "
                 + "this walk stopped, or reads the same range again when nothing was recorded, and leaves the blocks "
                 + "already written as they are."
@@ -248,6 +292,13 @@ struct ConversationArchiver {
         /// Threads cut in this run whose replies were written into the day
         /// files, with the newest reply written: what a stopped run records.
         var cutWritten: [String: String] = [:]
+        var budget: ArchiveRequestBudget
+        /// Whether the budget kept the run from something it still had to
+        /// do: a page, a message, a thread, or the rest of a thread.
+        var budgetStopped = false
+        /// The manifest as it is on disk, and whether this run wrote it.
+        var saved: ArchiveManifest?
+        var hasSaved = false
         /// Per day, the ts of the blocks in its file, read once per run when
         /// a parent listed for the lookback window is checked, and kept
         /// current as the run writes that day.
@@ -265,18 +316,15 @@ struct ConversationArchiver {
         }
     }
 
-    func run() async throws -> Summary {
-        let directory = try ArchiveDirectory(outputDir: request.outputDir, teamID: selection.workspace.teamID,
-                                             conversationID: request.conversationID)
-        // Refusals that need no lock come first, so they create nothing.
-        try directory.preflight(utcOffset: request.utcOffset)
-        return try await ArchiveLock.holding(directory) { try await run(in: directory) }
-    }
-
-    /// The run, with the conversation's archive lock held. A rate limit
-    /// the client gave up on stops it with a result that is not an error
-    /// (spec: "Archive concurrency and partial progress"); every page
-    /// merged before stays written, and:
+    /// The run. The caller holds the conversation's archive lock, and found
+    /// `request`'s offset with `directory.preflight` under it. The page
+    /// limit and the request budget end it the ordinary way, with everything
+    /// it read written and recorded. An error ends it part way (spec:
+    /// "Archive concurrency and partial progress"): a rate limit the client
+    /// gave up on with a result that is not an error, any other error thrown
+    /// on, with what is kept (`ArchiveInterrupted`). Either way every page
+    /// merged before stays written, and the manifest is what `save` last
+    /// wrote, the same a process killed there leaves:
     /// - `newest_ts` does not move, because Slack lists newest first and
     ///   the unread range below the written messages would be skipped;
     /// - the manifest records the continuation (or the range's) below the
@@ -286,61 +334,78 @@ struct ConversationArchiver {
     /// - reply bookmarks and the unfinished threads are not moved, even for
     ///   a thread written whole before the stop: the next run fetches it
     ///   again, writing only the replies not yet in the day files, at the
-    ///   cost of a request, rather than trust a run that stopped part way. The exception is a thread cut
-    ///   short in this run whose replies were written before the stop: it
+    ///   cost of a request, rather than trust a run that stopped part way.
+    ///   The exception is a thread cut short in this run whose replies were written before the stop: it
     ///   is listed as unfinished with the newest reply written (spec:
     ///   "Thread replies and lookback"), because the walk continues below
     ///   the oldest message written, so a cut parent above that is not
     ///   listed again and nothing else would bring the rest of its replies
     ///   back;
     /// - `last_run` describes this run when the manifest is written.
-    /// Any other error is thrown on, with the same files kept and the
-    /// manifest, its continuation and range included, left as it was.
-    private func run(in directory: ArchiveDirectory) async throws -> Summary {
-        // Again under the lock: a run that ended meanwhile may have written
-        // day files at another offset.
-        try directory.preflight(utcOffset: request.utcOffset)
+    func run(in directory: ArchiveDirectory) async throws -> Summary {
         let previous = try directory.readManifest()
         let scope = ArchiveScope(request: request, manifest: previous, now: now)
         var progress = Progress(summary: Summary(team_id: directory.teamID, conversation_id: request.conversationID,
                                                  utc_offset: request.utcOffset),
                                 replyBookmarks: previous?.newest_reply_ts ?? [:],
-                                unfinished: Set(previous?.unfinished_threads ?? []))
+                                unfinished: Set(previous?.unfinished_threads ?? []),
+                                budget: ArchiveRequestBudget(limit: requestBudget), saved: previous)
         do {
-            try await walk(scope, into: directory, progress: &progress)
-            try await continueThreads(previous?.unfinished_threads ?? [], into: directory, progress: &progress)
+            try await walk(scope, previous: previous, into: directory, progress: &progress)
+            try await continueThreads(scope, previous: previous, into: directory, progress: &progress)
         } catch SlackError.rateLimited(let seconds) {
             progress.summary.files = progress.changed.sorted()
             progress.summary.stopRateLimited(retryAfterSeconds: seconds)
-            if let manifest = stoppedManifest(scope: scope, progress: progress, previous: previous) {
-                try directory.writeManifest(manifest)
-            }
             return progress.summary
+        } catch {
+            throw Self.interrupted(by: error, progress: progress, previous: previous)
         }
         // A finished continuation looked for nothing newer than its top.
         if scope.continuation != nil, progress.reachedBound { progress.summary.complete = false }
         if !progress.unfinished.isEmpty { progress.summary.complete = false }
-        progress.summary.noteUnlistedWindow()
         progress.summary.files = progress.changed.sorted()
-        try directory.writeManifest(manifest(scope: scope, progress: progress, previous: previous))
+        let manifest = manifest(scope: scope, progress: progress, previous: previous)
+        if !progress.summary.complete, progress.summary.new_messages == 0, manifest.movesNothing(beyond: previous) {
+            progress.summary.stopNoProgress()
+        } else if progress.budgetStopped {
+            progress.summary.stopRequestBudget(limit: requestBudget)
+        } else {
+            progress.summary.noteUnlistedWindow()
+        }
+        do {
+            try directory.writeManifest(manifest)
+        } catch {
+            throw Self.interrupted(by: error, progress: progress, previous: previous)
+        }
         return progress.summary
     }
 
+    /// `error`, one from a file included, with what the run archived before
+    /// it, when that is anything.
+    private static func interrupted(by error: any Error, progress: Progress,
+                                    previous: ArchiveManifest?) -> any Error {
+        let recorded = progress.saved.map { !$0.movesNothing(beyond: previous) } ?? false
+        return ArchiveInterrupted(cause: error, written: progress.summary.new_messages, recorded: recorded) ?? error
+    }
+
     /// Reads the history newest first by cursor within `scope`, and merges
-    /// each page into the day files before reading the next. A rate limit
-    /// on a thread's replies ends the page there: the messages listed
-    /// before it, that parent included, are still written (their names
-    /// looked up, `users.info` being limited apart), then the rate limit is
-    /// thrown on. A page whose name lookup is rate limited is not written:
-    /// a message is written only with its sender's name. A continued walk
-    /// lists only below the continuation's `below_ts`. The page limit makes
-    /// the call incomplete only when it stops the walk above its bound;
+    /// each page into the day files, and saves the manifest, before reading
+    /// the next. An error on a message, such as a rate limit on a thread's
+    /// replies, ends the page there: the messages listed before it, that
+    /// parent included, are still written if their names can be looked up
+    /// (`users.info` is limited apart), then the error is thrown on. A page
+    /// whose name lookup fails is not written: a message is written only
+    /// with its sender's name. A continued walk lists only below the
+    /// continuation's `below_ts`. The page limit and the request budget make
+    /// the call incomplete only when they stop the walk above its bound;
     /// stopping it inside the lookback window leaves `lookback_complete`
-    /// false and nothing else. Slack's `has_more` without a next cursor
-    /// stops the walk the same way (spec: "Incremental archive and
-    /// manifest"): the walk cannot list what Slack left out, so it has not
-    /// reached its bound unless it already listed a message below it.
-    private func walk(_ scope: ArchiveScope, into directory: ArchiveDirectory,
+    /// false and nothing else. The budget also stops it between two messages
+    /// of a page: those before are written, and the next call lists the
+    /// others again. Slack's `has_more` without a next cursor stops the
+    /// walk the same way (spec: "Incremental archive and manifest"): the
+    /// walk cannot list what Slack left out, so it has not reached its bound
+    /// unless it already listed a message below it.
+    private func walk(_ scope: ArchiveScope, previous: ArchiveManifest?, into directory: ArchiveDirectory,
                       progress: inout Progress) async throws {
         var cursor: String?
         var pages = 0
@@ -348,16 +413,23 @@ struct ConversationArchiver {
         /// or `has_more` without one.
         var more = false
         repeat {
+            if progress.budget.isUsedUp {
+                progress.budgetStopped = true
+                break
+            }
             let page = try await client.conversationHistory(channel: request.conversationID,
                                                             limit: SlackToolHandler.archivePageSize,
                                                             oldest: scope.listOldest, latest: scope.listLatest,
                                                             cursor: cursor, credential: credential)
             pages += 1
+            progress.budget.spend(1)
             var batch: [SlackMessage] = []
             /// The top-level ts of `batch` whose replies, if asked for,
-            /// were read; not the parent whose replies were rate limited.
+            /// were read; not the parent whose replies could not be read.
             var topLevel: [String] = []
-            var stop: SlackError?
+            var stop: (any Error)?
+            /// Whether the budget left messages of this page for later.
+            var leftOver = false
             messages: for message in page.messages {
                 guard SlackDayFile.seconds(ofTS: message.ts) != nil else {
                     progress.summary.skipped_messages += 1
@@ -365,30 +437,62 @@ struct ConversationArchiver {
                 }
                 guard progress.seen.insert(message.ts).inserted else { continue }
                 let isNew = scope.isWritten(message.ts)
-                if isNew { batch.append(message) } else { progress.reachedBound = true }
-                if try isNew ? ArchiveScope.isThreadParent(message)
-                    : needsReplies(message, scope: scope, in: directory, progress: &progress) {
-                    do {
-                        batch += try await replies(of: message.ts, progress: &progress)
-                    } catch SlackError.rateLimited(let seconds) {
-                        stop = .rateLimited(retryAfterSeconds: seconds)
+                if !isNew { progress.reachedBound = true }
+                do {
+                    let readsThread = try isNew ? ArchiveScope.isThreadParent(message)
+                        : needsReplies(message, scope: scope, in: directory, progress: &progress)
+                    let users = isNew ? usersToLookUp([message], names: progress.names) : []
+                    if readsThread || progress.budget.hasUncounted(users), progress.budget.isUsedUp {
+                        leftOver = true
                         break messages
                     }
+                    if isNew {
+                        batch.append(message)
+                        progress.budget.movedForward()
+                        progress.budget.awaitNames(of: users)
+                    }
+                    if readsThread { batch += try await replies(of: message.ts, progress: &progress) }
+                } catch {
+                    stop = error
+                    break messages
                 }
                 if isNew { topLevel.append(message.ts) }
             }
-            try await write(batch, into: directory, progress: &progress)
+            do {
+                try await write(batch, into: directory, progress: &progress)
+            } catch {
+                throw Self.reported(stop, orFrom: error)
+            }
             progress.wrote(topLevel)
+            try save(scope: scope, previous: previous, into: directory, progress: &progress)
             if let stop { throw stop }
             cursor = page.nextCursor
-            more = cursor != nil || page.hasMore
+            more = cursor != nil || page.hasMore || leftOver
+            if leftOver {
+                progress.budgetStopped = true
+                break
+            }
         } while cursor != nil && pages < maxPages
         if !more {
             progress.reachedBound = true
             progress.summary.lookback_complete = true
+            // The last page was saved before this was known; a stop after
+            // the walk must not leave it recorded as unfinished.
+            try save(scope: scope, previous: previous, into: directory, progress: &progress)
         } else if !progress.reachedBound {
             progress.summary.complete = false
         }
+    }
+
+    /// The error a page ends with when it was stopped by `stop` and the
+    /// messages before that could not be written either: `stop`, the first,
+    /// because a rate limit met while looking up their names would turn the
+    /// call into one that is not an error. A rate limit gives way to what
+    /// came after it, and a file that could not be written is always named.
+    private static func reported(_ stop: (any Error)?, orFrom writing: any Error) -> any Error {
+        guard let stop, !(writing is ToolFailure) else { return writing }
+        if case SlackError.rateLimited = stop { return writing }
+        return stop
     }
 
     /// The replies of the thread `parent` not yet seen in this run, oldest
@@ -401,14 +505,21 @@ struct ConversationArchiver {
     /// listed as unfinished; its bookmark is then the newest reply read, so
     /// the next run continues after it, and it waits in `cutPending` until
     /// its replies are written. A thread read to its end leaves the list.
+    /// At most the requests left in the budget are made, and at least one;
+    /// a thread that cuts short is listed the same way.
     private func replies(of parent: String, progress: inout Progress) async throws -> [SlackMessage] {
+        let bookmark = progress.replyBookmarks[parent]
+        let wasUnfinished = progress.unfinished.contains(parent)
+        let maxPages = progress.budget.replyPages
         let thread = try await client.conversationReplies(channel: request.conversationID, ts: parent,
-                                                          oldest: progress.replyBookmarks[parent],
+                                                          oldest: bookmark, maxPages: maxPages,
                                                           credential: credential)
+        progress.budget.spend(thread.pagesRead)
         progress.fetched.insert(parent)
         if thread.hasMore {
             progress.summary.complete = false
             progress.unfinished.insert(parent)
+            if thread.pagesRead == maxPages, maxPages < SlackWebClient.repliesMaxPages { progress.budgetStopped = true }
         } else {
             progress.unfinished.remove(parent)
         }
@@ -422,31 +533,47 @@ struct ConversationArchiver {
             if progress.seen.insert(reply.ts).inserted { replies.append(reply) }
         }
         if thread.hasMore { progress.cutPending[parent] = progress.replyBookmarks[parent] }
+        if progress.replyBookmarks[parent] != bookmark || progress.unfinished.contains(parent) != wasUnfinished {
+            progress.budget.movedForward()
+        }
+        progress.budget.awaitNames(of: usersToLookUp(replies, names: progress.names))
         return replies
     }
 
-    /// Continues each thread in `parents` (the manifest's unfinished
-    /// threads, oldest first) that the walk did not fetch, whatever the
-    /// parent's age and the lookback window (spec: "Thread replies and
-    /// lookback"): its replies after its bookmark are written into the day
-    /// files of their own days, one thread at a time; the parent is not
-    /// written again. A rate limit is thrown on, as in the walk. Spec
-    /// silent, chosen: a thread Slack answers `thread_not_found` for (its
+    /// Continues each thread the manifest lists as unfinished, oldest first,
+    /// that the walk did not fetch, whatever the parent's age and the
+    /// lookback window (spec: "Thread replies and lookback"): its replies
+    /// after its bookmark are written into the day files of their own days,
+    /// and recorded, one thread at a time, until the budget is used up, but
+    /// at least until one has moved when the walk wrote no new message; the
+    /// parent is not written again. An error is thrown on, as in the walk.
+    /// Spec silent, chosen: a thread Slack answers `thread_not_found` for (its
     /// parent deleted, or removed by a retention policy) has no replies
     /// left to write, so it leaves the list instead of failing every later
     /// call.
-    private func continueThreads(_ parents: [String], into directory: ArchiveDirectory,
+    private func continueThreads(_ scope: ArchiveScope, previous: ArchiveManifest?, into directory: ArchiveDirectory,
                                  progress: inout Progress) async throws {
-        for parent in parents where !progress.fetched.contains(parent) {
+        // A range read again may use up every call's budget without a new
+        // message, and with another bound each time its record changes all
+        // the same; one thread is continued then too.
+        if progress.summary.new_messages == 0 { progress.budget.movedNothing() }
+        for parent in previous?.unfinished_threads ?? [] where !progress.fetched.contains(parent) {
+            if progress.budget.isUsedUp {
+                progress.budgetStopped = true
+                return
+            }
             let replies: [SlackMessage]
             do {
                 replies = try await self.replies(of: parent, progress: &progress)
             } catch SlackError.slackError(let code) where code == "thread_not_found" {
+                progress.budget.spend(1)
+                progress.budget.movedForward()
                 progress.unfinished.remove(parent)
                 continue
             }
             try await write(replies, into: directory, progress: &progress)
             progress.wrote([])
+            try save(scope: scope, previous: previous, into: directory, progress: &progress)
         }
     }
 
@@ -468,7 +595,22 @@ struct ConversationArchiver {
         return anchors.contains(message.ts)
     }
 
-    /// The manifest after a run that was not stopped. Reply bookmarks are
+    /// Writes the manifest a run that ends here leaves, when it records
+    /// something the one on disk does not; a manifest this run already
+    /// wrote also has its counts kept current. Compared with the file, not
+    /// with the manifest the run started from: a range saved over the
+    /// recorded one has to be put back once the walk reaches its bound.
+    private func save(scope: ArchiveScope, previous: ArchiveManifest?, into directory: ArchiveDirectory,
+                      progress: inout Progress) throws(ToolFailure) {
+        let manifest = stoppedManifest(scope: scope, progress: progress, previous: previous)
+        guard !manifest.movesNothing(beyond: progress.saved)
+                || (progress.hasSaved && manifest.last_run != progress.saved?.last_run) else { return }
+        try directory.writeManifest(manifest)
+        progress.saved = manifest
+        progress.hasSaved = true
+    }
+
+    /// The manifest after a run no error stopped. Reply bookmarks are
     /// kept for parents inside this run's window and for unfinished
     /// threads, whatever their age; any other parent is dropped, and a
     /// later run with a wider window has no record of it, so its replies
@@ -487,33 +629,29 @@ struct ConversationArchiver {
             lastRun: lastRun(progress.summary))
     }
 
-    /// The manifest after a run a rate limit stopped, or nil to leave the
-    /// previous one byte-identical when nothing it records moved (see
+    /// The manifest a run an error stops at this point leaves (see
     /// `run(in:)`): `newest_ts` stays; the continuation or range records
     /// where the walk stopped; reply bookmarks and unfinished threads stay
     /// as they were, plus the threads cut in this run whose replies were
     /// written, each with the newest reply written. A thread the manifest
     /// already lists keeps its old bookmark unless it is one of those.
     private func stoppedManifest(scope: ArchiveScope, progress: Progress,
-                                 previous: ArchiveManifest?) -> ArchiveManifest? {
+                                 previous: ArchiveManifest?) -> ArchiveManifest {
         let continuation = continuation(scope: scope, progress: progress, previous: previous, stopped: true)
         let range = range(scope: scope, progress: progress, previous: previous, stopped: true)
-        let replyTS = previous?.newest_reply_ts ?? [:]
         let listed = previous?.unfinished_threads ?? []
         let cut = progress.cutWritten
         let unfinished = cut.isEmpty ? listed : Set(listed).union(cut.keys).sorted(by: SlackDayFile.precedes)
-        let newReplyTS = replyTS.merging(cut) { $1 }
-        guard continuation != previous?.continuation || range != previous?.range || unfinished != listed
-                || newReplyTS != replyTS else { return nil }
+        let newReplyTS = (previous?.newest_reply_ts ?? [:]).merging(cut) { $1 }
         return ArchiveManifest(
             teamID: progress.summary.team_id, conversationID: progress.summary.conversation_id,
             newestTS: scope.bookmark, newestReplyTS: newReplyTS, continuation: continuation, range: range,
             unfinishedThreads: unfinished, lastRun: lastRun(progress.summary))
     }
 
-    /// `newest_ts` after a run that was not stopped (spec: "Incremental
+    /// `newest_ts` after a run no error stopped (spec: "Incremental
     /// archive and manifest"). It moves only when the walk reached its
-    /// bound: a walk the page limit stopped above it left a gap below the
+    /// bound: a walk the page limit or the budget stopped above it left a gap below the
     /// messages it wrote, which a moved bookmark would skip for good; that
     /// gap is the continuation instead. Without `after_ts` and `since_date`
     /// it moves to the newest message of the whole walk, a continued one
@@ -551,24 +689,40 @@ struct ConversationArchiver {
     ///   a continued walk that reached the bound clears its continuation
     ///   and moves `newest_ts` to the continuation's top (nothing newer was
     ///   looked for, so the call is not complete); a walk from the top that
-    ///   reached it means the range caught up, and drops the record;
+    ///   reached it means the range caught up, and drops the record, or,
+    ///   while a cut thread is left, keeps it with its `newest_ts` moved to
+    ///   the walk's newest message;
     /// - with another lower bound, or none recorded: a walk stopped before
     ///   its bound after writing something is recorded as a new range,
-    ///   replacing the previous one; otherwise the previous one stays. A
-    ///   rate limit after the walk reached its bound does not replace it.
+    ///   replacing the previous one, and so is a walk that reached it while
+    ///   a cut thread is left; otherwise the previous one stays. A
+    ///   stop after the walk reached its bound does not replace it.
+    ///
+    /// Without the record while cut threads are left, the next call with
+    /// this bound would read the whole range again. The threads finished
+    /// meanwhile have no bookmark when they are older than the lookback
+    /// window, so it would cut them again, and such calls may never end.
     private func range(scope: ArchiveScope, progress: Progress, previous: ArchiveManifest?,
                        stopped: Bool) -> ArchiveManifest.ExplicitRange? {
         guard let lower = request.oldest else { return previous?.range }
         guard let recorded = scope.range else {
-            guard !progress.reachedBound, let walk = stoppedWalk(scope: scope, progress: progress)
-            else { return previous?.range }
-            return .init(oldest_ts: lower, newest_ts: nil, continuation: walk)
+            if !progress.reachedBound, let walk = stoppedWalk(scope: scope, progress: progress) {
+                return .init(oldest_ts: lower, newest_ts: nil, continuation: walk)
+            }
+            if !stopped, progress.reachedBound, !progress.unfinished.isEmpty, let newest = progress.walkNewest {
+                return .init(oldest_ts: lower, newest_ts: newest, continuation: nil)
+            }
+            return previous?.range
         }
         if stopped {
             return .init(oldest_ts: lower, newest_ts: recorded.newest_ts,
                          continuation: stoppedWalk(scope: scope, progress: progress))
         }
-        guard let continued = recorded.continuation else { return nil }
+        guard let continued = recorded.continuation else {
+            guard !progress.unfinished.isEmpty else { return nil }
+            return .init(oldest_ts: lower, newest_ts: ArchiveScope.newer(recorded.newest_ts, progress.walkNewest),
+                         continuation: nil)
+        }
         return .init(oldest_ts: lower,
                      newest_ts: ArchiveScope.newer(recorded.newest_ts,
                                                    ArchiveScope.newer(continued.top_ts, progress.walkNewest)),
@@ -597,7 +751,7 @@ struct ConversationArchiver {
     private func write(_ batch: [SlackMessage], into directory: ArchiveDirectory,
                        progress: inout Progress) async throws {
         guard !batch.isEmpty else { return }
-        let known = try await resolveNames(batch, names: &progress.names)
+        let known = try await resolveNames(batch, progress: &progress)
         let archived = batch.map { message in
             ArchivedMessage(ts: message.ts, parentTS: parentTS(message), sender: sender(message, known),
                             body: SlackMarkup.body(text: message.text, files: message.files ?? [],
@@ -618,23 +772,41 @@ struct ConversationArchiver {
     }
 
     /// Names for the senders (other than the user) and the mentioned users
-    /// of `batch`. A user Slack does not know has no name; any other
-    /// failure stops the call.
-    private func resolveNames(_ batch: [SlackMessage],
-                              names: inout DirectMessageNames) async throws -> [String: String] {
-        var users: [String] = []
-        for message in batch {
-            if let user = message.user, user != selection.workspace.userID { users.append(user) }
-            users += SlackMarkup.mentionedUsers(message.text ?? "")
-        }
+    /// of `batch`, looked up although the budget is used up, the mentioned
+    /// ones only until `takesMentions` ends: one message can mention
+    /// thousands. The senders come first, so that mentions never cost a
+    /// message its sender's name, which its block would then lack for good.
+    /// A user Slack does not know has no name; any other failure stops the
+    /// call.
+    private func resolveNames(_ batch: [SlackMessage], progress: inout Progress) async throws -> [String: String] {
         var known: [String: String] = [:]
-        for user in users where known[user] == nil && ToolArguments.isSlackID(user) {
-            let name = try await names.name(of: user) {
+        let senders = Set(batch.compactMap(\.user))
+        let users = namedUsers(batch)
+        for user in users.filter(senders.contains) + users.filter({ !senders.contains($0) }) where known[user] == nil {
+            if !progress.names.isKnown(user) {
+                guard senders.contains(user) || progress.budget.takesMentions else { continue }
+                progress.budget.spend(1)
+            }
+            let name = try await progress.names.name(of: user) {
                 try await client.userInfo(user: user, credential: credential)
             }
             known[user] = name.value
         }
+        progress.budget.namesResolved()
         return known
+    }
+
+    /// The users whose names `messages` are written with.
+    private func namedUsers(_ messages: [SlackMessage]) -> [String] {
+        messages.flatMap { message in
+            [message.user].compactMap { $0 }.filter { $0 != selection.workspace.userID }
+                + SlackMarkup.mentionedUsers(message.text ?? "")
+        }.filter(ToolArguments.isSlackID)
+    }
+
+    /// Those of them not looked up yet in this call, a request each.
+    private func usersToLookUp(_ messages: [SlackMessage], names: DirectMessageNames) -> [String] {
+        namedUsers(messages).filter { !names.isKnown($0) }
     }
 
     /// The parent of a thread reply; a malformed `thread_ts` is not written

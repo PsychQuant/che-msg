@@ -80,10 +80,18 @@ extension SlackPacingConfig {
 /// Holds each workspace's pacing state. Shared by every copy of one
 /// `SlackWebClient`.
 actor SlackPacer {
+    /// A caller waiting for a slot. Whoever takes it out of the queue
+    /// resumes it, so it is resumed once: `release` with the slot, or
+    /// `cancelWaiter` with `CancellationError`.
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, Error>
+    }
+
     private struct Lane {
         var lastStart: Duration?
         var inFlight = 0
-        var waiters: [CheckedContinuation<Void, Never>] = []
+        var waiters: [Waiter] = []
     }
 
     private let config: SlackPacingConfig
@@ -100,10 +108,12 @@ actor SlackPacer {
     /// The slot is taken first, so a request waiting out the interval already
     /// counts as in flight; slots are handed out in arrival order. Every
     /// successful `acquire` must be paired with one `release` when the
-    /// request finishes; when `acquire` throws (cancellation) it has already
-    /// released.
+    /// request finishes. It throws only `CancellationError`, and then the
+    /// caller holds no slot and used up no start: cancelled in the queue it
+    /// leaves at once, whatever the requests in flight do; cancelled later
+    /// it has given its slot back.
     func acquire(workspace: String) async throws {
-        await takeSlot(workspace)
+        try await takeSlot(workspace)
         do {
             try await waitForStart(workspace)
         } catch {
@@ -124,7 +134,7 @@ actor SlackPacer {
         } else {
             let next = lane.waiters.removeFirst()
             lanes[workspace] = lane
-            next.resume()
+            next.continuation.resume()
         }
     }
 
@@ -133,20 +143,51 @@ actor SlackPacer {
         lanes[workspace]?.waiters.count ?? 0
     }
 
-    private func takeSlot(_ workspace: String) async {
+    /// Slots taken, waiting out the interval included (for tests).
+    func inFlightCount(workspace: String) -> Int {
+        lanes[workspace]?.inFlight ?? 0
+    }
+
+    private func takeSlot(_ workspace: String) async throws {
         if lanes[workspace, default: Lane()].inFlight < config.maxConcurrency {
             lanes[workspace, default: Lane()].inFlight += 1
             return
         }
         // `release` hands the slot over without decrementing `inFlight`.
-        await withCheckedContinuation { lanes[workspace, default: Lane()].waiters.append($0) }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                // A cancellation before this line is seen here; a later one
+                // finds the waiter in the queue.
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    lanes[workspace, default: Lane()].waiters.append(Waiter(id: id, continuation: continuation))
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id, workspace: workspace) }
+        }
+    }
+
+    /// Takes the waiter `id` out of the queue; the ones behind it keep their
+    /// order. Does nothing when `release` already gave it a slot:
+    /// `waitForStart` then sees the cancellation and `acquire` passes the
+    /// slot on.
+    private func cancelWaiter(_ id: UUID, workspace: String) {
+        guard let index = lanes[workspace]?.waiters.firstIndex(where: { $0.id == id }),
+              let waiter = lanes[workspace]?.waiters.remove(at: index)
+        else { return }
+        waiter.continuation.resume(throwing: CancellationError())
     }
 
     /// The start is recorded before returning, with no suspension between the
     /// check and the record, so concurrent callers never share a start; one
-    /// that wakes to find its start taken waits again.
+    /// that wakes to find its start taken waits again. A cancelled caller
+    /// records no start, also when it had none to wait for.
     private func waitForStart(_ workspace: String) async throws {
         while true {
+            try Task.checkCancellation()
             let now = clock.now()
             if let last = lanes[workspace]?.lastStart, now < last + config.minInterval {
                 try await clock.sleep(for: last + config.minInterval - now)

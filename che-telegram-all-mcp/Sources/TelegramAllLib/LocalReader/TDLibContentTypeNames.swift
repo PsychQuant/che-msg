@@ -7,13 +7,9 @@
 /// internal types that function turns into one constructor whatever the payload and
 /// that the reader does not map to a named `type`.
 ///
-/// Nil for the reader's named types, for the 12 internal types among the others that have more
-/// than one constructor — picked by the payload for `ChatChangePhoto` 13, `ChatJoinedByLink` 17,
-/// `PaymentSuccessful` 30, `Dice` 41, `GroupCall` 43, `TopicEdit` 50, `SuggestProfilePhoto` 51, `RequestedDialog` 53,
-/// `DialogShared` 66, `StarGiftUnique` 72 and `SuggestedPostApproval` 82, and by whether the chat
-/// is a broadcast channel for `PaidMessagesPrice` 74 — and for a value TDLib 1.8.60 does not
-/// define. The reader does not decode those payloads or look up the chat while decoding a
-/// message, so for those it omits `content_type`.
+/// `apiName(forContentType:)` is nil for the reader's named types, for a value TDLib 1.8.60 does
+/// not define, and for the 12 internal types that have more than one constructor;
+/// `storedRecordName` names those from the record (#137).
 enum TDLibContentTypeNames {
     static func apiName(forContentType type: Int32) -> String? {
         switch type {
@@ -80,6 +76,112 @@ enum TDLibContentTypeNames {
         case 84: return "messageUpgradedGiftPurchaseOffer"            // StarGiftPurchaseOffer
         case 85: return "messageUpgradedGiftPurchaseOfferRejected"    // StarGiftPurchaseOfferDeclined
         default: return nil
+        }
+    }
+}
+
+/// The 12 internal types with more than one constructor (#137). Layouts and bit numbers are those
+/// of `parse` in the same TDLib source, for record versions 1 to 57; a TDLib update has to recheck
+/// them together with the table above.
+extension TDLibContentTypeNames {
+    private struct UndefinedFlag: Error {}
+
+    // `Version` in td/telegram/Version.h.
+    private static let addInviteLinksRequiringApproval: Int32 = 34
+    private static let supportMultipleSharedUsers: Int32 = 52
+    private static let addDiceFlags: Int32 = 57
+    /// `Photo::is_empty`.
+    private static let emptyPhotoId: Int64 = -2
+
+    /// The constructor TDLib gives a stored record of one of the 12 types; nil for any other type
+    /// and when the record does not say. `r` stands right after the content type. Only the fields
+    /// that decide are read, so `messageUnsupported`, which TDLib gives content it rejects, is
+    /// returned only where those fields show it. Throws when the record ends before such a field
+    /// or a flag word has a bit TDLib 1.8.60 does not define.
+    ///
+    /// `isBroadcastChannel` says whether the message's chat is a channel that is not a megagroup,
+    /// nil when that is not known; only `PaidMessagesPrice` asks.
+    static func storedRecordName(forContentType type: Int32, version: Int32, _ r: inout TLReader,
+                                 isBroadcastChannel: () -> Bool?) throws -> String? {
+        switch type {
+        case 13:                                                      // ChatChangePhoto
+            return try isEmptyPhoto(&r) ? "messageUnsupported" : "messageChatChangePhoto"
+        case 17:                                                      // ChatJoinedByLink
+            let f = version >= addInviteLinksRequiringApproval ? try flags(&r, defined: 1) : 0
+            return isSet(f, 0) ? "messageChatJoinByRequest" : "messageChatJoinByLink"
+        case 30:                                                      // PaymentSuccessful
+            let f = try flags(&r, defined: 11)
+            guard isSet(f, 6) else { return "messageUnsupported" }    // is_correctly_stored
+            return isSet(f, 3) || isSet(f, 4) ? "messagePaymentSuccessfulBot" : "messagePaymentSuccessful"
+        case 41:                                                      // Dice
+            let f = version >= addDiceFlags ? try flags(&r, defined: 5) : 0
+            return isSet(f, 0) ? "messageStakeDice" : "messageDice"
+        case 43:                                                      // GroupCall
+            let f = try flags(&r, defined: 2)
+            if isSet(f, 0) { return "messageVideoChatEnded" }
+            return isSet(f, 1) ? "messageVideoChatScheduled" : "messageVideoChatStarted"
+        case 50:                                                      // TopicEdit
+            let f = try flags(&r, defined: 6)
+            if isSet(f, 1) { return "messageForumTopicIsClosedToggled" }
+            // Neither the icon nor the title: the topic was hidden or shown. TDLib does not store
+            // the flag for that and calls the loaded record messageForumTopicEdited.
+            return isSet(f, 0) || isSet(f, 3) ? "messageForumTopicEdited" : nil
+        case 51:                                                      // SuggestProfilePhoto
+            return try isEmptyPhoto(&r) ? "messageUnsupported" : "messageSuggestProfilePhoto"
+        case 53:                                                      // RequestedDialog
+            let isOne = version >= supportMultipleSharedUsers ? isSet(try flags(&r, defined: 1), 0) : true
+            let count = isOne ? 1 : try entryCount(&r, minimumSize: 8)
+            guard count > 0 else { return "messageUnsupported" }
+            let name = sharedDialogName(try r.int64())
+            return count > 1 && name != "messageUsersShared" ? "messageUnsupported" : name
+        case 66:                                                      // DialogShared
+            _ = try flags(&r, defined: 0)
+            guard try entryCount(&r, minimumSize: 12) > 0 else { return "messageUnsupported" }
+            _ = try flags(&r, defined: 4)                             // of the first SharedDialog
+            return sharedDialogName(try r.int64())
+        case 72:                                                      // StarGiftUnique
+            return isSet(try flags(&r, defined: 19), 6) ? "messageRefundedUpgradedGift" : "messageUpgradedGift"
+        case 74:                                                      // PaidMessagesPrice
+            _ = try flags(&r, defined: 1)
+            return isBroadcastChannel().map { $0 ? "messageDirectMessagePriceChanged" : "messagePaidMessagePriceChanged" }
+        case 82:                                                      // SuggestedPostApproval
+            let f = try flags(&r, defined: 6)
+            if isSet(f, 5) { return "messageSuggestedPostApprovalFailed" }
+            return isSet(f, 4) ? "messageSuggestedPostDeclined" : "messageSuggestedPostApproved"
+        default:
+            return nil
+        }
+    }
+
+    /// A flag word of which TDLib defines the lowest `bits` bits (`END_PARSE_FLAGS` rejects others).
+    private static func flags(_ r: inout TLReader, defined bits: UInt32) throws -> UInt32 {
+        let word = try r.uint32()
+        guard word >> bits == 0 else { throw UndefinedFlag() }
+        return word
+    }
+
+    private static func isSet(_ word: UInt32, _ bit: UInt32) -> Bool { word & (1 << bit) != 0 }
+
+    /// `Photo`: flags, then the id.
+    private static func isEmptyPhoto(_ r: inout TLReader) throws -> Bool {
+        _ = try flags(&r, defined: 4)
+        return try r.int64() == emptyPhotoId
+    }
+
+    /// The length of a vector whose entries take at least `minimumSize` bytes each.
+    private static func entryCount(_ r: inout TLReader, minimumSize: Int) throws -> Int {
+        let count = Int(try r.int32())
+        guard count >= 0, count * minimumSize <= r.remaining else { throw TLReader.OutOfData() }
+        return count
+    }
+
+    /// By the first shared chat. TDLib has no constructor for a secret chat.
+    private static func sharedDialogName(_ id: Int64) -> String? {
+        switch DialogKind(dialogId: id) {
+        case .user: return "messageUsersShared"
+        case .basicGroup, .channel: return "messageChatShared"
+        case .secretChat: return nil
+        case .none: return "messageUnsupported"
         }
     }
 }

@@ -178,16 +178,16 @@ struct ArchiveManifestSafetyTests {
     /// Silent failure: the conversation directory turns read-only after the
     /// new message's day file is written (inside the second history page's
     /// answer), so only the manifest cannot be replaced. The day file
-    /// stays, the manifest keeps the previous bookmark, no temporary file
-    /// is left, and the next call reads from that bookmark again.
-    @Test("a manifest that cannot be written is an error naming it; the previous bookmark stays and is read again")
+    /// stays, the manifest keeps the previous bookmark and what it recorded
+    /// after the first page, no temporary file is left, and the next call
+    /// goes on from there, down to that bookmark.
+    @Test("a manifest that cannot be written is an error naming it; the previous bookmark stays and bounds the next call")
     func manifestWriteFailure() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
         let (first, _) = try await readHandler(ArchiveToolTests.slack(
             history: ArchiveFake.history([ArchiveToolTests.alexPlain])))
         _ = await ArchiveToolTests.archive(ArchiveManifestTests.at(ArchiveManifestTests.firstRun, first), into: output)
-        let manifestBefore = try output.read(ArchiveManifestTests.manifestPath)
         let conversation = output.url.appendingPathComponent("T01/C01")
         let later = MethodTransport { call in
             switch (call.method, call.parameters["cursor"]) {
@@ -210,7 +210,10 @@ struct ArchiveManifestSafetyTests {
 
         expectError(result, containing: [conversation.appendingPathComponent("manifest.json").path,
                                          "Could not write the manifest", "previous bookmark"])
-        #expect(try output.read(ArchiveManifestTests.manifestPath) == manifestBefore)
+        #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
+            "newest_ts": "1793498700.000100", "newest_reply_ts": {},
+            "continuation": {"top_ts": "1793585100.000100", "below_ts": "1793585100.000100"}
+            """))
         #expect(try output.read("T01/C01/2026-11-02.md").contains("<!-- msg:1793585100.000100 -->"))
         #expect(output.listing() == ["T01", "T01/C01", "T01/C01/2026-11-01.md", "T01/C01/2026-11-02.md",
                                      ArchiveManifestTests.manifestPath])
@@ -219,5 +222,6 @@ struct ArchiveManifestSafetyTests {
         let (againHandler, _) = try await readHandler(again)
         _ = await ArchiveToolTests.archive(ArchiveManifestTests.at(nextDay, againHandler), into: output, noLookback)
         #expect(again.calls.first?.parameters["oldest"] == "1793498700.000100")
+        #expect(again.calls.first?.parameters["latest"] == "1793585100.000100")
     }
 }
