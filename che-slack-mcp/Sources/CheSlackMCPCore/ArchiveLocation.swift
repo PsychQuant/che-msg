@@ -35,8 +35,13 @@ extension ArchiveDirectory {
                     + ".claude.")
     }
 
+    /// Splits at the bytes the file system splits at. Split by `Character`,
+    /// a "/" before a combining mark is not a separator, and `.claude` in
+    /// front of it goes unseen.
     private static func isInsideClaudeDirectory(_ path: String) -> Bool {
-        path.split(separator: "/").contains { $0.lowercased() == refusedComponent }
+        path.utf8.split(separator: UInt8(ascii: "/")).contains {
+            String(decoding: $0, as: UTF8.self).lowercased() == refusedComponent
+        }
     }
 
     /// The warning for an archive inside a git work tree, nil when it is in

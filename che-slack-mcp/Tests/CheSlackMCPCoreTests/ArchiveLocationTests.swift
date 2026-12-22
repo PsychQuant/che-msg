@@ -59,6 +59,23 @@ struct ArchiveLocationTests {
         #expect(root.listing() == before)
     }
 
+    /// A name that starts with a combining mark forms one Swift `Character`
+    /// with the "/" before it; the file system still sees two components.
+    @Test("a .claude component before a name that starts with a combining mark refuses the call")
+    func claudeDirectoryBeforeCombiningMark() async throws {
+        let root = TemporaryDirectory()
+        defer { root.remove() }
+        try Self.make("project/.claude", in: root)
+        let before = root.listing()
+        let transport = ArchiveSafetyTests.slack()
+
+        let result = try await Self.archive(transport, to: root.path + "/project/.claude/\u{0301}rules")
+
+        expectError(result, containing: ["output_dir", ".claude"])
+        #expect(transport.calls.isEmpty)
+        #expect(root.listing() == before)
+    }
+
     /// The path as given is what is refused, also where `..` leaves the
     /// directory again.
     @Test("a .claude component that .. leads out of again refuses the call")
