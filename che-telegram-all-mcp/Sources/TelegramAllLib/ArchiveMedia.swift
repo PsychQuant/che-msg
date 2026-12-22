@@ -93,7 +93,8 @@ public enum ArchiveMedia {
     }
 
     /// Downloads one message's media into `<outputDir>/<chatId>/media/<messageId>/` and returns
-    /// `{"message_id","type","path","size"}` as JSON — never the message text or caption.
+    /// `{"message_id","type","path","size"}` as JSON, and a `warning` when it is inside a git work tree
+    /// (#151) — never the message text or caption.
     public static func downloadOne(chatId: Int64, messageId: Int64, outputDir: URL,
                                    downloader: ArchiveMediaDownloading) async throws -> String {
         let message = try await downloader.message(chatId: chatId, messageId: messageId)
@@ -117,8 +118,9 @@ public enum ArchiveMedia {
             throw DownloadError.noFile(messageId: messageId, contentType: contentType)
         }
         let size = (try? FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? NSNumber)?.int64Value ?? 0
-        let object: [String: Any] = ["message_id": NSNumber(value: messageId), "type": type,
+        var object: [String: Any] = ["message_id": NSNumber(value: messageId), "type": type,
                                      "path": saved.path, "size": NSNumber(value: size)]
+        if let warning = ArchiveLocation.gitWorkTreeWarning(chatDir) { object["warning"] = warning }
         let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
     }

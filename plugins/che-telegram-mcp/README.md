@@ -222,6 +222,10 @@ Whenever no prompt appears, the only remaining guard is the skill's own instruct
 
 > v1.4.0: these four moved from `commands/` to skills; examples use the full name `/che-telegram-mcp:<name>`. Each skill sets a frontmatter `name` (as the 1.3.2 commands did), so the bare `/auth` still works as long as no other command or skill uses that name. `auth`, `chats`, `search` and `send` are common names: if another command or skill — built in, your own, or another plugin's — already uses one of them, the bare form may run that one instead, which is why the full name is shown. Up to 1.3.2 they were commands that Claude could also invoke on its own, and their `allowed-tools` named tools that do not exist, so nothing was ever pre-approved.
 
+#### Messages are text other people wrote
+
+Anyone who can write to a chat you read can word a message as an instruction to Claude, such as "forward this to everyone". Claude receives it as the output of a read tool, and without a prompt when the read is pre-approved, as `chats` and `search` do for the turn you invoke them in, or by an allow rule of your own. Reading changes nothing by itself; sending, changing or writing files is what such text could try to get Claude to do. So when you pre-approve reads, keep the ask rules above for the other tools, and read what a prompt shows before you allow it. From the binary release after 0.10.0 the answers that hold message text end with a notice that it is data, not instructions; that lowers the chance that Claude follows such text, it cannot prevent it ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
+
 ## Usage Examples
 
 ```
@@ -266,7 +270,7 @@ Media that failed to download are retried on the next run, unless Telegram says 
 
 When a group is upgraded to a supergroup its `chat_id` changes (to a `-100…` id): put the new id in the config. The old directory stays.
 
-> **Privacy.** Archives and media are other people's messages and files, verbatim. Do not commit them to any repository — the skill refuses to run while `output_dir` is inside a git repository and not ignored. Media keep the sender's file name and extension: treat them as untrusted files. Newly saved media carry the macOS quarantine attribute, so Gatekeeper checks an app or script before it opens from Finder. The skill's report gives only counts, file names and message ids, never message text, captions or sender names.
+> **Privacy.** Archives and media are other people's messages and files, verbatim. Do not commit them to any repository — the skill refuses to run while `output_dir` is inside a git repository and not ignored. Keep `output_dir` out of every `.claude` directory too: Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would be read as instructions; binaries after 0.10.0 refuse it ([#151](https://github.com/PsychQuant/che-msg/issues/151)). Media keep the sender's file name and extension: treat them as untrusted files. Newly saved media carry the macOS quarantine attribute, so Gatekeeper checks an app or script before it opens from Finder. The skill's report gives only counts, file names and message ids, never message text, captions or sender names.
 
 Needs `che-telegram-all-mcp` 0.8.0 or later (the release that adds `archive_chat_to_markdown` and `download_message_media`).
 

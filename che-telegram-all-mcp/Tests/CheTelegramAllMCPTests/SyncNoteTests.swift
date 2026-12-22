@@ -19,6 +19,25 @@ final class SyncNoteTests: XCTestCase {
         result.content.compactMap { if case .text(let text, _, _) = $0 { return text } else { return nil } }
     }
 
+    // spectra-scenario: telegram-tdlib-lifecycle / Non-read tools carry no note / sync note lines
+    func testSyncNoteLines() throws {
+        let missing = "newer than what TDLib last received can be absent"
+        let rows: [(state: String, unsynced: Int, contains: [String], without: [String])] = [
+            ("connectionStateReady", 0, [], []),
+            ("connectionStateUpdating", 40, ["sync: not-synced\n", "connectionStateUpdating", "40 s", missing], ["logout"]),
+            ("connectionStateUpdating", 125, ["sync: not-synced\n", "connectionStateUpdating", "125 s", missing,
+                                              "session invalidated by Telegram", "ask the user", "logout", "auth_run"], []),
+            ("connectionStateWaitingForNetwork", 300, ["sync: not-synced\n", "connectionStateWaitingForNetwork", "300 s",
+                                                       missing, "check the network"], ["logout"]),
+        ]
+        for (state, unsynced, contains, without) in rows {
+            guard !contains.isEmpty else { XCTAssertNil(syncNote(snapshot(state, unsynced)), state); continue }
+            let note = try XCTUnwrap(syncNote(snapshot(state, unsynced)), state)
+            for text in contains { XCTAssertTrue(note.contains(text), "\(state) \(unsynced), \(text): \(note)") }
+            for text in without { XCTAssertFalse(note.contains(text), "\(state) \(unsynced), \(text): \(note)") }
+        }
+    }
+
     // Example "sync note lines", row 1.
     func testSyncedTDLibAddsNoNote() {
         XCTAssertNil(syncNote(snapshot("connectionStateReady", 0)))

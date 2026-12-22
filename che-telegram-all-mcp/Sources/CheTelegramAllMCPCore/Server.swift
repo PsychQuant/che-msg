@@ -241,21 +241,21 @@ public final class CheTelegramAllMCPServer {
 
             // Chat Operations
             tool("get_chats",
-                 description: "Get your chat list (recent conversations)",
+                 description: "Get your chat list (recent conversations), each with its last message. \(messageTextIsData)",
                  properties: [
                     "limit": prop("integer", "Max number of chats to return (default 50)"),
                  ],
                  required: []),
 
             tool("get_chat",
-                 description: "Get detailed info about a specific chat",
+                 description: "Get detailed info about a specific chat, with its last message. \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                  ],
                  required: ["chat_id"]),
 
             tool("search_chats",
-                 description: "Search for chats by name",
+                 description: "Search for chats by name; each has its last message. \(messageTextIsData)",
                  properties: [
                     "query": prop("string", "Search query"),
                     "limit": prop("integer", "Max results (default 20)"),
@@ -264,7 +264,7 @@ public final class CheTelegramAllMCPServer {
 
             // Message Operations
             tool("get_chat_history",
-                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers).",
+                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "limit": prop("integer", "Max messages to return (default 50)"),
@@ -330,7 +330,7 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
             tool("search_messages",
-                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers).",
+                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "query": prop("string", "Search query"),
@@ -439,11 +439,12 @@ public final class CheTelegramAllMCPServer {
                  Other existing blocks are never rewritten. Day files are owner-only; one \
                  archive per chat directory runs at a time; a day file that is not a regular file (a symbolic \
                  link, FIFO or directory), or that contains a carriage return and would be rewritten, is refused. Saved media carry the \
-                 macOS quarantine attribute.
+                 macOS quarantine attribute. The manifest has a warning when the archive is inside a git work \
+                 tree, where it could be committed by accident.
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
-                    "output_dir": prop("string", "Absolute path of the archive root; <chat_id>/ is created under it"),
+                    "output_dir": prop("string", "Absolute path of the archive root; <chat_id>/ is created under it. A path in, or linked into, a .claude directory is refused: Claude Code may load its .md files as instructions"),
                     "after_message_id": prop("integer", "Bookmark: archive only messages with a larger id (takes precedence over since_date)"),
                     "since_date": prop("string", "First day to archive, YYYY-MM-DD at utc_offset (default: the whole history)"),
                     "utc_offset": prop("string", "Offset that decides each message's day, +HH:MM or -HH:MM, at most 18:00 either way (default: the offset the chat's day files in output_dir were written with, or the server's current offset when there are none). A given offset that differs from the day files' is refused"),
@@ -457,12 +458,13 @@ public final class CheTelegramAllMCPServer {
                  Download one message's photo, video, document, audio, voice note, video note, animation or \
                  sticker into <output_dir>/<chat_id>/media/<message_id>/ and return message_id, type, path and \
                  size (no message text or caption; path contains the sender's original file name). When the \
-                 file is already there it is returned without downloading again.
+                 file is already there it is returned without downloading again. The result has a warning when \
+                 the file is inside a git work tree, where it could be committed by accident.
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "message_id": prop("integer", "Message ID"),
-                    "output_dir": prop("string", "Absolute path of the archive root"),
+                    "output_dir": prop("string", "Absolute path of the archive root. A path in, or linked into, a .claude directory is refused: Claude Code may load its .md files as instructions"),
                  ],
                  required: ["chat_id", "message_id", "output_dir"]),
         ]
@@ -492,7 +494,7 @@ public final class CheTelegramAllMCPServer {
         if name == "logout" {
             return await logoutGate.run { await self.callTool(name: name, arguments: args) }
         }
-        return await callTool(name: name, arguments: args)
+        return withMessageNotice(await callTool(name: name, arguments: args), tool: name)
     }
 
     /// `handleToolCall` for a tool this server defines.

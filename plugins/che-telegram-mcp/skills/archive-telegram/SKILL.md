@@ -115,7 +115,7 @@ chats:
 | `max_media_bytes` | 設定了 `max_media_mb` 時 |
 | `retry_media_message_ids` | 索引的 `pending_media`（不是空的時） |
 
-工具回 `isError: true` 時，記下錯誤的 `type`（例如 `tdlib_in_use`）或訊息，這個聊天的索引除了 `utc_offset` 與 `last_run.error` 以外都不動，繼續下一個聊天。訊息寫著「another archive of chat … is running」時，表示另一個 session 正在歸檔同一個聊天到同一個目錄，等它結束再跑。每份 manifest 留到 Step 5 使用。
+工具回 `isError: true` 時，記下錯誤的 `type`（例如 `tdlib_in_use`）或訊息，這個聊天的索引除了 `utc_offset` 與 `last_run.error` 以外都不動，繼續下一個聊天。訊息寫著「another archive of chat … is running」時，表示另一個 session 正在歸檔同一個聊天到同一個目錄，等它結束再跑。每份 manifest 留到 Step 5 使用。manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.10.0 之後的 binary 才有），Step 2 已經確認 git 會忽略它，不必另外處理或回報。
 
 ## Step 5：結尾核對
 

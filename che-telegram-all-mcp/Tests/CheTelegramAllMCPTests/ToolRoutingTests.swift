@@ -101,10 +101,13 @@ final class ToolRoutingTests: XCTestCase {
             let result = await server.handleToolCall(name: tool, arguments: arguments(for: tool))
             XCTAssertEqual(result.isError, false, tool)
             let items = texts(result)
-            XCTAssertEqual(items.count, 2, tool)
+            // The notice of the tools that return message text comes last (#151).
+            let marked = MessageNoticeTests.marked.contains(tool)
+            guard items.count == (marked ? 3 : 2) else { XCTFail("\(tool): \(items)"); continue }
             XCTAssertEqual(items.first, #"[{"id":777}]"#, tool)
-            XCTAssertTrue(items.last?.contains("source: local-cache") == true, tool)
-            XCTAssertTrue(items.last?.contains("4242") == true, tool)
+            XCTAssertTrue(items[1].contains("source: local-cache"), tool)
+            XCTAssertTrue(items[1].contains("4242"), tool)
+            if marked { XCTAssertEqual(items.last, MessageNoticeTests.notice, tool) }
             XCTAssertFalse(items.contains { $0.hasPrefix("sync:") }, "local-cache answers carry no sync note (#63): \(tool)")
         }
         XCTAssertEqual(reader.calls, Self.readerTools)
@@ -445,6 +448,7 @@ final class ToolRoutingTests: XCTestCase {
     private let utcPlus8 = TimeZone(secondsFromGMT: 8 * 3600)!
 
     /// Example "freshness lines" (the server's time zone is UTC+08:00).
+    // spectra-scenario: telegram-local-reader / Source note states how old the cache is / freshness lines
     func testSourceNoteStatesTheHolderSkippedRecordsAndFreshness() {
         let note = localCacheNote(holderPid: 4242, result: reader.result, timeZone: utcPlus8)
         XCTAssertTrue(note.contains("source: local-cache"), note)

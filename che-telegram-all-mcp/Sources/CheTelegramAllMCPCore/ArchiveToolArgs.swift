@@ -19,7 +19,7 @@ internal struct DownloadMediaArgs: Equatable {
 internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
                                    timeZone: TimeZone = .current) throws -> ChatArchiver.Request {
     let chatId = try requiredInt64(args, "chat_id")
-    let outputDir = try absoluteDirectoryArg(args, "output_dir")
+    let outputDir = try archiveDirectoryArg(args, chatId: chatId)
     let afterMessageId = try int64ArgValueStrict(args, "after_message_id")
     if let afterMessageId, afterMessageId < 0 {
         throw HandlerArgError(message: "after_message_id must not be negative; got \(afterMessageId)")
@@ -49,7 +49,7 @@ internal func parseDownloadMediaArgs(_ args: [String: Value]) throws -> Download
     let chatId = try requiredInt64(args, "chat_id")
     let messageId = try requiredInt64(args, "message_id")
     guard messageId > 0 else { throw HandlerArgError(message: "message_id must be positive; got \(messageId)") }
-    return DownloadMediaArgs(chatId: chatId, messageId: messageId, outputDir: try absoluteDirectoryArg(args, "output_dir"))
+    return DownloadMediaArgs(chatId: chatId, messageId: messageId, outputDir: try archiveDirectoryArg(args, chatId: chatId))
 }
 
 /// `+HH:MM` / `-HH:MM` for `seconds` east of UTC.
@@ -74,6 +74,19 @@ private func absoluteDirectoryArg(_ args: [String: Value], _ key: String) throws
         throw HandlerArgError(message: "\(key) must be an absolute path; got \"\(path)\"")
     }
     return URL(fileURLWithPath: path).standardizedFileURL
+}
+
+/// The archive root `output_dir`, refused when the chat's directory in it is inside a `.claude` directory
+/// (#151). The reason comes first and the path last: a long error is cut off at its end.
+private func archiveDirectoryArg(_ args: [String: Value], chatId: Int64) throws -> URL {
+    let outputDir = try absoluteDirectoryArg(args, "output_dir")
+    guard let inside = ArchiveLocation.insideClaudeDirectory(outputDir.appendingPathComponent(String(chatId))) else {
+        return outputDir
+    }
+    let leads = inside == .asGiven ? "is inside" : "leads through a symbolic link into"
+    throw HandlerArgError(message: "output_dir \(leads) a .claude directory, where Claude Code loads .md files as "
+                          + "instructions; an archive is text other people wrote; choose a directory outside .claude; "
+                          + "got \"\(outputDir.path)\"")
 }
 
 /// Midnight of `text` (`YYYY-MM-DD`, a real calendar date) at `utcOffset`.

@@ -93,6 +93,54 @@ final class ArchiveToolTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: "archives/telegram"))
     }
 
+    /// Claude Code loads the `.md` files under `.claude/rules/` as instructions, so neither tool writes
+    /// other people's text there (#151).
+    // spectra-scenario: telegram-chat-archive / Output directory inside a .claude directory / which output directories are refused
+    func testOutputDirInsideAClaudeDirectoryIsRefused() async throws {
+        let root = cache.deletingLastPathComponent()
+        let make = { (path: String) in
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(path), withIntermediateDirectories: true)
+        }
+        try make("project/.claude/rules")
+        try make("chats")
+        for link in ["link", "chats/777"] {
+            try FileManager.default.createSymbolicLink(at: root.appendingPathComponent(link),
+                                                       withDestinationURL: root.appendingPathComponent("project/.claude/rules"))
+        }
+        reader.messages = [message(20, at: 1_791_676_900)]
+        let rows: [(output: String, refused: Bool)] = [
+            ("project/.claude", true), ("project/.claude/rules/telegram", true), ("project/.Claude/telegram", true),
+            ("link/telegram", true), ("chats", true),
+            ("project/.claude-archive/telegram", false), ("project/claude/telegram", false),
+        ]
+        for (output, refused) in rows {
+            let path = root.appendingPathComponent(output).path
+            let before = try XCTUnwrap(FileManager.default.subpaths(atPath: root.path))
+            let calls = reader.historyCalls
+
+            let result = try await archive(["chat_id": .int(777), "output_dir": .string(path),
+                                            "utc_offset": .string("+08:00")])
+            let download = Result { try parseDownloadMediaArgs(["chat_id": .int(777), "message_id": .int(5),
+                                                                "output_dir": .string(path)]) }
+
+            guard refused else {
+                XCTAssertEqual(result.isError, false, "\(output): \(texts(result))")
+                XCTAssertTrue(FileManager.default.fileExists(atPath: path + "/777/2026-10-11.md"), output)
+                XCTAssertNoThrow(try download.get(), output)
+                continue
+            }
+            XCTAssertEqual(result.isError, true, output)
+            for word in ["output_dir", ".claude directory", "choose a directory outside .claude"] {
+                XCTAssertTrue(texts(result).joined().contains(word), "\(output), \(word): \(texts(result))")
+            }
+            XCTAssertEqual(reader.historyCalls, calls, "refused before reading any message: \(output)")
+            XCTAssertThrowsError(try download.get(), output) { XCTAssertTrue("\($0)".contains(".claude"), "\($0)") }
+            let after = try XCTUnwrap(FileManager.default.subpaths(atPath: root.path))
+            // The first call also makes the TDLib lock files, outside every output directory.
+            XCTAssertEqual(after.filter { !$0.hasPrefix("tdlib") }, before.filter { !$0.hasPrefix("tdlib") }, output)
+        }
+    }
+
     func testMalformedArgumentsAreRefused() async throws {
         let base: [String: Value] = ["chat_id": .int(777), "output_dir": .string(out.path)]
         let cases: [(String, Value)] = [

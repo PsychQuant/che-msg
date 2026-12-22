@@ -93,6 +93,8 @@ public struct ChatArchiver {
         public var stoppedReason: String?
         public var retryAfterSeconds: Int?
         public var bookmarkUnsafeReason: String?
+        /// When the archive is inside a git work tree: which, and that git should ignore it (#151).
+        public var warning: String?
 
         /// The manifest returned to the caller: counts, ids and flags, never content.
         public func manifestJSON() -> String {
@@ -118,6 +120,7 @@ public struct ChatArchiver {
             if let stoppedReason { object["stopped_reason"] = stoppedReason }
             if let retryAfterSeconds { object["retry_after_seconds"] = retryAfterSeconds }
             if let bookmarkUnsafeReason { object["bookmark_unsafe_reason"] = bookmarkUnsafeReason }
+            if let warning { object["warning"] = warning }
             let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
             return String(decoding: data, as: UTF8.self)
         }
@@ -215,6 +218,7 @@ public struct ChatArchiver {
             result.bookmarkUnsafeReason = "not-synced"
         }
         result.bookmarkSafe = result.bookmarkUnsafeReason == nil
+        result.warning = ArchiveLocation.gitWorkTreeWarning(chatDir)
         return result
     }
 
