@@ -5,10 +5,12 @@ import SlackWebLib
 /// removal").
 public struct SlackAuthRemove: Sendable {
     let store: SlackCredentialStore
+    let indexLock: SlackIndexLock
     let terminal: any SlackAuthTerminal
 
-    public init(store: SlackCredentialStore, terminal: any SlackAuthTerminal) {
+    public init(store: SlackCredentialStore, indexLock: SlackIndexLock, terminal: any SlackAuthTerminal) {
         self.store = store
+        self.indexLock = indexLock
         self.terminal = terminal
     }
 
@@ -24,9 +26,12 @@ public struct SlackAuthRemove: Sendable {
     /// the index as read again after the deletes, so a workspace another
     /// `slack-all` imported or removed meanwhile is kept, or stays removed.
     /// When that index no longer lists the workspace, it is not written.
+    /// `indexLock` is held from before the first delete until the index is
+    /// written, so no other `slack-all` changes anything in between.
     ///
     /// - Throws: `SlackCredentialError` when the index cannot be read at the
-    ///   start; `SlackAuthCommandError` when nothing is imported, the query
+    ///   start; `SlackIndexLockError` when the lock was not taken (nothing
+    ///   is changed); `SlackAuthCommandError` when nothing is imported, the query
     ///   matches no workspace or more than one (nothing is changed), or a
     ///   delete, the second read of the index or its write fails. The query
     ///   is never repeated in a message.
@@ -44,6 +49,12 @@ public struct SlackAuthRemove: Sendable {
                 : SlackAuthCommandError("That team id or domain matches more than one workspace, so nothing was removed. "
                     + "Matches: \(labels(matches)).")
         }
+        try await indexLock.holding { try await remove(target) }
+    }
+
+    /// Deletes `target`'s items, then drops it from the index. Call it with
+    /// the lock held.
+    private func remove(_ target: SlackWorkspace) async throws {
         let label = SlackAuthText.label(target)
         let again = "SLACK_WORKSPACES still lists \(label); run slack-all auth remove \(target.teamID) again."
         do {
@@ -53,8 +64,17 @@ public struct SlackAuthRemove: Sendable {
         }
         let token = SlackKeychain.tokenService(teamID: target.teamID)
         let cookie = SlackKeychain.cookieService(teamID: target.teamID)
+        let current: [SlackWorkspace]
         do {
-            let current = try await store.workspaces()
+            current = try await store.workspaces()
+        } catch {
+            // Not `again`: the command would stop at the same error, when it
+            // reads the index at its start.
+            throw SlackAuthCommandError("Deleted \(token) and \(cookie), but the entry for \(label) was not taken out of "
+                + "SLACK_WORKSPACES, because the index could not be read: \(error) Until it can be read, slack-all cannot "
+                + "change it.")
+        }
+        do {
             if current.contains(where: { $0.teamID == target.teamID }) {
                 try await store.saveWorkspaces(current.filter { $0.teamID != target.teamID })
             }

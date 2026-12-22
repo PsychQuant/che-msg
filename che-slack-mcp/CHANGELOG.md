@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- `slack-all auth import` says that its console line goes into the browser's JavaScript console and not into the terminal, and points users who are signed in only in the Slack desktop app to `--from-desktop` ([#103](https://github.com/PsychQuant/che-msg/issues/103)).
+- When the first clipboard read holds no workspace to import, the error says which case it is: no text, text that is not JSON, JSON that is not a list, an empty list, or no complete workspace (with the missing fields). Three of these used to share one message ([#103](https://github.com/PsychQuant/che-msg/issues/103)).
+- An incomplete workspace in the copied list is skipped, with the number skipped and the names of the missing fields printed; before, one incomplete workspace stopped the import of all of them ([#103](https://github.com/PsychQuant/che-msg/issues/103)).
+- An import stores the user id that `auth.test` answers, and the domain from its `url` when that is `<domain>.slack.com`, instead of what the browser or the desktop app had. A stale user id made the archive label your own messages with your display name instead of `我`. The domain is also what you can pass as `workspace`, so it can change at the next import; the team id does not. Workspaces already imported keep their stored identity until they are imported again ([#109](https://github.com/PsychQuant/che-msg/issues/109)).
+- An import verifies every workspace before it stores the first one, and checks once more, with the verified workspaces, that the index fits one Keychain write ([#109](https://github.com/PsychQuant/che-msg/issues/109)).
+
+### Fixed
+- When a workspace's token or cookie cannot be written, both earlier values are put back, or both items are deleted when there were none or the items no longer hold them; the import says which, and says so when undoing the write failed as well and the two items may not belong together. Before, a failed cookie write left the new token beside the old cookie. When an item that is already there cannot be read, that workspace is left as it is and the import says how to clear the item ([#109](https://github.com/PsychQuant/che-msg/issues/109)).
+- Two `slack-all` commands at once no longer lose each other's change to the list of workspaces, or mix their writes to one workspace: an import, while it stores, and a removal hold a lock on `~/Library/Application Support/che-slack-mcp/workspaces.lock`, wait for it at most 30 seconds, and otherwise stop without changing anything ([#109](https://github.com/PsychQuant/che-msg/issues/109)).
+- When `slack-all auth remove` has deleted a workspace's items and then cannot read the list of workspaces, the error names that problem instead of advising to run the command again, which would stop at the same point ([#109](https://github.com/PsychQuant/che-msg/issues/109)).
+
 ## [0.10.0] - 2026-12-14
 
 ### Distribution
