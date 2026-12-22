@@ -73,8 +73,9 @@
 #      version, or never answers --version, is refused before signing, and
 #      one that reports another version once signed is refused after signing;
 #      its Package.resolved, its Sources and a symlink in it are checked like
-#      the Telegram packages'; a Slack pin that disagrees with X stops the
-#      build before anything is built.
+#      the Telegram packages'; a Slack server version that disagrees with X
+#      stops the build before anything is built, and a Slack wrapper that
+#      still pins the previous version does not (#107: it is pinned after).
 #  20. A binary that needs, at launch, a library without a system library path
 #      (#91):
 #      @rpath/libswiftCompatibilitySpan.dylib loaded with LC_LOAD_DYLIB, though
@@ -822,13 +823,20 @@ for mode in full sign-only; do
     if [ -e "$DIST" ]; then fail "$mode: left ${DIST#"$R/"}"; else pass "$mode: nothing in dist"; fi
 done
 
-test_case "a Slack pin that disagrees stops the build (#114)"
+test_case "a Slack server version that disagrees stops the build (#114)"
 R=$(make_repo slack-mismatch)
-sed -i '' "s/^DESIRED_VERSION=\"$X\"$/DESIRED_VERSION=\"0.0.9\"/" "$R/plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh"
-commit_in "$R" -am "bump the Slack wrapper only"
+sed -i '' "s/static let version = \"$X\"/static let version = \"0.0.9\"/" "$R/che-slack-mcp/Sources/CheSlackMCPCore/Server.swift"
+commit_in "$R" -am "leave the Slack server behind"
 build "$R" "${SIGN_ENV[@]}" --
 expect_no_build "$R"
-if printf '%s' "$OUT" | grep -qF 'plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh: DESIRED_VERSION is 0.0.9'; then pass "names the Slack wrapper"; else fail "no message: $(printf '%s' "$OUT" | grep '✗')"; fi
+if printf '%s' "$OUT" | grep -qF 'che-slack-mcp/Sources/CheSlackMCPCore/Server.swift: CheSlackMCPServer.version is 0.0.9'; then pass "names the Slack server"; else fail "no message: $(printf '%s' "$OUT" | grep '✗')"; fi
+
+test_case "a Slack wrapper that still pins the previous version does not stop the build (#107)"
+R=$(make_repo slack-previous-pin)
+sed -i '' "s/^DESIRED_VERSION=\"$X\"$/DESIRED_VERSION=\"0.0.9\"/" "$R/plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh"
+commit_in "$R" -am "the Slack wrapper still pins the previous version"
+build "$R" "${SIGN_ENV[@]}" --
+if [ "$RC" -eq 0 ] && [ -f "$R/.build/dist/v$X/CheSlackMCP.sha256" ]; then pass "built, with the sha256 to pin"; else fail "exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
 
 test_case "che-slack-mcp's Package.resolved, Sources and symlinks are checked (#114)"
 R=$(make_repo slack-untracked-resolved)
@@ -889,9 +897,9 @@ if [ "$n" -eq 3 ] && [ -d "$R/.build/dist/v$X" ]; then pass "notarized all three
 run_make "$R" -- check-sha256
 # The wrappers hold HEAD's pins, which are not this fake build's.
 if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qE 'SHA256_PIN (is not set|does not match)'; then pass "check-sha256 refuses pins that are not the build's"; else fail "check-sha256 before the pins: exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
-for pair in che-telegram-all-mcp:CheTelegramAllMCP che-telegram-bot-mcp:CheTelegramBotMCP; do
+for pair in che-telegram-mcp/bin/che-telegram-all-mcp:CheTelegramAllMCP che-telegram-mcp/bin/che-telegram-bot-mcp:CheTelegramBotMCP che-slack-mcp/bin/che-slack-mcp:CheSlackMCP; do
     perl -pi -e "s/^SHA256_PIN_VERSION=.*/SHA256_PIN_VERSION=\"$X\"/; s/^SHA256_PIN=.*/SHA256_PIN=\"$(cat "$R/.build/dist/v$X/${pair#*:}.sha256")\"/" \
-        "$R/plugins/che-telegram-mcp/bin/${pair%%:*}-wrapper.sh"
+        "$R/plugins/${pair%%:*}-wrapper.sh"
 done
 run_make "$R" -- check-sha256
 if [ "$RC" -eq 0 ]; then pass "check-sha256 passes with the pins set from .build/dist/v$X"; else fail "check-sha256 with the pins: exit $RC: $(printf '%s' "$OUT" | grep '✗')"; fi

@@ -13,8 +13,8 @@
 
 ## 3. 發布工具
 
-- [ ] 3.1 [after: 2.1] Release checks cover the Slack plugin's pin：`test-check-versions.sh` 涵蓋兩個 Example，`test-build-release.sh` 的 Slack 案例改成 build 前只看 binary 的位置；`check-versions.sh` 照做；以 `make test-release` 與 `make check-pins` 驗證
+- [x] 3.1 [after: 2.1] Release checks cover the Slack plugin's pin：`test-check-versions.sh` 涵蓋兩個 Example，`test-build-release.sh` 的 Slack 案例改成 build 前只看 binary 的位置；`check-versions.sh` 照做；以 `make test-release` 與 `make check-pins` 驗證
 
 ## 4. 文件
 
-- [ ] 4.1 [after: 3.1] README 的「How the wrapper works」「When slack does not start」「Manual install」、兩個 plugin 的 CHANGELOG、`RELEASING.md`、`Makefile`、`CLAUDE.md` 照新行為改寫；以內容審閱與 `test-plugin-layout.sh` 驗證
+- [x] 4.1 [after: 3.1] README 的「How the wrapper works」「When slack does not start」「Manual install」、兩個 plugin 的 CHANGELOG、`RELEASING.md`、`Makefile`、`CLAUDE.md` 照新行為改寫；以內容審閱與 `test-plugin-layout.sh` 驗證

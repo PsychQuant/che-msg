@@ -14,18 +14,17 @@
 # the versions in the Slack plugin README's prose, and the history in a
 # CHANGELOG stay as they are.
 #
-# Each che-telegram-mcp wrapper also pins the sha256 of its binary
-# (PsychQuant/che-msg#50; the che-slack-mcp wrapper has no such pin):
-# SHA256_PIN_VERSION, which must be X, and SHA256_PIN, 64 lowercase hex digits,
+# Each of the three wrappers also pins the sha256 of its binary
+# (PsychQuant/che-msg#50, #107): SHA256_PIN_VERSION, which must be X, and SHA256_PIN, 64 lowercase hex digits,
 # equal to .build/dist/vX/<Binary>.sha256 when that file exists. A wrapper
 # without a pin for its version downloads nothing. --require-sha256 also
 # requires that file, to compare with.
 #
-# The pins can only come from the release build, so the che-telegram-mcp plugin
-# is bumped to X, and pinned, after it (RELEASING.md). --before-build checks
-# what the build needs: the binary's own places, the che-slack-mcp places
-# (its wrapper has no sha256 pin) and that tag vX is unused, not the
-# che-telegram-mcp plugin, which still pins the previous version then.
+# The pins can only come from the release build, so both plugins are bumped to
+# X, and pinned, after it (RELEASING.md). --before-build checks what the build
+# needs: the binaries' own places and that tag vX is unused, not the
+# che-telegram-mcp plugin nor the che-slack-mcp plugin's pins (its wrapper and
+# README), which still name the previous version then.
 #
 # Usage:
 #   scripts/release/check-versions.sh [--expect X.Y.Z] [--expect-plugin X.Y.Z]
@@ -39,9 +38,9 @@
 #   --no-remote      look for the tag locally only, not on origin
 #   --require-sha256 .build/dist/vX/<Binary>.sha256 must exist, and the pins
 #                    equal it
-#   --before-build   only the binary's places (sources, manifests, binary
-#                    CHANGELOGs, the che-slack-mcp places) and the tag; not
-#                    the che-telegram-mcp plugin
+#   --before-build   only the binaries' places (sources, manifests, binary
+#                    CHANGELOGs) and the tag, and that the che-slack-mcp
+#                    plugin version agrees; not the plugins' pins
 #
 # Exit: 0 every place agrees; 1 something does not (every problem is listed);
 #       2 usage error or the binary version cannot be read.
@@ -75,7 +74,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 if [ "$REQUIRE_SHA256" = 1 ] && [ "$BEFORE_BUILD" = 1 ]; then
-    echo "check-versions: --require-sha256 checks the plugin's pins, which --before-build leaves out" >&2
+    echo "check-versions: --require-sha256 checks the plugins' pins, which --before-build leaves out" >&2
     exit 2
 fi
 [ -n "$ROOT" ] || ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -160,34 +159,29 @@ for pkg in che-telegram-all-mcp che-telegram-bot-mcp; do
 done
 # che-slack-mcp ships CheSlackMCP in the same release (#114); slack-all is not
 # released (#112) but reports the same version.
-# Its wrapper has no sha256 pin, so its plugin's pins of the binary are bumped
-# with the binary and checked in every mode.
 f=che-slack-mcp/Sources/CheSlackMCPCore/Server.swift
 expect "$f" "CheSlackMCPServer.version" "$X" "$(found "$f" 's/^[[:space:]]*public static let version = "([^"]*)".*/\1/p')"
 f=che-slack-mcp/Sources/slack-all/main.swift
 expect "$f" "slack-all version" "$X" "$(found "$f" 's/^[[:space:]]*version: "([^"]*)".*/\1/p')"
-SLACK_README=plugins/che-slack-mcp/README.md
-f=plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh
-expect "$f" "DESIRED_VERSION" "$X" "$(found "$f" 's/^DESIRED_VERSION="([^"]*)"$/\1/p')"
-expect "$SLACK_README" "download URL (CheSlackMCP)" "$X" "$(found "$SLACK_README" "s#.*releases/download/v([^/]*)/CheSlackMCP( .*|\$)#\\1#p")"
-expect "$SLACK_README" "version record line (CheSlackMCP)" "$X" "$(found "$SLACK_README" "s#^echo ([^ ]*) > ~/bin/\\.CheSlackMCP\\.version\$#\\1#p")"
 f=che-slack-mcp/CHANGELOG.md
 if has_section "$f" "$X"; then ok "$f" "section ## [$X]"; else bad "$f: no section ## [$X]"; fi
 
 if [ "$BEFORE_BUILD" = 1 ]; then
     echo ""
     echo "The che-telegram-mcp plugin is not checked (--before-build): it is bumped to $X and pinned after the build."
+    echo "The che-slack-mcp plugin's pins (its wrapper and README) are not checked, for the same reason."
 else
 echo ""
 echo "Plugin pins of binary $X"
-for w in che-telegram-all-mcp che-telegram-bot-mcp; do
-    f=plugins/che-telegram-mcp/bin/$w-wrapper.sh
+for f in plugins/che-telegram-mcp/bin/che-telegram-{all,bot}-mcp-wrapper.sh plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh; do
     expect "$f" "DESIRED_VERSION" "$X" "$(found "$f" 's/^DESIRED_VERSION="([^"]*)"$/\1/p')"
 done
-# The sha256 pins (#50). An empty pin is a value here, so the assignments are
+# The sha256 pins (#50, #107). An empty pin is a value here, so the assignments are
 # counted instead of read with found.
-for pair in che-telegram-all-mcp:CheTelegramAllMCP che-telegram-bot-mcp:CheTelegramBotMCP; do
-    f=plugins/che-telegram-mcp/bin/${pair%%:*}-wrapper.sh; b=${pair#*:}
+for pair in che-telegram-mcp/bin/che-telegram-all-mcp:CheTelegramAllMCP \
+            che-telegram-mcp/bin/che-telegram-bot-mcp:CheTelegramBotMCP \
+            che-slack-mcp/bin/che-slack-mcp:CheSlackMCP; do
+    f=plugins/${pair%%:*}-wrapper.sh; b=${pair#*:}
     built=".build/dist/v$X/$b.sha256"
     [ -f "$f" ] || { bad "$f: not found"; continue; }
     nv=$(grep -c '^SHA256_PIN_VERSION=' "$f"); np=$(grep -c '^SHA256_PIN=' "$f")
@@ -221,6 +215,9 @@ done
 for p in che-telegram-all-mcp che-telegram-bot-mcp; do
     expect "$README" "Version section pin ($p)" "$X" "$(found "$README" "/^Plugin version: /s/.*\`$p\` v([0-9][^ ]*).*/\\1/p")"
 done
+SLACK_README=plugins/che-slack-mcp/README.md
+expect "$SLACK_README" "download URL (CheSlackMCP)" "$X" "$(found "$SLACK_README" "s#.*releases/download/v([^/]*)/CheSlackMCP( .*|\$)#\\1#p")"
+expect "$SLACK_README" "version record line (CheSlackMCP)" "$X" "$(found "$SLACK_README" "s#^echo ([^ ]*) > ~/bin/\\.CheSlackMCP\\.version\$#\\1#p")"
 
 # ------------------------------------------------------------ plugin version
 P_JSON=$(json "$PLUGIN_JSON" 'd["version"]')
@@ -306,7 +303,7 @@ fi
 
 echo ""
 if [ "$PROBLEMS" -eq 0 ]; then
-    if [ "$BEFORE_BUILD" = 1 ]; then echo "The binary's places agree on $X (the che-telegram-mcp plugin was not checked)."
+    if [ "$BEFORE_BUILD" = 1 ]; then echo "The binaries' places agree on $X (the plugins' pins were not checked)."
     else echo "All versions agree: binary $X, che-telegram-mcp plugin $P, che-slack-mcp plugin $SP."; fi
     exit 0
 fi
