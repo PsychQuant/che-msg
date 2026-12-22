@@ -7,6 +7,7 @@
 
 ### Changed
 - **Behavior change:** `download_message_media` on a message without a file it downloads names the message's type: `message <id> is <type>, which has no media file this tool downloads` ([#117](https://github.com/PsychQuant/che-msg/issues/117), [#123](https://github.com/PsychQuant/che-msg/issues/123)); it was `message <id> has no media file to download`. For library users, `ArchiveMedia.DownloadError.noFile` takes an optional `contentType`.
+- **Behavior change:** `dump_chat_to_markdown` and `archive_chat_to_markdown` write a message of `type: "other"` by its `content_type` instead of a bare `[other]` ([#122](https://github.com/PsychQuant/che-msg/issues/122)): a one-emoji message as the emoji itself, `[contact] <name>`, `[venue] <title>, <address>`, `[dice] <emoji> <value>`, `[call]`, `[story]`, `[pin]`, and `[other: <content_type>]` for any other kind. Messages from the local cache get the label without the details; the 12 internal types the cache reader cannot name stay `[other]`. Blocks already in an archive are not rewritten, so an archive made with an earlier version keeps its `[other]` blocks, except provisional ones, which a later run through TDLib replaces as before.
 - The descriptions of `get_chat_history` and `search_messages` say that a message of type `other` carries `content_type` ([#123](https://github.com/PsychQuant/che-msg/issues/123)).
 
 ### Fixed

@@ -164,6 +164,16 @@ final class LocalReaderContentTypeTests: XCTestCase {
         XCTAssertFalse(markdown.contains("[other]"), markdown)
     }
 
+    // spectra-scenario: telegram-history-export / Message of type other from the local cache / a cached contact and a cached dice
+    func testACacheDumpLabelsAContactAndNotADice() async throws {
+        for (contentType, body) in [(Int32(8), "[contact]"), (41, "[other]")] {
+            let output = try LocalReaderFixture.copy(for: self).appendingPathComponent("chat.md")
+            _ = try await reader(contentType: contentType).dumpChatToMarkdown(chatId: 777, outputPath: output.path)
+            let markdown = try String(contentsOf: output, encoding: .utf8)
+            XCTAssertTrue(markdown.contains(" Ada Lovelace**：\n\(body)\n"), markdown)
+        }
+    }
+
     // spec-example: telegram-chat-archive / cached audio counts as pending media
     func testCachedAudioCountsAsPendingMedia() async throws {
         let source = LocalCacheHistorySource(reader: try reader(id: 30, contentType: 2))

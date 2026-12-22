@@ -283,7 +283,8 @@ internal func renderSingleMessage(
 /// Produce the rendered body for a message dict: either its text, or a placeholder
 /// such as `[photo]`, `[voice]`, `[video]` for non-text media types, followed by the
 /// message's detail as `MessageBody` defines it: its caption (#70), or a poll's question and
-/// options, a sticker's emoji, a location's coordinates (#82). TDLib writes an empty caption
+/// options, a sticker's emoji, a location's coordinates (#82). `MessageBody` also writes a message
+/// of type `other` whole, by its `content_type` (#122). TDLib writes an empty caption
 /// when there is none, so an empty string counts as no caption.
 internal func messageBody(_ msg: [String: Any]) -> String {
     let placeholder: String

@@ -76,7 +76,8 @@ public enum ArchiveDayFile {
     /// The body line(s) of `message` (its JSON object): its text; for a type that carries a file,
     /// `[type](media/<id>/)`; otherwise `[type]` — each followed by the message's detail, as
     /// `MessageBody` defines it (a caption, a poll's question and options, a sticker's emoji, a
-    /// location's coordinates; #82). The link does not depend on whether the file has been downloaded.
+    /// location's coordinates; #82). `MessageBody` writes a message of type `other` whole, by its
+    /// `content_type` (#122). The link does not depend on whether the file has been downloaded.
     public static func body(of message: [String: Any], messageId: Int64) -> String {
         let type = (message["type"] as? String) ?? "other"
         let label = fileTypes.contains(type) ? "[\(type)](\(mediaLink(messageId)))" : "[\(type)]"
