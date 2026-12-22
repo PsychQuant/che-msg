@@ -40,14 +40,14 @@ struct ThreadRepliesToolTests {
             + #""thread_ts":"1730000300.000300"}"#)
         #expect(transport.calls == [
             SlackCall(method: "conversations.replies",
-                      parameters: ["channel": "C01", "ts": "1730000300.000300", "limit": "200"], token: Fake.alphaToken),
+                      parameters: ["channel": "C01", "ts": "1730000300.000300", "limit": "201"], token: Fake.alphaToken),
             SlackCall(method: "conversations.replies",
-                      parameters: ["channel": "C01", "ts": "1730000300.000300", "limit": "200", "cursor": "c2"],
+                      parameters: ["channel": "C01", "ts": "1730000300.000300", "limit": "201", "cursor": "c2"],
                       token: Fake.alphaToken),
         ])
     }
 
-    @Test("stops after 5 pages of 200 and reports has_more when Slack still offers a cursor")
+    @Test("stops after 5 pages, however short, and reports has_more when Slack still offers a cursor")
     func pageCap() async throws {
         let transport = MethodTransport { call in
             let page = call.parameters["cursor"].flatMap { Int($0.dropFirst()) } ?? 0

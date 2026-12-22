@@ -97,7 +97,7 @@ Every tool except `list_workspaces` takes an optional `workspace`: a team id or 
 |------|-------------|
 | `list_conversations` | Public and private channels, DMs and group DMs you are a member of |
 | `get_conversation_history` | Top-level messages, newest first; `limit` 1–200 (default 50), `oldest`, `latest` |
-| `get_thread_replies` | The parent message, then its replies, oldest first |
+| `get_thread_replies` | The parent message, then its replies, oldest first; `limit` 1–200 replies (default 200). To read on, pass the last reply's `ts` as `oldest`: only the replies after it come back, without the parent |
 | `get_user` | Display name, real name, and whether the account is a bot |
 | `search_messages` | Slack search; the query is passed unchanged; `count` 1–100 (default 20) |
 

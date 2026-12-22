@@ -73,6 +73,24 @@ struct ReadArgumentTests {
         expectRefused(result, naming: row.names, transport: transport, keychain: keychain)
     }
 
+    static func thread(_ names: String, _ value: Value) -> Refusal {
+        Refusal(tool: "get_thread_replies", names: names,
+                arguments: ["conversation_id": .string("C01"), "thread_ts": .string("1730000300.000300"), names: value])
+    }
+
+    // spectra-scenario: slack-mcp-tools / Limit out of range is refused / thread arguments refused before Slack is called
+    @Test("spec: get_thread_replies refuses a limit outside 1 to 200 and a malformed oldest, naming it, before any Keychain read or request",
+          arguments: [thread("limit", .int(0)), thread("limit", .int(201)), thread("limit", .string("50")),
+                      thread("oldest", .double(1730000310.0001)), thread("oldest", .string("yesterday"))])
+    func threadRefusal(row: Refusal) async throws {
+        let transport = MethodTransport([:])
+        let (handler, keychain) = try await readHandler(transport)
+
+        let result = await handler.callTool(name: row.tool, arguments: row.arguments)
+
+        expectRefused(result, naming: row.names, transport: transport, keychain: keychain)
+    }
+
     @Test("limit accepts its bounds and a whole number written with a fraction; null means the default",
           arguments: [(Value.int(1), "1"), (.int(200), "200"), (.double(50.0), "50"), (.null, "50")])
     func limitAccepted(value: Value, sent: String) async throws {

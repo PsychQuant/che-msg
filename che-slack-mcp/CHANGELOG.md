@@ -3,10 +3,12 @@
 ## [Unreleased]
 
 ### Added
+- `get_thread_replies` takes `limit` (1–200 replies, the parent not counted) and `oldest`, which returns only the replies after that timestamp, without the parent. With the last reply's `ts` as the next `oldest`, a thread of any length can be read to its end; before, nothing past about 1000 replies could be reached, and both arguments were ignored without a word ([#105](https://github.com/PsychQuant/che-msg/issues/105)).
 - One `archive_conversation_to_markdown` call makes at most 1000 Slack requests, counting history pages, reply pages and name lookups. Before, only history pages were limited, so a channel with many threads could keep one call busy for hours. A call that uses up the budget stops without an error, with what it wrote kept, `stopped_reason: "request_budget"` and a note; calling again continues from there. Every such call moves the archive forward, so calling again ends ([#104](https://github.com/PsychQuant/che-msg/issues/104)).
 - `stopped_reason: "no_progress"` when a call is not complete, yet wrote nothing and moved nothing, because Slack says there is more but gives no way to read it. Calling again until `complete` is true went on forever then ([#104](https://github.com/PsychQuant/che-msg/issues/104)).
 
 ### Changed
+- `get_thread_replies` without `limit` returns at most 200 replies, normally with one Slack request, instead of about 1000 with five; `has_more` says when the thread goes on ([#105](https://github.com/PsychQuant/che-msg/issues/105)).
 - `Retry-After` is waited only up to 300 s. When Slack asks for more, the call fails at once as rate limited, with the number of seconds Slack asked for, instead of keeping the tool call waiting for that long; `archive_conversation_to_markdown` then stops as it does for any other rate limit, with what it wrote kept and `retry_after_seconds` in the result ([#108](https://github.com/PsychQuant/che-msg/issues/108)).
 
 ### Fixed

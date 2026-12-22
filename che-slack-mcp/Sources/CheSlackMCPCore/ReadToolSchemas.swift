@@ -37,13 +37,19 @@ extension SlackToolHandler {
         tool("get_thread_replies",
              description: """
              Read a thread: the parent message followed by its replies, oldest first, with the same fields as \
-             get_conversation_history. At most \(SlackWebClient.repliesMaxPages) pages of \
-             \(SlackWebClient.repliesPageSize) are read; has_more is true when replies were left out.
+             get_conversation_history. At most limit replies are returned; has_more is true when the thread has \
+             more. To read on, call again with the ts of the last reply returned as oldest: that returns only \
+             the replies after it, without the parent.
              """,
              properties: workspaceProperty.merging([
                  "conversation_id": prop("string", "The conversation's id, such as C0123ABCD."),
                  "thread_ts": prop("string", """
                      The parent message's ts, written as a string such as "1730000000.000100".
+                     """),
+                 "limit": integerProp(threadLimit, "How many replies to return; the parent is not counted."),
+                 "oldest": prop("string", """
+                     Only replies after this Slack timestamp, without the parent: the ts of the last reply already \
+                     read, written as a string such as "1730000000.000100".
                      """),
              ]) { $1 },
              required: ["conversation_id", "thread_ts"]),
