@@ -702,7 +702,7 @@ public final class TDLibClient {
             topicId: nil
         ) }
         let outcome = await SendSettle.settle(
-            messages: [(SendKey(chatId: chatId, messageId: result.id), SendState(result.sendingState))], waiter: sendResults, timeout: timeout)
+            messages: [(SendKey(chatId: result.chatId, messageId: result.id), SendState(result.sendingState))], waiter: sendResults, timeout: timeout)
         return toJSON(try SendSettle.respond(messageToDict(result), outcome: outcome.first ?? .unconfirmed))
     }
 

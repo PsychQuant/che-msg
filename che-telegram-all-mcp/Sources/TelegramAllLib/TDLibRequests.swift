@@ -116,16 +116,11 @@ extension TDLibKit.TDLibClient {
         return try Self.checkedRawAnswer(answer)
     }
 
-    /// `answer` unless it is TDLib's `error` object, which is thrown as TDLibKit's error.
+    /// `answer` unless it is TDLib's `error` object, which is thrown as TDLibKit's error, also
+    /// when its code or message cannot be read: it is still a refusal, not an accepted request.
     static func checkedRawAnswer(_ answer: Data) throws -> Data {
-        struct Head: Decodable {
-            let type: String
-            let code: Int?
-            let message: String?
-            enum CodingKeys: String, CodingKey { case type = "@type", code, message }
-        }
-        if let head = try? JSONDecoder().decode(Head.self, from: answer), head.type == "error" {
-            throw TDLibKit.Error(code: head.code ?? 0, message: head.message ?? "")
+        if let object = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], object["@type"] as? String == "error" {
+            throw TDLibKit.Error(code: object["code"] as? Int ?? 0, message: object["message"] as? String ?? "")
         }
         return answer
     }

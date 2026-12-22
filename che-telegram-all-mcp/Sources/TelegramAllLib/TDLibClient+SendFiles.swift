@@ -38,7 +38,7 @@ extension TDLibClient {
         }
 
         var outcomes: [Int: SendOutcome] = [:]
-        var created: [(index: Int, id: Int64, state: SendState)] = []
+        var created: [(index: Int, key: SendKey, state: SendState)] = []
         for position in groups.indices {
             let group = groups[position]
             let messages: [Message]
@@ -54,11 +54,12 @@ extension TDLibClient {
                     outcomes[file.index] = .failed(code: 0, message: "TDLib returned no message for this file")
                     continue
                 }
-                created.append((file.index, messages[offset].id, SendState(messages[offset].sendingState)))
+                let message = messages[offset]
+                created.append((file.index, SendKey(chatId: message.chatId, messageId: message.id), SendState(message.sendingState)))
             }
         }
         let settled = await SendSettle.settle(
-            messages: created.map { (SendKey(chatId: chatId, messageId: $0.id), $0.state) }, waiter: sendResults, timeout: timeout)
+            messages: created.map { ($0.key, $0.state) }, waiter: sendResults, timeout: timeout)
         for (message, outcome) in zip(created, settled) { outcomes[message.index] = outcome }
         return SendReport.make(chatId: chatId, files: groups.flatMap(\.files), outcomes: outcomes)
     }

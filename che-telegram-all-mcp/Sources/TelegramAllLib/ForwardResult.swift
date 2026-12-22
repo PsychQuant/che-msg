@@ -22,21 +22,26 @@ public enum ForwardResult {
 
     private struct Keys: Decodable {
         struct TDError: Decodable { let code: Int; let message: String }
+        /// Read by its type first: only a failed state has an error to read, and without
+        /// TDLib's error it does not decode. Any other state is waited for.
         struct State: Decodable {
-            let type: String?
-            let error: TDError?
+            let state: SendState
             enum CodingKeys: String, CodingKey { case type = "@type", error }
+
+            init(from decoder: Decoder) throws {
+                guard let keys = try? decoder.container(keyedBy: CodingKeys.self),
+                      let type = try? keys.decode(String.self, forKey: .type), type == "messageSendingStateFailed" else {
+                    state = .pending
+                    return
+                }
+                let error = try keys.decode(TDError.self, forKey: .error)
+                state = .failed(code: error.code, message: error.message)
+            }
         }
         let id: Int64
         let chatId: Int64
         let sendingState: State?
         enum CodingKeys: String, CodingKey { case id, chatId = "chat_id", sendingState = "sending_state" }
-
-        var state: SendState {
-            guard let sendingState else { return .sent }
-            guard sendingState.type == "messageSendingStateFailed" else { return .pending }
-            return .failed(code: sendingState.error?.code ?? 0, message: sendingState.error?.message ?? "send failed")
-        }
     }
 
     /// The error of a message TDLib could not forward (it answered `null`).
@@ -90,7 +95,7 @@ public enum ForwardResult {
             guard JSONSerialization.isValidJSONObject(item),
                   let data = try? JSONSerialization.data(withJSONObject: item),
                   let keys = try? JSONDecoder().decode(Keys.self, from: data) else { return .unreadable }
-            return .forwarded(key: SendKey(chatId: keys.chatId, messageId: keys.id), state: keys.state,
+            return .forwarded(key: SendKey(chatId: keys.chatId, messageId: keys.id), state: keys.sendingState?.state ?? .sent,
                               message: try? decoder.decode(Message.self, from: data))
         }
     }

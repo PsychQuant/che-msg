@@ -58,7 +58,13 @@ final class ForwardResultTests: XCTestCase {
     func testForwardResultWithANullEntryIsReadPerMessage() async throws {
         let first = try Self.json(Self.message(id: 301))
         let third = try Self.json(Self.message(id: 303, sendingState: pending))
-        let got = await entries([11, 12, 13], messages: "[\(first),null,\(third)]", updates: [(key(303), .sent(messageId: 7003))])
+        let messages = "[\(first),null,\(third)]"
+        // Nothing has arrived for message 303: it is still pending.
+        let pendingThird = await entries([11, 12, 13], messages: messages)[2]
+        XCTAssertEqual(pendingThird["status"] as? String, "unconfirmed")
+        XCTAssertEqual(pendingThird["id"] as? Int64, 303)
+        XCTAssertEqual(pendingThird["note"] as? String, SendSettle.unconfirmedNote)
+        let got = await entries([11, 12, 13], messages: messages, updates: [(key(303), .sent(messageId: 7003))])
         XCTAssertEqual(got.map { $0["source_message_id"] as? Int64 }, [11, 12, 13])
         XCTAssertEqual(got[0]["status"] as? String, "sent")
         XCTAssertEqual(got[0]["id"] as? Int64, 301)
@@ -107,12 +113,20 @@ final class ForwardResultTests: XCTestCase {
         XCTAssertEqual((got[0]["error"] as? [String: Any])?["message"] as? String, "CHAT_WRITE_FORBIDDEN")
     }
 
-    func testAnUnknownSendingStateIsWaitedFor() async {
-        for state in ["{}", #"{"@type":"messageSendingStateFuture"}"#] {
-            let messages = #"[{"id":306,"chat_id":42,"sending_state":\#(state)}]"#
-            let got = await entries([11], messages: messages, updates: [(key(306), .sent(messageId: 7006))])
-            XCTAssertEqual(got[0]["status"] as? String, "sent", state)
-            XCTAssertEqual(got[0]["id"] as? Int64, 7006, state)
+    // spec-example: telegram-all-lib / The type of a sending state decides how it is read
+    func testTheTypeOfASendingStateDecidesHowItIsRead() async {
+        let rows: [(state: String, expected: String)] = [
+            (#"{"@type":"messageSendingStateFuture","error":"x"}"#, "sent"), ("{}", "sent"),
+            (#"{"@type":"messageSendingStateFailed","error":{"code":400,"message":"PEER_ID_INVALID"}}"#, "failed"),
+            (#"{"@type":"messageSendingStateFailed"}"#, "unreadable"),
+        ]
+        for (state, expected) in rows {
+            let got = await entries([11], messages: #"[{"id":306,"chat_id":42,"sending_state":\#(state)}]"#,
+                                    updates: [(key(306), .sent(messageId: 7006))])[0]
+            if expected == "unreadable" { assertUnreadable(got, state); continue }
+            XCTAssertEqual(got["status"] as? String, expected, state)
+            XCTAssertEqual(got["id"] as? Int64, expected == "sent" ? 7006 : nil, state)
+            XCTAssertEqual((got["error"] as? [String: Any])?["message"] as? String, expected == "failed" ? "PEER_ID_INVALID" : nil, state)
         }
     }
 

@@ -18,20 +18,28 @@ final class ForwardAnswerFuzzTests: XCTestCase {
         }
     }
 
-    private enum Item { case null, unreadable, message }
+    /// What the answer says about a message; `pending` holds the temporary id.
+    private enum Item: Equatable { case null, unreadable, sent(Int64), failed, pending(Int64, SendOutcome?) }
+    private enum StateKind { case sent, failed, pending, unreadable }
 
     private static let unreadable = [
         "7", "-1.5", "true", #""text""#, "[]", "[null]", "{}", #"{"id":5}"#, #"{"chat_id":42}"#, #"{"id":"5","chat_id":42}"#,
-        #"{"id":5,"chat_id":null}"#, #"{"id":5.5,"chat_id":42}"#, #"{"id":5,"chat_id":42,"sending_state":7}"#,
-        #"{"id":5,"chat_id":42,"sending_state":{"@type":"messageSendingStateFailed","error":"x"}}"#,
+        #"{"id":5,"chat_id":null}"#, #"{"id":5.5,"chat_id":42}"#,
     ]
     private static let unreadableAnswers = [
         "", "not json", "null", "7", "[]", "{}", #"{"@type":"ok"}"#, #"{"messages":null}"#, #"{"messages":7}"#,
         #"{"messages":{"0":null}}"#, #"{"messages":[null}"#,
     ]
-    private static let states = [
-        nil, "null", "{}", #"{"@type":"messageSendingStatePending"}"#, #"{"@type":"messageSendingStateFuture"}"#,
-        #"{"@type":"messageSendingStateFailed","error":{"@type":"error","code":400,"message":"X"}}"#,
+    private static let states: [(json: String?, kind: StateKind)] = [
+        (nil, .sent), ("null", .sent),
+        (#"{"@type":"messageSendingStatePending"}"#, .pending), (#"{"@type":"messageSendingStatePending","error":7}"#, .pending),
+        (#"{"@type":"messageSendingStateFuture"}"#, .pending), (#"{"@type":"messageSendingStateFuture","error":"x"}"#, .pending),
+        ("{}", .pending), (#"{"error":{"code":400,"message":"X"}}"#, .pending), ("7", .pending), (#""x""#, .pending), ("[]", .pending),
+        (#"{"@type":"messageSendingStateFailed","error":{"@type":"error","code":400,"message":"X"}}"#, .failed),
+        (#"{"@type":"messageSendingStateFailed"}"#, .unreadable), (#"{"@type":"messageSendingStateFailed","error":null}"#, .unreadable),
+        (#"{"@type":"messageSendingStateFailed","error":"x"}"#, .unreadable),
+        (#"{"@type":"messageSendingStateFailed","error":{"code":400}}"#, .unreadable),
+        (#"{"@type":"messageSendingStateFailed","error":{"message":"X"}}"#, .unreadable),
     ]
 
     func testAnyAcceptedAnswerIsReportedPerMessage() async throws {
@@ -54,11 +62,17 @@ final class ForwardAnswerFuzzTests: XCTestCase {
                     let id = Int64(1000 + position)
                     var text = Bool.random(using: &random)
                         ? full.replacingOccurrences(of: "900001", with: "\(id)") : #"{"id":\#(id),"chat_id":42}"#
-                    if let state = Self.states.randomElement(using: &random)! { text = String(text.dropLast()) + #","sending_state":\#(state)}"# }
-                    items.append(.message); texts.append(text)
+                    let state = Self.states.randomElement(using: &random)!
+                    if let json = state.json { text = String(text.dropLast()) + #","sending_state":\#(json)}"# }
+                    texts.append(text)
                     let outcomes: [SendOutcome?] = [nil, .sent(messageId: id + 5000), .failed(code: 403, message: "Y"), .deleted]
-                    if let outcome = outcomes.randomElement(using: &random)! {
-                        await waiter.record(outcome, for: SendKey(chatId: 42, messageId: id))
+                    let outcome = outcomes.randomElement(using: &random)!
+                    if let outcome { await waiter.record(outcome, for: SendKey(chatId: 42, messageId: id)) }
+                    switch state.kind {
+                    case .sent: items.append(.sent(id))
+                    case .failed: items.append(.failed)
+                    case .pending: items.append(.pending(id, outcome))
+                    case .unreadable: items.append(.unreadable)
                     }
                 }
             }
@@ -75,18 +89,32 @@ final class ForwardAnswerFuzzTests: XCTestCase {
 
             XCTAssertEqual(entries.map { $0["source_message_id"] as? Int64 }, sourceIds, label)
             for (position, entry) in entries.enumerated() {
-                let item = items.count == sourceIds.count ? items[position] : .unreadable
-                let status = entry["status"] as? String ?? "none"
-                XCTAssertTrue(["sent", "failed", "deleted", "unconfirmed"].contains(status), label)
-                let message = (entry["error"] as? [String: Any])?["message"] as? String
-                XCTAssertEqual(message == ForwardResult.notForwardedMessage, item == .null, label)
-                XCTAssertEqual(entry["note"] as? String == ForwardResult.unreadableNote, item == .unreadable, label)
-                XCTAssertEqual(status == "failed", message != nil, label)
-                XCTAssertEqual(status == "unconfirmed", entry["note"] != nil, label)
-                if entry["text"] != nil { XCTAssertEqual(status, "sent", label) }
-                if status == "sent" { XCTAssertNotNil(entry["id"], label) }
+                check(entry, is: items.count == sourceIds.count ? items[position] : .unreadable, label)
             }
             if testRun?.failureCount ?? 0 > 0 { return }
+        }
+    }
+
+    private func check(_ entry: [String: Any], is item: Item, _ label: String) {
+        let status = entry["status"] as? String
+        let error = entry["error"] as? [String: Any]
+        func expect(_ expected: String, id: Int64? = nil, code: Int? = nil, message: String? = nil, note: String? = nil) {
+            XCTAssertEqual(status, expected, label)
+            XCTAssertEqual(entry["id"] as? Int64, id, label)
+            XCTAssertEqual(error?["code"] as? Int, code, label)
+            XCTAssertEqual(error?["message"] as? String, message, label)
+            XCTAssertEqual(entry["note"] as? String, note, label)
+        }
+        if status != "sent" { XCTAssertNil(entry["text"], label) }
+        switch item {
+        case .null: expect("failed", code: 0, message: ForwardResult.notForwardedMessage)
+        case .unreadable: expect("unconfirmed", note: ForwardResult.unreadableNote)
+        case .sent(let id): expect("sent", id: id)
+        case .failed: expect("failed", code: 400, message: "X")
+        case .pending(_, .sent(let id)): expect("sent", id: id)
+        case .pending(_, .failed(let code, let message)): expect("failed", code: code, message: message)
+        case .pending(_, .deleted): expect("deleted")
+        case .pending(let id, _): expect("unconfirmed", id: id, note: SendSettle.unconfirmedNote)
         }
     }
 }

@@ -22,6 +22,26 @@ final class RawAnswerTests: XCTestCase {
         }
     }
 
+    // spec-example: telegram-all-lib / An error answer is a refusal whatever its fields hold
+    func testAnErrorAnswerIsARefusalWhateverItsFieldsHold() async {
+        let rows: [(json: String, code: Int, message: String)] = [
+            (#"{"@type":"error","code":400,"message":7}"#, 400, ""),
+            (#"{"@type":"error","code":"x","message":"FLOOD_WAIT"}"#, 0, "FLOOD_WAIT"),
+            (#"{"@type":"error"}"#, 0, ""),
+        ]
+        for row in rows {
+            do {
+                _ = try await call(row.json)
+                XCTFail("expected an error for \(row.json)")
+            } catch TelegramAllLib.TDLibClient.TDError.tdlibError(let code, let message) {
+                XCTAssertEqual(code, row.code, row.json)
+                XCTAssertEqual(message, row.message, row.json)
+            } catch {
+                XCTFail("unexpected \(error)")
+            }
+        }
+    }
+
     func testA406AnswerLosesItsMessage() async {
         do {
             _ = try await call(#"{"@type":"error","code":406,"message":"SECRET_REASON"}"#)
