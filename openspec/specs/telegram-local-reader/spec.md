@@ -549,7 +549,7 @@ Every successful reader result SHALL contain a second text content item that sta
 #### Scenario: Source note present
 
 - **WHEN** `search_chats` is answered by the reader while process 4242 holds TDLib
-- **THEN** the result has two content items, and the second contains `source: local-cache` and `4242`
+- **THEN** the result's second content item, after the tool's own JSON, contains `source: local-cache` and `4242`
 
 #### Scenario: Source note states how old the cache is
 
@@ -564,83 +564,6 @@ The server's time zone is UTC+08:00.
 | ---- | --------------------- | -------------------------- |
 | 777 | Unix 1777507200 (2026-04-30) | chat 777: newest cached message 2026-04-30 |
 | 888 | none | chat 888: no cached messages |
-
-
-<!-- @trace
-source: telegram-all-sqlite-reader
-updated: 2026-10-10
-code:
-  - che-msg.code-workspace
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderChatListTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/LocalTDLibReader.swift
-  - plugins/che-telegram-mcp/bin/che-telegram-all-mcp-wrapper.sh
-  - .agents/skills/spectra-review/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/LocalMessage.swift
-  - .agents/skills/spectra-verify/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/LocalReaderError.swift
-  - CLAUDE.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibProcessLock.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderChatDecodingTests.swift
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ToolRoutingTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/LocalChat.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/db.sqlite
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderMessageDecodingTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderToolTests.swift
-  - .agents/skills/spectra-ingest/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibProcessLockTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibMessageDecoder.swift
-  - .agents/skills/spectra-debug/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/AutoFire.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibLifecycleTests.swift
-  - .agents/skills/spectra-archive/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibCacheDatabase+Messages.swift
-  - plugins/che-telegram-mcp/CHANGELOG.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/LocalReaderResponses.swift
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CheTelegramAllMCPTests.swift
-  - .agents/skills/spectra-apply/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/td.binlog.no-sqlite-key
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/td.binlog
-  - plugins/che-telegram-mcp/bin/che-telegram-bot-mcp-wrapper.sh
-  - .agents/skills/spectra-audit/SKILL.md
-  - che-telegram-all-mcp/mcpb/manifest.json
-  - .agents/skills/spectra-discuss/SKILL.md
-  - che-telegram-all-mcp/CHANGELOG.md
-  - .agents/skills/spectra-propose/SKILL.md
-  - tests/che-telegram-mcp/test-wrapper-mcp-error.sh
-  - .agents/skills/spectra-analyze/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderDatabaseTests.swift
-  - che-telegram-all-mcp/Tools/reader-fixtures/generate.sh
-  - che-telegram-all-mcp/Package.swift
-  - .agents/skills/spectra-drift/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/DialogKind.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibCacheDatabase.swift
-  - AGENTS.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderTestSupport.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/AuthorizationSettleTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/td.binlog.truncated
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderBinlogTests.swift
-  - tests/lib/wrapper_harness.sh
-  - plugins/che-telegram-mcp/.claude-plugin/plugin.json
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCP/main.swift
-  - .claude-plugin/marketplace.json
-  - tests/che-telegram-mcp/test-plugin-layout-mutations.sh
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibLifecycle.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderRealDataComparisonTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibCacheDatabase+Chats.swift
-  - che-telegram-all-mcp/Tools/reader-fixtures/generate.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/expected.json
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CLIBootstrapTests.swift
-  - tests/che-telegram-mcp/test-wrapper-pid.sh
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibRecordDecoder.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/CLIBootstrap.swift
-  - che-telegram-all-mcp/Sources/CTDLibSQLite/shim.c
-  - plugins/che-telegram-mcp/README.md
-  - .agents/skills/spectra-commit/SKILL.md
-  - che-telegram-all-mcp/Sources/CTDLibSQLite/include/CTDLibSQLite.h
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibBinlogReader.swift
--->
 
 ---
 ### Requirement: Undecodable records are reported, not guessed
