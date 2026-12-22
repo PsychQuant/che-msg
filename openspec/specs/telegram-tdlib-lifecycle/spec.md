@@ -8,7 +8,7 @@ Defines when the `che-telegram-all-mcp` server opens and closes its TDLib instan
 
 ### Requirement: TDLib opens on first use, not at startup
 
-The server SHALL NOT create a TDLib client or acquire the TDLib lock during startup. The server SHALL open TDLib only when a tool that needs TDLib is called and the TDLib lock is free. After opening TDLib, the server SHALL wait, for at most 30 seconds, until authorization has gone as far as it can without a caller before it answers the call: TDLib is ready or closed, an automatic step (setting parameters, sending the phone number or the 2FA password from the environment) failed, or TDLib waits for input the environment does not provide.
+The server SHALL NOT create a TDLib client or acquire the TDLib lock during startup. The server SHALL open TDLib only when a tool that needs TDLib is called and the TDLib lock is free. After opening TDLib, the server SHALL wait, for at most 30 seconds, until authorization has gone as far as it can without a caller before it answers the call: TDLib is ready or closed, an automatic step (setting parameters from the environment, or sending the phone number or the 2FA password from the environment or the Keychain) failed, or TDLib waits for input that neither the environment nor the Keychain provides. A Keychain lookup that is still running, or a value it found that has not been sent yet, SHALL count as not settled.
 
 #### Scenario: Server starts without holding TDLib
 
@@ -25,82 +25,10 @@ The server SHALL NOT create a TDLib client or acquire the TDLib lock during star
 - **WHEN** `get_chats` is the first call after the server opened TDLib for an account that is logged in, and the API credentials are in the environment
 - **THEN** the result is the chat list produced by TDLib, not a "Not authenticated" error
 
+#### Scenario: First call waits for the 2FA password from the Keychain
 
-<!-- @trace
-source: telegram-all-sqlite-reader
-updated: 2026-10-10
-code:
-  - che-msg.code-workspace
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderChatListTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/LocalTDLibReader.swift
-  - plugins/che-telegram-mcp/bin/che-telegram-all-mcp-wrapper.sh
-  - .agents/skills/spectra-review/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/LocalMessage.swift
-  - .agents/skills/spectra-verify/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/LocalReaderError.swift
-  - CLAUDE.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibProcessLock.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderChatDecodingTests.swift
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ToolRoutingTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/LocalChat.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/db.sqlite
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderMessageDecodingTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderToolTests.swift
-  - .agents/skills/spectra-ingest/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibProcessLockTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibMessageDecoder.swift
-  - .agents/skills/spectra-debug/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/AutoFire.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibLifecycleTests.swift
-  - .agents/skills/spectra-archive/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibCacheDatabase+Messages.swift
-  - plugins/che-telegram-mcp/CHANGELOG.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/LocalReaderResponses.swift
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CheTelegramAllMCPTests.swift
-  - .agents/skills/spectra-apply/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/td.binlog.no-sqlite-key
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/td.binlog
-  - plugins/che-telegram-mcp/bin/che-telegram-bot-mcp-wrapper.sh
-  - .agents/skills/spectra-audit/SKILL.md
-  - che-telegram-all-mcp/mcpb/manifest.json
-  - .agents/skills/spectra-discuss/SKILL.md
-  - che-telegram-all-mcp/CHANGELOG.md
-  - .agents/skills/spectra-propose/SKILL.md
-  - tests/che-telegram-mcp/test-wrapper-mcp-error.sh
-  - .agents/skills/spectra-analyze/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderDatabaseTests.swift
-  - che-telegram-all-mcp/Tools/reader-fixtures/generate.sh
-  - che-telegram-all-mcp/Package.swift
-  - .agents/skills/spectra-drift/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/DialogKind.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibCacheDatabase.swift
-  - AGENTS.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderTestSupport.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/AuthorizationSettleTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/td.binlog.truncated
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderBinlogTests.swift
-  - tests/lib/wrapper_harness.sh
-  - plugins/che-telegram-mcp/.claude-plugin/plugin.json
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCP/main.swift
-  - .claude-plugin/marketplace.json
-  - tests/che-telegram-mcp/test-plugin-layout-mutations.sh
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibLifecycle.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalReaderRealDataComparisonTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibCacheDatabase+Chats.swift
-  - che-telegram-all-mcp/Tools/reader-fixtures/generate.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/Fixtures/tdlib-1.8.60-test-dc/expected.json
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CLIBootstrapTests.swift
-  - tests/che-telegram-mcp/test-wrapper-pid.sh
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibRecordDecoder.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/CLIBootstrap.swift
-  - che-telegram-all-mcp/Sources/CTDLibSQLite/shim.c
-  - plugins/che-telegram-mcp/README.md
-  - .agents/skills/spectra-commit/SKILL.md
-  - che-telegram-all-mcp/Sources/CTDLibSQLite/include/CTDLibSQLite.h
-  - che-telegram-all-mcp/Sources/TelegramAllLib/LocalReader/TDLibBinlogReader.swift
--->
+- **WHEN** `get_chats` is the first call, TDLib reaches `waitingForPassword`, the environment has no `TELEGRAM_2FA_PASSWORD`, and the Keychain item lookup has not returned yet
+- **THEN** the server keeps waiting (within the 30-second limit) instead of answering "Not authenticated", and answers after the stored password has been sent and TDLib has moved on
 
 ---
 ### Requirement: TDLib closes after an idle period and releases the lock
