@@ -43,8 +43,8 @@ Changes can be parked（暫存）— temporarily moved out of `openspec/changes/
 | `.claude-plugin/marketplace.json` | marketplace `che-msg`，用相對路徑列出上面三個 plugin | — |
 | `tests/` | 三個 plugin 的結構、wrapper、設定檔測試（`tests/che-telegram-mcp/`、`tests/che-slack-mcp/`、`tests/che-archive-lines/`）；`tests/release/` 是發布腳本的測試，`tests/frontmatter-subset-fuzz/` 比對兩種 YAML 解析器，`tests/lib/` 是共用 helper | bash + python3 |
 | `scripts/release/` | 發布腳本：版號一致性檢查、universal build、簽章與 notarize、打包（#40） | bash |
-| `Makefile` | 發布入口：`check-versions`、`check-pins`、`sign-check`、`release-signed`、`test-release` | make |
-| `RELEASING.md` | 發布 binary 的步驟；以它為準，這份檔案只摘要 | — |
+| `Makefile` | 發布入口：`check-build-versions`、`sign-check`、`release-signed`、`check-sha256`、`check-pins`、`check-versions`、`test-release`；`make help` 列出每個目標做什麼 | make |
+| `RELEASING.md` | 發布 binary 的步驟與順序；只寫在那裡，這份檔案不重述 | — |
 
 ## 架構
 
@@ -83,9 +83,9 @@ Telegram 的兩個 MCP 都拆為三層，共用一個底層 library：
 che-telegram-mcp 與 che-archive-lines 原本在 PsychQuant/psychquant-claude-plugins，`06d073e` 時原樣搬進來（#42）。舊歷史留在那個 repo。che-slack-mcp 從一開始就在這裡（#99）。
 
 - 安裝：`claude plugin marketplace add PsychQuant/che-msg`，再 `claude plugin install <plugin>@che-msg`
-- 改版：`plugins/<name>/.claude-plugin/plugin.json` 與 `.claude-plugin/marketplace.json` 的 `version` 一起改，CHANGELOG 同步；che-telegram-mcp 還要改 README 的 "Plugin version"，CHANGELOG 的 `## [P]` 段要寫出它 pin 的 binary 版本（`check-versions.sh` 會查，見 `RELEASING.md` 第 1 步）。che-slack-mcp 的 plugin 版號獨立，`check-versions.sh` 只查 plugin.json 與 marketplace 一致（#114）
+- 改版：`plugins/<name>/.claude-plugin/plugin.json` 與 `.claude-plugin/marketplace.json` 的 `version` 一起改，CHANGELOG 同步；che-telegram-mcp 還要改 README 的 "Plugin version"，CHANGELOG 的 `## [P]` 段要寫出它 pin 的 binary 版本（`check-versions.sh` 會查，見 `RELEASING.md`）。che-slack-mcp 的 plugin 版號獨立，`check-versions.sh` 只查 plugin.json 與 marketplace 一致（#114）
 - binary 版本：wrapper 用 `DESIRED_VERSION` pin 本 repo 的 release（Telegram 目前 0.10.0）。`scripts/release/check-versions.sh` 從這一行讀 pin（找「目前」接一個半形空格再接數字的地方），所以這句的寫法要保留，這份檔案的其他地方也不要出現「目前」加空格再接數字
-- 發新 binary 的順序照 `RELEASING.md`：先在 branch 上把所有 pin（上一條的「目前」那句、三支 wrapper、plugin 版號等）一起 bump，`make check-versions` 在 build 前要求它們一致；GitHub release 建好之後才用 merge commit（不是 squash 或 rebase）合進 `main`，讓打 tag 的 commit 留在 `main` 上。這樣 `main` 上的 pin 永遠指向已存在的 release
+- 發新 binary 時，che-telegram-mcp 的 pin 在 build **之後**才改，因為 wrapper 的 sha256 pin 只能從 build 產物來（#50）；GitHub release 先存在，pin 才用 merge commit 進 `main`。改哪些檔案、什麼順序、哪個 make 目標檢查什麼，見 `RELEASING.md`
 - che-slack-mcp 的 wrapper pin 0.10.0，只下載這個 tag 的 asset `CheSlackMCP`（不退回 `releases/latest`）。pin 必須等於 `CheSlackMCPServer.version` 與 `slack-all` 的 `version`（結構測試 (b2) 把關），三處一起改。`CheSlackMCP` 跟 Telegram 的兩支 binary 同一個 release、同一個版號，`check-versions.sh` 要求這些 pin 等於 Telegram 的 binary 版本（#114）。`slack-all` 不經 wrapper 下載，也不放進 release（#112），README 教使用者從原始碼 build
 - 結構測試的 check (j) 把關使用者會被導向哪個 marketplace，規則在 `tests/lib/install_refs.py`。它防的是不小心留下的舊引用，不防蓄意規避（能改 README 的人也能改這支測試）：
   - plugin 目錄內除最上層 CHANGELOG.md 以外的所有檔案、根 README.md、`.claude-plugin/marketplace.json` 裡，舊 marketplace 名稱只能出現在三種地方：uninstall 那一行的 install id、舊 repo 某個 issue／PR 的連結（`/issues/<n>`、`/pull/<n>`，不接受 `Owner/repo#N` 簡寫）、一般字詞。其他形式（`owner/舊名`，例如 `GITHUB_REPO`、`marketplace add` 的參數、plugin 的 `source`，以及任何指進舊 repo 的連結）都算錯
@@ -148,7 +148,7 @@ make test-release            # 跑 tests/release/ 的三組，遇到第一組失
 
 ## 發布
 
-步驟在 `RELEASING.md`，摘要：在 branch 上 bump 所有版號（含 plugin）→ `make check-versions`（版號一致、tag 還沒用過）→ commit 並 push branch → 可選的 `make sign-check`（要 `DEVELOPER_ID`；簽章、不 notarize，仍要連網取時間戳）→ `make release-signed`（要 `DEVELOPER_ID` 與 `NOTARY_PROFILE`；簽章、notarize、打包，產物在 `.build/dist/vX/`：三支 binary、兩個 Telegram 的 `.mcpb`、各自的 `.sha256`）→ 0.9.0 這一版必做：用另一個 macOS 帳號從零以 Keychain 登入一次，做法見 `RELEASING.md` 第 7 步（#97）→ 建 GitHub release → 用 merge commit 合進 `main` → 關掉所有 Claude Code session 再更新本機。
+照 `RELEASING.md` 的 Steps 從頭做到尾。順序、環境變數與每一步的檢查只寫在那裡，這裡不寫摘要：以前的摘要沒有跟著 #50 改，和 `RELEASING.md` 說的順序相反（#93）。
 
 ## all-mcp 認證流程（一次性）
 
