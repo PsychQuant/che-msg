@@ -71,6 +71,81 @@ struct ArchiveSavedProgressTests {
             """))
     }
 
+    /// A file that cannot be used ends the call as Slack's errors do: its
+    /// message also says what is kept and that the next call goes on.
+    // spectra-scenario: slack-chat-archive / A day file cannot be used after the first page / two day files that cannot be used
+    @Test("spec: a day file that cannot be used on page 2 says what is kept; once it is moved the next call goes on",
+          arguments: [true, false])
+    func fileErrorOnSecondPage(isDirectory: Bool) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: [.init(ts: "1793498700.000100"), .init(ts: "1793412300.000100")],
+                                        historyPage: 1)
+        let file = output.url.appendingPathComponent("T01/C01/2026-10-31.md")
+
+        let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
+            // Made during the run, after the check before it.
+            if call.parameters["cursor"] != nil {
+                if isDirectory {
+                    try? FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+                } else {
+                    try? Data([0x2D, 0xFF, 0xFE]).write(to: file)
+                }
+            }
+            return conversation.answer(call)
+        }, into: output)
+
+        expectError(failed.result, containing: ["2026-10-31.md", Self.kept])
+        try FileManager.default.removeItem(at: file)
+        let next = try await BudgetedArchive(arguments: Self.lookback0).call(conversation.answer, into: output)
+        #expect(next.calls.first?.parameters["latest"] == "1793498700.000100")
+        #expect(try Set(BudgetedArchive.archived(output)) == conversation.allTS)
+    }
+
+    /// The manifest cannot be written at all: the messages are kept, and
+    /// nothing says where to go on from.
+    @Test("a manifest that cannot be written says how many messages are kept")
+    func manifestCannotBeWritten() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: [.init(ts: "1793498700.000100")])
+
+        let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
+            if call.method == "users.info" {
+                try? FileManager.default.createDirectory(at: output.url.appendingPathComponent("T01/C01/manifest.json"),
+                                                         withIntermediateDirectories: true)
+            }
+            return conversation.answer(call)
+        }, into: output)
+
+        expectError(failed.result, containing: ["manifest", "(1 message written) is kept, and calling the tool again "
+                                                + "reads the same range again and leaves it as it is."])
+    }
+
+    /// Replies fetched for the lookback window are not recorded when an
+    /// error stops the call, so the message must not promise that the next
+    /// call goes on, and neither may the description.
+    @Test("an error inside the lookback window says the range is read again; the description promises no more")
+    func errorInsideWindow() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let before = Conversation(posts: Conversation.posts(3, newest: 1_793_502_240, replies: 1), historyPage: 2)
+        _ = try await BudgetedArchive().untilComplete(before.answer, into: output)
+        var after = before
+        after.posts = Conversation.posts(3, newest: 1_793_502_240, replies: 2)
+        let current = after
+
+        let failed = try await BudgetedArchive().call({ call in
+            call.parameters["cursor"] == nil ? current.answer(call) : Ending.otherSlackError.answer
+        }, into: output)
+
+        expectError(failed.result, containing: ["(2 messages written) is kept, and calling the tool again reads the "
+                                                + "same range again and leaves it as it is."])
+        let tool = try #require(SlackToolHandler.tools.first { $0.name == ArchiveToolTests.tool })
+        #expect(tool.description?.contains("the message says how many messages were written and whether the next call "
+                                           + "continues from there or reads the same range again") == true)
+    }
+
     /// The manifest on disk while page 3 is asked for: what a killed
     /// process or a Mac that lost power leaves.
     // spectra-scenario: slack-chat-archive / The process ends during a run / the manifest while page 3 is read

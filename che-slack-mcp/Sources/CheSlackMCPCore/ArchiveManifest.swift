@@ -84,7 +84,8 @@ struct ArchiveManifest: Codable, Equatable {
     /// `newest_ts` (to `oldest_ts` when null); when it gets there,
     /// `newest_ts` becomes the continuation's `top_ts`. A call that finds
     /// no continuation reads only the messages newer than `newest_ts`, and
-    /// drops the record once it gets there.
+    /// drops the record once it gets there and no thread is left in
+    /// `unfinished_threads`.
     struct ExplicitRange: Codable, Equatable {
         /// The lower bound exactly as the call sent it as `oldest`: the
         /// `after_ts`, or the start of `since_date` in seconds.

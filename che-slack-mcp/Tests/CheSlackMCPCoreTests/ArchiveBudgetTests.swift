@@ -155,9 +155,10 @@ struct ArchiveBudgetTests {
         #expect(try Set(BudgetedArchive.archived(output)) == after.allTS)
     }
 
-    /// The range is read to its bound again by every call, which uses up
-    /// the budget and moves nothing, so the cut thread is continued past
-    /// the budget: otherwise no such call would ever get to it.
+    /// The range was archived already, so the first call reads it whole to
+    /// its bound and uses up the budget there. The range is recorded, so
+    /// each later call lists one page of it and goes on with the cut thread
+    /// (200 replies, then 100).
     @Test("a range read again whole does not keep the cut threads from being continued")
     func rangeDoesNotStarveThreads() async throws {
         let output = TemporaryDirectory()
@@ -173,9 +174,76 @@ struct ArchiveBudgetTests {
 
         let outcomes = try await archive.untilComplete(conversation.answer, into: output)
 
-        #expect(outcomes.count == 2 && outcomes.last?.complete == true, "\(outcomes.map(\.fields))")
+        #expect(outcomes.count == 3 && outcomes.last?.complete == true, "\(outcomes.map(\.fields))")
         #expect(outcomes.first?.stoppedReason == "request_budget")
+        #expect(outcomes.map { $0.count("conversations.replies") } == [0, 1, 1])
         #expect(try BudgetedArchive.archived(output).count == 302)
+    }
+
+    /// Threads of unequal length, one reply per page, their parents 60 s
+    /// apart and 60 days old: outside the window, so the manifest keeps no
+    /// bookmark of a thread once it is finished.
+    static func unequal(_ replies: [Int], newest: Int = 1_793_502_240 - 60 * ArchiveManifestTests.day) -> Conversation {
+        Conversation(posts: replies.enumerated().map { index, count in
+            let at = newest - 60 * index
+            return Conversation.Post(ts: Conversation.ts(at),
+                                     replies: (0..<count).map { .init(ts: Conversation.ts(at + 1 + $0), user: "U03") })
+        }, repliesPage: 1)
+    }
+
+    /// An `after_ts` below them.
+    static let belowUnequal = "1788000000.000100"
+
+    // spectra-scenario: slack-chat-archive / A range whose threads are cut in different calls / threads of 1, 1, 2, 12 and 6 replies
+    @Test("spec: an after_ts range older than the window ends although its threads are cut in different calls",
+          arguments: [10, 1000])
+    func rangeWithCutThreadsEnds(budget: Int) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Self.unequal([1, 1, 2, 12, 6])
+        var archive = BudgetedArchive(budget: budget)
+        archive.arguments["after_ts"] = .string(Self.belowUnequal)
+
+        let outcomes = try await archive.untilComplete(conversation.answer, into: output, limit: 40)
+
+        #expect(outcomes.last?.complete == true, "\(outcomes.count) calls, the last \(String(describing: outcomes.last?.fields))")
+        #expect(outcomes.count == (budget == 10 ? 4 : 3))
+        #expect(outcomes.allSatisfy { $0.stoppedReason != "no_progress" })
+        let archived = try BudgetedArchive.archived(output)
+        #expect(archived.count == Set(archived).count && Set(archived) == conversation.allTS)
+        #expect(try ArchiveRangeTests.state(output)["range"] == nil)
+        // 1 + 1 + 2 + 5 + 5 pages, then 5 + 1, then 2: a thread read to its
+        // end is not read again.
+        if budget == 1000 {
+            #expect(outcomes.map { $0.count("conversations.replies") } == [14, 6, 2], "\(outcomes.map(\.fields))")
+        }
+    }
+
+    /// The calls end for any lengths and budget, and no two leave the same
+    /// manifest behind.
+    @Test("random ranges of unequal threads end, and no call leaves the manifest as an earlier one did", arguments: 0..<30)
+    func randomRangesEnd(seed: Int) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        var random = SeededGenerator(seed: UInt64(seed))
+        var conversation = Self.unequal((0..<Int.random(in: 1...12, using: &random)).map { _ in
+            Int.random(in: 0...13, using: &random)
+        })
+        conversation.historyPage = Int.random(in: 1...12, using: &random)
+        var archive = BudgetedArchive(budget: Int.random(in: 1...30, using: &random),
+                                      maxPages: Int.random(in: 1...4, using: &random))
+        archive.arguments["after_ts"] = .string(Self.belowUnequal)
+        var states: Set<NSDictionary> = []
+        var complete = false
+        for _ in 0..<300 where !complete {
+            let outcome = try await archive.call(conversation.answer, into: output)
+            complete = outcome.complete
+            #expect(try states.insert(ArchiveRangeTests.state(output)).inserted || complete,
+                    "seed \(seed), call \(states.count + 1): \(outcome.fields)")
+        }
+        #expect(complete, "seed \(seed)")
+        let archived = try BudgetedArchive.archived(output)
+        #expect(archived.count == Set(archived).count && Set(archived) == conversation.allTS, "seed \(seed)")
     }
 
     /// Names are looked up over the budget rather than reading the message
@@ -199,6 +267,47 @@ struct ArchiveBudgetTests {
         let second = try await BudgetedArchive(budget: 2).call(conversation.answer, into: output)
         #expect(second.stoppedReason == nil, "\(second.fields)")
         #expect(try BudgetedArchive.archived(output) == ["1793498700.000100", "1793498820.000100"])
+    }
+
+    /// One message can mention thousands of ids, each a request. The sender
+    /// comes first, whatever the mentions cost.
+    // spectra-scenario: slack-chat-archive / More mentions than a call looks up / a message with 3500 mentions
+    @Test("spec: mentions are not looked up once a call has made its budget and 1000 more; the next call goes on")
+    func mentionsAreBounded() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let mentions = (10_000..<13_500).map { "<@U\($0)>" }.joined(separator: " ")
+        let conversation = Conversation(posts: [
+            .init(ts: "1793498820.000100", user: "U03", text: mentions), .init(ts: "1793498700.000100", user: "U04"),
+        ])
+
+        let first = try await BudgetedArchive().call(conversation.answer, into: output)
+
+        #expect(first.calls.count == 2000 && first.stoppedReason == "request_budget", "\(first.calls.count)")
+        let day = try output.read("T01/C01/2026-11-01.md")
+        #expect(day.contains(" Name U03**：") && day.contains("@Name U10000 "))
+        #expect(day.contains("@Name U11997 @U11998 ") && day.contains(" @U13499"))
+        let second = try await BudgetedArchive().call(conversation.answer, into: output)
+        #expect(second.stoppedReason == nil && second.calls.count == 2, "\(second.fields)")
+        #expect(try BudgetedArchive.archived(output) == ["1793498700.000100", "1793498820.000100"])
+    }
+
+    /// A block is never written again, so a reply that spends the lookups on
+    /// mentions must not leave the senders after it without their names.
+    @Test("senders keep their names when a reply before them mentions more people than a call looks up")
+    func sendersBeforeMentions() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let mentions = (10_000..<11_200).map { "<@U\($0)>" }.joined(separator: " ")
+        let replies = [Conversation.Post(ts: "1793498701.000100", text: mentions)]
+            + (0..<20).map { .init(ts: Conversation.ts(1_793_498_702 + $0), user: "U5\($0)") }
+        let conversation = Conversation(posts: [.init(ts: "1793498700.000100", replies: replies)])
+
+        let outcome = try await BudgetedArchive(budget: 10).call(conversation.answer, into: output)
+
+        #expect(outcome.calls.count == 1010, "\(outcome.calls.count)")
+        let day = try output.read("T01/C01/2026-11-01.md")
+        #expect((0..<20).allSatisfy { day.contains(" Name U5\($0)** ") } && day.contains(" @U11199"))
     }
 
     /// 1 history page and 1 name use up a budget of 2 exactly; the other 4

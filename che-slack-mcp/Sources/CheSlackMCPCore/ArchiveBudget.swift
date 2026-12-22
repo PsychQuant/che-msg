@@ -22,10 +22,17 @@ extension SlackToolHandler {
 ///   a message is written only with its sender's name, so stopping before
 ///   the lookup would discard the messages, and the next call would spend
 ///   its budget on them again. They count as used from the moment the
-///   message is read, so only the last message or thread read goes over;
+///   message is read, so only the last message or thread read goes over:
+///   by the senders of at most one thread read, and by mentioned users only
+///   up to `namesPastLimit`, because one message can mention thousands;
 /// - whatever comes before the call has moved the archive forward. A call
 ///   the budget stops has thus always moved it, and calling again ends.
 struct ArchiveRequestBudget {
+    /// How far past the limit mentioned users are still looked up: enough
+    /// for one thread read (1000 replies). Our own choice; a block is never
+    /// written again, so a smaller number would leave ids in it for good.
+    static let namesPastLimit = 1000
+
     let limit: Int
     private(set) var used = 0
     /// Users whose names the messages read but not yet written still need.
@@ -41,13 +48,15 @@ struct ArchiveRequestBudget {
     /// Whether the call stops before what it would do next.
     var isUsedUp: Bool { hasMovedForward && left <= 0 }
 
+    /// Whether another mentioned user may be looked up; if not, the mention
+    /// is written as the id, as for a user Slack does not know.
+    var takesMentions: Bool { used < limit + Self.namesPastLimit }
+
     /// How many pages of a thread may be read: what is left, at least one.
     var replyPages: Int { min(SlackWebClient.repliesMaxPages, max(1, left)) }
 
     mutating func spend(_ requests: Int) { used += requests }
     mutating func movedForward() { hasMovedForward = true }
-    /// Takes `movedForward` back: what was read had all been archived.
-    mutating func movedNothing() { hasMovedForward = false }
 
     /// Whether `users` holds one whose lookup is not counted yet.
     func hasUncounted(_ users: [String]) -> Bool { !awaitingNames.isSuperset(of: users) }
