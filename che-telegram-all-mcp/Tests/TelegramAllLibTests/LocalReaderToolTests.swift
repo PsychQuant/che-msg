@@ -216,6 +216,7 @@ final class LocalReaderToolTests: XCTestCase {
 
         let markdown = try String(contentsOf: output, encoding: .utf8)
         let time = DateFormatter()
+        time.locale = Locale(identifier: "en_US_POSIX")   // as the export, whatever the Region's digits (#121)
         time.dateFormat = "HH:mm"
         time.timeZone = .current
         func at(_ unix: TimeInterval) -> String { time.string(from: Date(timeIntervalSince1970: unix)) }
