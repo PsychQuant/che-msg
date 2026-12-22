@@ -51,8 +51,8 @@ public struct SecuritySafeStorageReader: SlackSafeStorageReader {
     static let outputLimit = 4096
     /// How long to wait for stdout to reach EOF after the child has exited
     /// (another process may have inherited it), and how long a terminated
-    /// child gets before it is killed.
-    static let outputGrace: TimeInterval = 1
+    /// child gets before it is killed. Only tests change the first.
+    var outputGrace: TimeInterval = 1
     static let killGrace: TimeInterval = 1
 
     public func readPassword() async -> KeychainLookup {
@@ -66,7 +66,7 @@ public struct SecuritySafeStorageReader: SlackSafeStorageReader {
         let collector = OutputCollector(stdout.fileHandleForReading, limit: Self.outputLimit)
 
         let outcome = await runBounded(process, timeout: timeout, killGrace: Self.killGrace)
-        let waitForOutput = outcome == .timedOut || outcome == .couldNotStart ? 0 : Self.outputGrace
+        let waitForOutput = outcome == .timedOut || outcome == .couldNotStart ? 0 : outputGrace
         let (output, truncated) = await collector.finish(waitingUpTo: waitForOutput)
 
         switch outcome {
