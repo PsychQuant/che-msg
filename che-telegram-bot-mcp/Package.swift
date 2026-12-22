@@ -45,7 +45,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CheTelegramBotMCPTests",
-            dependencies: ["CheTelegramBotMCPCore"],
+            dependencies: ["CheTelegramBotMCPCore", "TelegramBotAPI"],
             path: "Tests/CheTelegramBotMCPTests"
         ),
     ]

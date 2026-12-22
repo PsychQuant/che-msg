@@ -7,10 +7,15 @@ public final class TelegramAPI {
     private let baseURL: String
     private let session: URLSession
 
-    public init(token: String) {
+    public convenience init(token: String) {
+        self.init(token: token, session: .shared)
+    }
+
+    /// Tests pass a session that answers without the network.
+    init(token: String, session: URLSession) {
         self.token = token
         self.baseURL = "https://api.telegram.org/bot\(token)"
-        self.session = URLSession.shared
+        self.session = session
     }
 
     // MARK: - Generic Request
@@ -22,7 +27,7 @@ public final class TelegramAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         if !params.isEmpty {
-            request.httpBody = try JSONSerialization.data(withJSONObject: params)
+            request.httpBody = try TelegramJSON.requestBody(params, method: method)
         }
 
         let (data, response) = try await session.data(for: request)
@@ -264,6 +269,10 @@ public enum TelegramError: LocalizedError {
     case invalidJSON
     case apiError(code: Int, description: String)
     case missingToken
+    /// A parameter of `method` is not valid JSON; the request was not sent (#147).
+    case requestNotJSON(method: String)
+    /// Telegram carried out the call, but its answer is not valid JSON (#147).
+    case answerNotJSON
 
     public var errorDescription: String? {
         switch self {
@@ -271,6 +280,12 @@ public enum TelegramError: LocalizedError {
         case .invalidJSON: return "Invalid JSON response"
         case .apiError(let code, let desc): return "Telegram API error \(code): \(desc)"
         case .missingToken: return "TELEGRAM_BOT_TOKEN environment variable not set"
+        case .requestNotJSON(let method):
+            return "The \(method) request was not sent: a parameter has a value JSON cannot hold "
+                + "(a number that is not finite, or an unsupported type)"
+        case .answerNotJSON:
+            return "Telegram carried out the call, but its answer has a value JSON cannot hold and cannot be shown. "
+                + "Repeating the call repeats its effect."
         }
     }
 }

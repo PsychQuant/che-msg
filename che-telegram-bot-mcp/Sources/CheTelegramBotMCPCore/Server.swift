@@ -581,9 +581,8 @@ public final class CheTelegramBotMCPServer {
                 return errorResult("Unknown tool: \(name)")
             }
 
-            let jsonData = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
-            let jsonString = String(data: jsonData, encoding: .utf8) ?? "{}"
-            return CallTool.Result(content: [.text(text: jsonString, annotations: nil, _meta: nil)], isError: false)
+            let text = try TelegramJSON.answerText(result)
+            return CallTool.Result(content: [.text(text: text, annotations: nil, _meta: nil)], isError: false)
 
         } catch {
             return errorResult(error.localizedDescription)
