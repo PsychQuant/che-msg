@@ -31,6 +31,18 @@ final class TelegramJSONTests: XCTestCase {
         XCTAssertEqual(StubbedTelegram.bodies.count, 0, "nothing was sent")
     }
 
+    /// `isValidJSONObject` refuses text that is not valid Unicode as a value but lets it pass as a
+    /// key, and then the writer throws an `NSError` of its own.
+    func testAKeyThatIsNotValidUnicodeIsRefusedLikeAValue() async {
+        let api = StubbedTelegram.makeAPI()
+        let loneSurrogate = NSString(characters: [0xD800], length: 1)
+        let value = await message { try await api.getChat(chatId: loneSurrogate) }
+        XCTAssertEqual(value, refused("getChat"))
+        let key = await message { try await api.getChat(chatId: [loneSurrogate: 1] as NSDictionary) }
+        XCTAssertEqual(key, refused("getChat"))
+        XCTAssertEqual(StubbedTelegram.bodies.count, 0, "nothing was sent")
+    }
+
     // spectra-scenario: telegram-bot-api / Request parameter that JSON cannot hold / a call after a refused one
     func testTheNextCallAfterARefusedOneIsSent() async throws {
         let api = StubbedTelegram.makeAPI()

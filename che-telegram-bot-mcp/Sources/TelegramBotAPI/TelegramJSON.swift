@@ -19,7 +19,9 @@ public enum TelegramJSON {
 
     private static func data(_ object: [String: Any], options: JSONSerialization.WritingOptions,
                              notJSON error: TelegramError) throws -> Data {
-        guard JSONSerialization.isValidJSONObject(object) else { throw error }
-        return try JSONSerialization.data(withJSONObject: object, options: options)
+        // The writer itself throws for what the check lets pass: a key that is not valid Unicode.
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: options) else { throw error }
+        return data
     }
 }
