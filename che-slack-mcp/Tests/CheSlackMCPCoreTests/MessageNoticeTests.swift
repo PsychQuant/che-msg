@@ -31,7 +31,7 @@ struct MessageNoticeTests {
     /// Answers every method the nine tools use.
     static func slack(messages: String) -> MethodTransport {
         MethodTransport([
-            "auth.test": #"{"ok":true,"url":"https://alpha.slack.com/","team":"Alpha","user":"che","team_id":"T01","user_id":"U01"}"#,
+            "auth.test": #"{"ok":true,"url":"https://alpha.slack.com/","team":"Alpha","user":"me","team_id":"T01","user_id":"U01"}"#,
             "users.conversations": #"{"ok":true,"channels":[{"id":"C01","name":"general","is_channel":true}]}"#,
             "conversations.history": #"{"ok":true,"messages":[\#(messages)],"has_more":false}"#,
             "conversations.replies": #"{"ok":true,"messages":[\#(messages)],"has_more":false}"#,
