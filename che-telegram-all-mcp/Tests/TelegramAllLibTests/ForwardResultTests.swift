@@ -30,88 +30,119 @@ final class ForwardResultTests: XCTestCase {
 
     private let pending = MessageSendingState.messageSendingStatePending(MessageSendingStatePending(sendingId: 0))
 
+    /// The entries for `ids` when TDLib answers with `messages` (JSON), after `updates`.
+    private func entries(_ ids: [Int64], messages: String, updates: [(SendKey, SendOutcome)] = [],
+                         fields: @escaping (Message) -> [String: Any] = { _ in ["text": "forwarded"] }) async -> [[String: Any]] {
+        let waiter = SendResultWaiter()
+        for (key, outcome) in updates { await waiter.record(outcome, for: key) }
+        return await ForwardResult.report(
+            answer: Data(#"{"@type":"messages","total_count":\#(ids.count),"messages":\#(messages)}"#.utf8),
+            sourceIds: ids, waiter: waiter, timeout: .milliseconds(50), fields: fields)
+    }
+
+    private func key(_ id: Int64, chat: Int64 = 42) -> SendKey { SendKey(chatId: chat, messageId: id) }
+
+    private func assertNotForwarded(_ entry: [String: Any], _ label: String = "") {
+        XCTAssertEqual(entry["status"] as? String, "failed", label)
+        XCTAssertEqual((entry["error"] as? [String: Any])?["message"] as? String, ForwardResult.notForwardedMessage, label)
+    }
+
+    private func assertUnreadable(_ entry: [String: Any], _ label: String = "") {
+        XCTAssertEqual(entry["status"] as? String, "unconfirmed", label)
+        XCTAssertNil(entry["id"], label)
+        XCTAssertNil(entry["error"], label)
+        XCTAssertEqual(entry["note"] as? String, ForwardResult.unreadableNote, label)
+    }
+
     // spec-example: telegram-all-lib / Forward result with a null entry is read per message
-    func testForwardResultWithANullEntryIsReadPerMessage() throws {
-        let answer = #"{"@type":"messages","total_count":3,"messages":["#
-            + (try Self.json(Self.message(id: 301))) + ",null,"
-            + (try Self.json(Self.message(id: 303, sendingState: pending))) + "]}"
-        let read = try ForwardResult.read(Data(answer.utf8))
-        XCTAssertEqual(read.count, 3)
-        XCTAssertEqual(read[0]?.id, 301)
-        XCTAssertEqual(read[0]?.state, .sent)
-        XCTAssertEqual(read[0]?.message?.id, 301)
-        XCTAssertNil(read[1])
-        XCTAssertEqual(read[2]?.id, 303)
-        XCTAssertEqual(read[2]?.state, .pending)
+    func testForwardResultWithANullEntryIsReadPerMessage() async throws {
+        let first = try Self.json(Self.message(id: 301))
+        let third = try Self.json(Self.message(id: 303, sendingState: pending))
+        let got = await entries([11, 12, 13], messages: "[\(first),null,\(third)]", updates: [(key(303), .sent(messageId: 7003))])
+        XCTAssertEqual(got.map { $0["source_message_id"] as? Int64 }, [11, 12, 13])
+        XCTAssertEqual(got[0]["status"] as? String, "sent")
+        XCTAssertEqual(got[0]["id"] as? Int64, 301)
+        assertNotForwarded(got[1])
+        XCTAssertEqual(got[2]["status"] as? String, "sent")
+        XCTAssertEqual(got[2]["id"] as? Int64, 7003)
     }
 
     // spec-example: telegram-all-lib / Forwarded entry without decodable fields keeps its result
-    func testForwardedEntryWithoutDecodableFieldsKeepsItsResult() throws {
-        let answer = #"{"@type":"messages","total_count":1,"messages":[{"@type":"message","id":304,"chat_id":42,"content":{"@type":"messageUnknownFutureType"}}]}"#
-        let read = try ForwardResult.read(Data(answer.utf8))
-        XCTAssertEqual(read.count, 1)
-        XCTAssertEqual(read[0]?.id, 304)
-        XCTAssertEqual(read[0]?.state, .sent)
-        XCTAssertNil(read[0]?.message)
+    func testForwardedEntryWithoutDecodableFieldsKeepsItsResult() async {
+        let got = await entries([11], messages: #"[{"@type":"message","id":304,"chat_id":42,"content":{"@type":"messageUnknownFutureType"}}]"#)
+        XCTAssertEqual(got[0]["id"] as? Int64, 304)
+        XCTAssertEqual(got[0]["status"] as? String, "sent")
+        XCTAssertNil(got[0]["text"])
     }
 
-    func testAFailedStateKeepsTDLibsError() throws {
-        let answer = #"{"@type":"messages","total_count":1,"messages":[{"id":305,"chat_id":42,"sending_state":{"@type":"messageSendingStateFailed","error":{"@type":"error","code":403,"message":"CHAT_WRITE_FORBIDDEN"}}}]}"#
-        let read = try ForwardResult.read(Data(answer.utf8))
-        XCTAssertEqual(read.first??.state, .failed(code: 403, message: "CHAT_WRITE_FORBIDDEN"))
+    // spec-example: telegram-all-lib / Unreadable forward answers are unconfirmed
+    func testUnreadableForwardAnswersAreUnconfirmed() async {
+        let sent301 = #"{"id":301,"chat_id":42}"#
+        for messages in ["null", "[\(sent301)]"] {
+            let got = await entries([11, 12], messages: messages)
+            XCTAssertEqual(got.map { $0["source_message_id"] as? Int64 }, [11, 12], messages)
+            for entry in got { assertUnreadable(entry, messages) }
+        }
+        for unreadable in ["7", #"{"chat_id":42}"#] {
+            let got = await entries([11, 12], messages: "[\(sent301),\(unreadable)]")
+            XCTAssertEqual(got[0]["status"] as? String, "sent", unreadable)
+            XCTAssertEqual(got[0]["id"] as? Int64, 301, unreadable)
+            assertUnreadable(got[1], unreadable)
+        }
+        let got = await entries([11, 12], messages: #"[null,{"id":302,"chat_id":42}]"#)
+        assertNotForwarded(got[0])
+        XCTAssertEqual(got[1]["status"] as? String, "sent")
+        XCTAssertEqual(got[1]["id"] as? Int64, 302)
     }
 
-    func testAnAnswerWithoutAMessageListCannotBeRead() {
-        XCTAssertThrowsError(try ForwardResult.read(Data(#"{"@type":"ok"}"#.utf8)))
+    func testTheUnreadableNoteSaysTheMessageMayHaveBeenForwarded() {
+        for phrase in ["could not be read", "may have been forwarded", "Check the chat before forwarding again"] {
+            XCTAssertTrue(ForwardResult.unreadableNote.contains(phrase), phrase)
+        }
+    }
+
+    func testAFailedStateKeepsTDLibsError() async {
+        let got = await entries([11], messages: #"[{"id":305,"chat_id":42,"sending_state":{"@type":"messageSendingStateFailed","error":{"@type":"error","code":403,"message":"CHAT_WRITE_FORBIDDEN"}}}]"#)
+        XCTAssertEqual(got[0]["status"] as? String, "failed")
+        XCTAssertEqual((got[0]["error"] as? [String: Any])?["message"] as? String, "CHAT_WRITE_FORBIDDEN")
+    }
+
+    func testAnUnknownSendingStateIsWaitedFor() async {
+        for state in ["{}", #"{"@type":"messageSendingStateFuture"}"#] {
+            let messages = #"[{"id":306,"chat_id":42,"sending_state":\#(state)}]"#
+            let got = await entries([11], messages: messages, updates: [(key(306), .sent(messageId: 7006))])
+            XCTAssertEqual(got[0]["status"] as? String, "sent", state)
+            XCTAssertEqual(got[0]["id"] as? Int64, 7006, state)
+        }
+    }
+
+    func testTheResultIsMatchedByTheChatIdInTheAnswer() async {
+        let got = await entries([11], messages: #"[{"id":307,"chat_id":43,"sending_state":{"@type":"messageSendingStatePending"}}]"#,
+                                    updates: [(key(307, chat: 43), .sent(messageId: 7007))])
+        XCTAssertEqual(got[0]["id"] as? Int64, 7007)
     }
 
     // spec-example: telegram-all-lib / Forward report keeps the input order
-    func testForwardReportKeepsTheInputOrder() {
-        let forwarded: [ForwardResult.Forwarded?] = [
-            ForwardResult.Forwarded(id: 301, state: .pending, message: Self.message(id: 301, sendingState: pending)),
-            nil,
-            ForwardResult.Forwarded(id: 303, state: .pending, message: Self.message(id: 303, sendingState: pending)),
-        ]
-        let entries = ForwardResult.entries(
-            sourceIds: [11, 12, 13], forwarded: forwarded,
-            outcomes: [.sent(messageId: 7001), nil, .unconfirmed],
-            fields: { ["id": $0.id, "chat_id": $0.chatId, "text": "forwarded"] })
-        XCTAssertEqual(entries.count, 3)
-
-        XCTAssertEqual(entries[0]["source_message_id"] as? Int64, 11)
-        XCTAssertEqual(entries[0]["status"] as? String, "sent")
-        XCTAssertEqual(entries[0]["id"] as? Int64, 7001)
-        XCTAssertEqual(entries[0]["text"] as? String, "forwarded")
-
-        XCTAssertEqual(entries[1]["source_message_id"] as? Int64, 12)
-        XCTAssertEqual(entries[1]["status"] as? String, "failed")
-        let error = entries[1]["error"] as? [String: Any]
-        XCTAssertEqual(error?["message"] as? String, ForwardResult.notForwardedMessage)
-        XCTAssertTrue(ForwardResult.notForwardedMessage.contains("could not forward"))
-
-        XCTAssertEqual(entries[2]["source_message_id"] as? Int64, 13)
-        XCTAssertEqual(entries[2]["status"] as? String, "unconfirmed")
-        XCTAssertEqual(entries[2]["id"] as? Int64, 303)
-        XCTAssertEqual(entries[2]["note"] as? String, SendSettle.unconfirmedNote)
+    func testForwardReportKeepsTheInputOrder() async throws {
+        let first = try Self.json(Self.message(id: 301, sendingState: pending))
+        let third = try Self.json(Self.message(id: 303, sendingState: pending))
+        let got = await entries([11, 12, 13], messages: "[\(first),null,\(third)]", updates: [(key(301), .sent(messageId: 7001))])
+        XCTAssertEqual(got.map { $0["source_message_id"] as? Int64 }, [11, 12, 13])
+        XCTAssertEqual(got[0]["status"] as? String, "sent")
+        XCTAssertEqual(got[0]["id"] as? Int64, 7001)
+        XCTAssertEqual(got[0]["text"] as? String, "forwarded")
+        assertNotForwarded(got[1])
+        XCTAssertEqual(got[2]["status"] as? String, "unconfirmed")
+        XCTAssertEqual(got[2]["id"] as? Int64, 303)
+        XCTAssertEqual(got[2]["note"] as? String, SendSettle.unconfirmedNote)
     }
 
-    func testFailedAndDeletedEntriesCarryTheirResult() {
-        let forwarded: [ForwardResult.Forwarded?] = [
-            ForwardResult.Forwarded(id: 401, state: .pending, message: nil),
-            ForwardResult.Forwarded(id: 402, state: .pending, message: nil),
-        ]
-        let entries = ForwardResult.entries(
-            sourceIds: [21, 22], forwarded: forwarded,
-            outcomes: [.failed(code: 403, message: "CHAT_WRITE_FORBIDDEN"), .deleted], fields: { _ in [:] })
-        XCTAssertEqual(entries[0]["status"] as? String, "failed")
-        XCTAssertEqual((entries[0]["error"] as? [String: Any])?["code"] as? Int, 403)
-        XCTAssertEqual(entries[1]["status"] as? String, "deleted")
-        XCTAssertEqual(entries[1]["source_message_id"] as? Int64, 22)
-    }
-
-    func testAMissingAnswerEntryIsReportedFailed() {
-        let entries = ForwardResult.entries(sourceIds: [31, 32], forwarded: [nil], outcomes: [nil], fields: { _ in [:] })
-        XCTAssertEqual(entries.map { $0["source_message_id"] as? Int64 }, [31, 32])
-        XCTAssertEqual(entries.map { $0["status"] as? String }, ["failed", "failed"])
+    func testOnlySentEntriesCarryTheMessagesFields() async throws {
+        let messages = try (401...403).map { try Self.json(Self.message(id: $0, sendingState: pending)) }.joined(separator: ",")
+        let got = await entries([21, 22, 23], messages: "[\(messages)]",
+                                    updates: [(key(401), .failed(code: 403, message: "CHAT_WRITE_FORBIDDEN")), (key(402), .deleted)])
+        XCTAssertEqual(got.map { $0["status"] as? String }, ["failed", "deleted", "unconfirmed"])
+        XCTAssertEqual((got[0]["error"] as? [String: Any])?["code"] as? Int, 403)
+        for entry in got { XCTAssertNil(entry["text"]) }
     }
 }

@@ -58,7 +58,7 @@ extension TDLibClient {
             }
         }
         let settled = await SendSettle.settle(
-            chatId: chatId, messages: created.map { ($0.id, $0.state) }, waiter: sendResults, timeout: timeout)
+            messages: created.map { (SendKey(chatId: chatId, messageId: $0.id), $0.state) }, waiter: sendResults, timeout: timeout)
         for (message, outcome) in zip(created, settled) { outcomes[message.index] = outcome }
         return SendReport.make(chatId: chatId, files: groups.flatMap(\.files), outcomes: outcomes)
     }
@@ -79,18 +79,6 @@ extension TDLibClient {
         case .document:
             return .inputMessageDocument(InputMessageDocument(
                 caption: caption, disableContentTypeDetection: true, document: input, thumbnail: nil))
-        }
-    }
-
-    /// The outcome of a message TDLib returned already settled: no sending
-    /// state means it was sent; a failed state carries TDLib's error (406
-    /// without its message). Nil while it is pending, when its result comes
-    /// as an update.
-    static func immediateOutcome(sendingState: MessageSendingState?, messageId: Int64) -> SendOutcome? {
-        switch SendState(sendingState) {
-        case .sent: return .sent(messageId: messageId)
-        case .failed(let code, let message): return .failure(code: code, message: message)
-        case .pending: return nil
         }
     }
 

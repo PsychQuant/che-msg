@@ -231,7 +231,7 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 | `send_photo` | Send local images as photos (compressed unless `compress` is false; oversized images go as files); same rules as `send_document` |
 | `edit_message` | Edit your message |
 | `delete_messages` | Delete messages |
-| `forward_messages` | Forward messages and wait for each one's result (`timeout_seconds`, default 60): one entry per `message_ids` item, in order, with `source_message_id` and `status` (`sent` with the forwarded message and its final `id`, `failed` with `error` — also for a message that cannot be forwarded —, `deleted`, or `unconfirmed`). Some entries failing does not make the call an error |
+| `forward_messages` | Forward messages and wait for each one's result (`timeout_seconds`, default 60): one entry per `message_ids` item, in order, with `source_message_id` and `status` (`sent` with the forwarded message and its final `id`, `failed` with `error` — also for a message that cannot be forwarded —, `deleted`, or `unconfirmed` with the temporary `id` and a `note`; an entry has only the `note` when TDLib accepted the forward but its answer for that message could not be read). For `unconfirmed`, check the chat before forwarding again. Some entries failing does not make the call an error |
 | `search_messages` | Search within a chat |
 
 #### Message objects

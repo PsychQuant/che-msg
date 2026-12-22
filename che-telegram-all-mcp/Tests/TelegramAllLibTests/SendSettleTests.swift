@@ -8,19 +8,19 @@ import TDLibKit
 /// message's outcome into the tool's answer.
 final class SendSettleTests: XCTestCase {
     private let chat: Int64 = 42
+    private func key(_ id: Int64) -> SendKey { SendKey(chatId: chat, messageId: id) }
 
     // spec-example: telegram-all-lib / Settle mixes immediate, awaited and timed-out results
     func testSettleMixesImmediateAwaitedAndTimedOutResults() async throws {
         let waiter = SendResultWaiter()
         let start = Date()
         async let outcomes = SendSettle.settle(
-            chatId: chat,
-            messages: [(id: 201, state: SendState(nil)),
-                       (id: 202, state: SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0)))),
-                       (id: 203, state: SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0))))],
+            messages: [(key(201), SendState(nil)),
+                       (key(202), SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0)))),
+                       (key(203), SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0))))],
             waiter: waiter, timeout: .seconds(1))
         try await Task.sleep(for: .milliseconds(100))
-        await waiter.record(.sent(messageId: 6002), for: SendKey(chatId: chat, messageId: 202))
+        await waiter.record(.sent(messageId: 6002), for: key(202))
         let got = await outcomes
         XCTAssertEqual(got, [.sent(messageId: 201), .sent(messageId: 6002), .unconfirmed])
         let elapsed = Date().timeIntervalSince(start)
@@ -30,7 +30,7 @@ final class SendSettleTests: XCTestCase {
 
     func testAMessageReturnedFailedNeedsNoWait() async {
         let failed = SendState.failed(code: 400, message: "PEER_ID_INVALID")
-        let got = await SendSettle.settle(chatId: chat, messages: [(id: 204, state: failed)],
+        let got = await SendSettle.settle(messages: [(key(204), failed)],
                                           waiter: SendResultWaiter(), timeout: .seconds(30))
         XCTAssertEqual(got, [.failed(code: 400, message: "PEER_ID_INVALID")])
     }

@@ -18,25 +18,28 @@ final class SendFailure406Tests: XCTestCase {
         Data(#"{"@type":"updateMessageSendFailed","old_message_id":103,"message":{"id":103,"chat_id":42},"error":{"@type":"error","code":\#(code),"message":"\#(message)"}}"#.utf8)
     }
 
-    // spec-example: telegram-file-sending / Code 406 drops the failure message
-    func testCode406DropsTheFailureMessage() {
-        let key = SendKey(chatId: 42, messageId: 103)
-
-        let fromUpdate406 = SendResultUpdate.read(updateFailed(code: 406, message: "SECRET_REASON"))
-        XCTAssertEqual(fromUpdate406.map(\.key), [key])
-        XCTAssertEqual(fromUpdate406.map(\.outcome), [.failed(code: 406, message: "")])
-
-        XCTAssertEqual(TDLibClient.immediateOutcome(sendingState: failedState(code: 406, message: "SECRET_REASON"), messageId: 103),
-                       .failed(code: 406, message: ""))
-
-        let fromUpdate400 = SendResultUpdate.read(updateFailed(code: 400, message: "PEER_ID_INVALID"))
-        XCTAssertEqual(fromUpdate400.map(\.outcome), [.failed(code: 400, message: "PEER_ID_INVALID")])
-    }
-
-    func testAReportShowsNoMessageForA406Failure() throws {
+    /// The error the per-file report shows for a file whose message TDLib returned as
+    /// `state`, with `update` arriving afterwards.
+    private func reportedError(state: MessageSendingState, update: Data? = nil) async -> SendReport.ErrorEntry? {
+        let waiter = SendResultWaiter()
+        for result in update.map(SendResultUpdate.read) ?? [] { await waiter.record(result.outcome, for: result.key) }
+        let outcomes = await SendSettle.settle(
+            messages: [(SendKey(chatId: 42, messageId: 103), SendState(state))], waiter: waiter, timeout: .milliseconds(50))
         let file = PlannedFile(index: 0, path: "/tmp/a.txt", resolvedPath: "/tmp/a.txt", form: .document, image: nil,
                                caption: nil, fallbackReason: nil)
-        let report = SendReport.make(chatId: 42, files: [file], outcomes: [0: SendOutcome.failure(code: 406, message: "SECRET_REASON")])
-        XCTAssertEqual(report.files.first?.error, SendReport.ErrorEntry(code: 406, message: ""))
+        let entry = SendReport.make(chatId: 42, files: [file], outcomes: [0: outcomes[0]]).files.first
+        XCTAssertEqual(entry?.status, "failed")
+        return entry?.error
+    }
+
+    // spec-example: telegram-file-sending / Code 406 drops the failure message
+    func testCode406DropsTheFailureMessage() async {
+        let pending = MessageSendingState.messageSendingStatePending(MessageSendingStatePending(sendingId: 0))
+        let update406 = await reportedError(state: pending, update: updateFailed(code: 406, message: "SECRET_REASON"))
+        XCTAssertEqual(update406, SendReport.ErrorEntry(code: 406, message: ""))
+        let returned406 = await reportedError(state: failedState(code: 406, message: "SECRET_REASON"))
+        XCTAssertEqual(returned406, SendReport.ErrorEntry(code: 406, message: ""))
+        let update400 = await reportedError(state: pending, update: updateFailed(code: 400, message: "PEER_ID_INVALID"))
+        XCTAssertEqual(update400, SendReport.ErrorEntry(code: 400, message: "PEER_ID_INVALID"))
     }
 }

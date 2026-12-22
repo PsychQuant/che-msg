@@ -72,11 +72,11 @@ Answers from read tools may carry a second text item starting `sync: not-synced`
 #### Sending / modifying messages
 | Tool | Purpose |
 |------|---------|
-| `send_message` | Send text to a chat; answers with `status` (`sent`, or `unconfirmed`: check the chat before sending again) or an error when it was not sent |
+| `send_message` | Send text to a chat; answers with `status` (`sent`, or `unconfirmed`: check the chat before sending again) or an error. Binary 0.10.0 answers without `status`: delivery is not confirmed |
 | `send_document` | Send local files as documents (original files; absolute paths; albums of up to 10) |
 | `send_photo` | Send local images as photos (compressed unless `compress: false`; oversized images go as files) |
 | `edit_message` | Edit your own sent message |
-| `forward_messages` | Forward between chats; one entry per message with `source_message_id` and `status` (a failed entry does not make the call an error) |
+| `forward_messages` | Forward between chats; one entry per message with `source_message_id` and `status` (a failed entry does not make the call an error; `unconfirmed`: check the chat before forwarding again). Binary 0.10.0 answers with the messages only, without these fields |
 | `delete_messages` | Delete messages |
 | `mark_as_read` | Mark messages read |
 
@@ -106,7 +106,7 @@ Send a message:
 1. search_chats(query: "recipient") → find chat_id
 2. CONFIRM with user               → show recipient + message preview
 3. send_message(chat_id, text)     → send
-4. Read `status`                    → `sent`: done; `unconfirmed`: ask the user to check the chat before sending again
+4. Read `status`                    → `sent`: done; `unconfirmed`: ask the user to check the chat before sending again; no `status` (binary 0.10.0): TDLib accepted it, delivery not confirmed; an error: report it, and check the chat before sending again
 ```
 
 ---

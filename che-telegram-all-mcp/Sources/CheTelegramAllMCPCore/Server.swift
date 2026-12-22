@@ -280,8 +280,7 @@ public final class CheTelegramAllMCPServer {
                     + "reports the send result: the message with status \"sent\" and its final id; an error result "
                     + "when the send failed or the message was deleted before it was sent; status \"unconfirmed\" "
                     + "with the temporary id and a note when no result arrived within timeout_seconds (the message may "
-                    + "already have been sent: check the chat before sending again or editing it). Sent messages "
-                    + "cannot be recalled.",
+                    + "already have been sent: check the chat before sending again or editing it).",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "text": prop("string", "Message text"),
@@ -331,8 +330,9 @@ public final class CheTelegramAllMCPServer {
                     + "message's result: one entry per message_ids item, in order, each with source_message_id and "
                     + "status (\"sent\" with the forwarded message and its final id; \"failed\" with error, also for "
                     + "a message that cannot be forwarded; \"deleted\"; \"unconfirmed\" with the temporary id and a "
-                    + "note when no result arrived within timeout_seconds: check the chat before forwarding again). "
-                    + "Some entries failing does not make the call an error. Forwarded messages cannot be recalled.",
+                    + "note when no result arrived within timeout_seconds, or with only a note when TDLib's answer for the "
+                    + "message could not be read: check the chat before forwarding again). "
+                    + "Some entries failing does not make the call an error.",
                  properties: [
                     "chat_id": prop("integer", "Target chat ID"),
                     "from_chat_id": prop("integer", "Source chat ID"),

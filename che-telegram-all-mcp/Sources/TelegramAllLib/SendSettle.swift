@@ -41,21 +41,20 @@ public enum SendSettle {
     /// at once, a pending one from `waiter`, all pending ones within
     /// `timeout` in all. Nothing is cancelled when the wait is over.
     public static func settle(
-        chatId: Int64,
-        messages: [(id: Int64, state: SendState)],
+        messages: [(key: SendKey, state: SendState)],
         waiter: SendResultWaiter,
         timeout: Duration
     ) async -> [SendOutcome] {
         var outcomes: [SendOutcome?] = messages.map { message in
             switch message.state {
-            case .sent: return .sent(messageId: message.id)
+            case .sent: return .sent(messageId: message.key.messageId)
             case .failed(let code, let text): return .failure(code: code, message: text)
             case .pending: return nil
             }
         }
         let waiting = messages.indices.filter { outcomes[$0] == nil }
         guard !waiting.isEmpty else { return outcomes.map { $0 ?? .unconfirmed } }
-        let keys = waiting.map { SendKey(chatId: chatId, messageId: messages[$0].id) }
+        let keys = waiting.map { messages[$0].key }
         let results = await waiter.results(for: keys, timeout: timeout)
         for (index, key) in zip(waiting, keys) { outcomes[index] = results[key] ?? .unconfirmed }
         return outcomes.map { $0 ?? .unconfirmed }
