@@ -21,6 +21,9 @@ struct DirectMessageNames {
 
     init(limit: Int) { self.limit = limit }
 
+    /// Whether `user` was looked up already, so asking again costs nothing.
+    func isKnown(_ user: String) -> Bool { cache[user] != nil }
+
     mutating func name(of user: String, lookup: () async throws -> SlackUser) async throws -> Name {
         if let known = cache[user] { return known }
         guard cache.count < limit else { return Name(value: nil, error: "lookup_limit") }

@@ -21,7 +21,13 @@ struct ArchiveToolTests {
     /// and users.info from `names`.
     static func slack(history: String, replies: String = ArchiveFake.replies([]),
                       names: [String: String] = ["U02": "Alex"]) -> MethodTransport {
-        MethodTransport { call in
+        MethodTransport(responder(history: history, replies: replies, names: names))
+    }
+
+    /// The answers of `slack`, for a test that makes its own transport.
+    static func responder(history: String, replies: String = ArchiveFake.replies([]),
+                          names: [String: String] = ["U02": "Alex"]) -> MethodTransport.Responder {
+        { call in
             switch call.method {
             case "conversations.history": return .body(history)
             case "conversations.replies": return .body(replies)

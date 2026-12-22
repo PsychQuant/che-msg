@@ -139,6 +139,7 @@ extension SlackWebClient {
         var seen: Set<String> = []
         var cursor: String?
         var more = false
+        var pagesRead = 0
         for _ in 0..<max(1, maxPages) {
             var parameters = ["channel": channel, "ts": ts, "limit": String(pageSize)]
             parameters["oldest"] = oldest
@@ -146,6 +147,7 @@ extension SlackWebClient {
             let answer = try Self.decode(MessagesAnswer.self,
                                          try await call("conversations.replies", parameters: parameters,
                                                         credential: credential))
+            pagesRead += 1
             for message in answer.messages where seen.insert(message.ts).inserted {
                 messages.append(message)
             }
@@ -153,6 +155,6 @@ extension SlackWebClient {
             more = answer.more
             if cursor == nil { break }
         }
-        return SlackMessagePage(messages: messages, hasMore: cursor != nil || more)
+        return SlackMessagePage(messages: messages, hasMore: cursor != nil || more, pagesRead: pagesRead)
     }
 }

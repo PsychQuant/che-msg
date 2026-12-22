@@ -1,0 +1,258 @@
+import Foundation
+import MCP
+import Testing
+@testable import CheSlackMCPCore
+import SlackWebLib
+
+/// spec: slack-chat-archive, "Archive concurrency and partial progress":
+/// the manifest records where a walk stands after every page merged, so
+/// whatever ends the call, the next one goes on from there. Runs are at
+/// 2026-11-01 11:05 (`1793502300`).
+@Suite("archive_conversation_to_markdown saved progress")
+struct ArchiveSavedProgressTests {
+    typealias Conversation = ThreadedConversation
+    static let lookback0 = ArchivePartialProgressTests.lookback0
+    static let kept = "What this call archived before that (1 message written) is kept, and calling the tool again "
+        + "continues from there."
+
+    enum Ending: String, CaseIterable, CustomTestStringConvertible {
+        case network, cancelled, sessionInvalid, otherSlackError
+        var testDescription: String { rawValue }
+
+        var answer: ScriptedAnswer {
+            switch self {
+            case .network: return .fail(EchoingTransportError(text: "the network went away"))
+            case .cancelled: return .fail(CancellationError())
+            case .sessionInvalid: return .body(Fake.slackError("invalid_auth"))
+            case .otherSlackError: return .body(Fake.slackError("internal_error"))
+            }
+        }
+
+        var phrase: String {
+            switch self {
+            case .network: return "the network went away"
+            case .cancelled: return "was cancelled."
+            case .sessionInvalid: return "invalid_auth"
+            case .otherSlackError: return "internal_error"
+            }
+        }
+    }
+
+    // spectra-scenario: slack-chat-archive / An error after the first page / four errors on page 2
+    @Test("spec: an error on page 2 is an error result that says what is kept; the next call asks only below page 1",
+          arguments: Ending.allCases)
+    func errorOnSecondPage(ending: Ending) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: [.init(ts: "1793498700.000100"), .init(ts: "1793494800.000100")],
+                                        historyPage: 1)
+
+        let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
+            call.parameters["cursor"] == nil ? conversation.answer(call) : ending.answer
+        }, into: output)
+
+        expectError(failed.result, containing: ["T01 alpha", ending.phrase, Self.kept])
+        #expect(try ArchiveManifestTests.manifest(output) == ArchiveManifestTests.expected("""
+            {"format": "che-slack-mcp archive manifest", "version": 1, "team_id": "T01", "conversation_id": "C01",
+             "newest_ts": null, "newest_reply_ts": {},
+             "continuation": {"top_ts": "1793498700.000100", "below_ts": "1793498700.000100"},
+             "last_run": {"at": "2026-11-01T11:05:00+08:00", "top_level_messages": 1, "thread_replies": 0,
+                          "new_messages": 1}}
+            """))
+        #expect(!ArchiveLockProbe.isLocked(ArchiveConcurrencyTests.conversationDir(output)))
+
+        let next = try await BudgetedArchive(arguments: Self.lookback0).call(conversation.answer, into: output)
+
+        #expect(next.calls.first?.parameters == ["channel": "C01", "limit": "200", "latest": "1793498700.000100"])
+        #expect(next.fields["new_messages"] as? Int == 1, "\(next.fields)")
+        #expect(try BudgetedArchive.archived(output) == ["1793494800.000100", "1793498700.000100"])
+        #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
+            "newest_ts": "1793498700.000100", "newest_reply_ts": {}
+            """))
+    }
+
+    /// The manifest on disk while page 3 is asked for: what a killed
+    /// process or a Mac that lost power leaves.
+    // spectra-scenario: slack-chat-archive / The process ends during a run / the manifest while page 3 is read
+    @Test("spec: while page 3 is read the manifest already says to continue below page 2")
+    func savedBeforeTheNextPage() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: Conversation.posts(3, newest: 1_793_498_700), historyPage: 1)
+        let seen = SeenManifests()
+
+        _ = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
+            if call.method == "conversations.history" { seen.add(try? ArchiveRangeTests.state(output)) }
+            return conversation.answer(call)
+        }, into: output)
+
+        #expect(try seen.all == [nil] + ["1793498700", "1793498640"].map {
+            try ArchiveRangeTests.expected("""
+                "newest_ts": null, "newest_reply_ts": {},
+                "continuation": {"top_ts": "1793498700.000100", "below_ts": "\($0).000100"}
+                """)
+        })
+        #expect(try ArchiveRangeTests.state(output)["continuation"] == nil)
+    }
+
+    final class SeenManifests: @unchecked Sendable {
+        private let lock = NSLock()
+        private var states: [NSDictionary?] = []
+        func add(_ state: NSDictionary?) { lock.withLock { states.append(state) } }
+        var all: [NSDictionary?] { lock.withLock { states } }
+    }
+
+    /// The messages listed before the failing thread are written, and the
+    /// parent waits for the next call; so do messages whose names cannot be
+    /// looked up any more, and the first error is the one reported.
+    @Test("an error on a thread's replies writes the messages before it when their names can be looked up",
+          arguments: [true, false])
+    func errorOnReplies(namesAnswer: Bool) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: [
+            .init(ts: "1793498700.000100"),
+            .init(ts: "1793494800.000100", replies: [.init(ts: "1793494860.000100")]),
+        ])
+
+        let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
+            switch call.method {
+            case "conversations.replies": return Ending.network.answer
+            case "users.info" where !namesAnswer: return ArchivePartialProgressTests.rateLimited
+            default: return conversation.answer(call)
+            }
+        }, into: output)
+
+        expectError(failed.result, containing: [Ending.network.phrase])
+        if namesAnswer {
+            #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
+                "newest_ts": null, "newest_reply_ts": {},
+                "continuation": {"top_ts": "1793498700.000100", "below_ts": "1793498700.000100"}
+                """))
+        } else {
+            #expect(!text(failed.result).contains("What this call archived"))
+            #expect(!FileManager.default.fileExists(atPath: output.path), "created: \(output.listing())")
+        }
+        let rest = try await BudgetedArchive(arguments: Self.lookback0).untilComplete(conversation.answer, into: output)
+        #expect(rest.last?.complete == true)
+        #expect(try Set(BudgetedArchive.archived(output)) == conversation.allTS)
+    }
+
+    /// A range with another bound is saved over the recorded one while its
+    /// walk is unfinished; once the walk reaches its bound the recorded one
+    /// is put back, also when the call then ends with an error. Here the
+    /// lookback window is still being listed on page 3.
+    @Test("an after_ts range that reached its bound before an error leaves the range recorded with another bound")
+    func otherRangeKept() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        try ArchiveContinuationTests.preset(output, manifest: ArchiveManifestSafetyTests.manifest([
+            "newest_ts": #""1793390000.000100""#, "range": ArchiveRangeTests.otherRange,
+        ]))
+        let conversation = Conversation(posts: [
+            .init(ts: "1793498700.000100"), .init(ts: "1793494800.000100"), .init(ts: "1793390000.000100"),
+            .init(ts: "1793380000.000100"),
+        ], historyPage: 1)
+        var archive = BudgetedArchive()
+        archive.arguments["after_ts"] = .string("1793490000.000100")
+
+        let failed = try await archive.call({ call in
+            call.parameters["cursor"] == "3" ? Ending.network.answer : conversation.answer(call)
+        }, into: output)
+
+        expectError(failed.result, containing: [Ending.network.phrase])
+        #expect(try Set(BudgetedArchive.archived(output)) == ["1793498700.000100", "1793494800.000100"])
+        #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
+            "newest_ts": "1793390000.000100", "newest_reply_ts": {}, "range": \(ArchiveRangeTests.otherRange)
+            """))
+    }
+
+    @Test("an error before anything was written leaves the manifest byte-identical and adds nothing to the message")
+    func errorOnFirstPage() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        try ArchiveContinuationTests.preset(output, manifest: ArchiveContinuationTests.pending)
+
+        let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ _ in Ending.network.answer }, into: output)
+
+        expectError(failed.result, containing: [Ending.network.phrase])
+        #expect(!text(failed.result).contains("What this call archived"))
+        #expect(try output.read(ArchiveManifestTests.manifestPath) == ArchiveContinuationTests.pending)
+    }
+
+    /// Nothing is skipped for good: 40 seeded conversations that grow
+    /// between calls, archived with small random budgets and page limits
+    /// while Slack fails at random (a rate limit, a network error, a
+    /// cancellation, a dead session), hold every message once in the end.
+    @Test("random budgets, page limits and failures never lose or repeat a message", arguments: 0..<40)
+    func randomRuns(seed: Int) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        var random = SeededGenerator(seed: UInt64(seed))
+        var conversation = Conversation(posts: [], historyPage: Int.random(in: 1...4, using: &random),
+                                        repliesPage: Int.random(in: 1...3, using: &random))
+        var time = 1_793_400_000
+        func grow() {
+            for _ in 0..<Int.random(in: 0...3, using: &random) {
+                time += 10
+                conversation.posts.insert(.init(ts: Conversation.ts(time), user: "U0\(Int.random(in: 2...6, using: &random))"),
+                                          at: 0)
+            }
+            for _ in 0..<Int.random(in: 0...4, using: &random) where !conversation.posts.isEmpty {
+                time += 1
+                let index = Int.random(in: 0..<conversation.posts.count, using: &random)
+                conversation.posts[index].replies.append(.init(ts: Conversation.ts(time), user: "U07"))
+            }
+        }
+        for _ in 0..<8 { grow() }
+        for step in 0..<25 {
+            var archive = BudgetedArchive(budget: Int.random(in: 1...12, using: &random),
+                                          maxPages: Int.random(in: 1...4, using: &random))
+            // Now and then a range of its own, from a fixed set of bounds. Not
+            // before a first archive ended: a range would set the bookmark
+            // then, and what is older is left out on purpose.
+            let hasBookmark = (try? ArchiveManifestTests.manifest(output))?["newest_ts"] is String
+            if hasBookmark, Int.random(in: 0..<4, using: &random) == 0 {
+                archive.arguments["after_ts"] = .string(Conversation.ts(1_793_400_000 + 80 * Int.random(in: 0...2, using: &random)))
+            }
+            let failAt = Int.random(in: 0...20, using: &random)
+            let failure = [Ending.network.answer, Ending.cancelled.answer, Ending.sessionInvalid.answer,
+                           ArchivePartialProgressTests.rateLimited].randomElement(using: &random)!
+            let counter = CallCounter()
+            let current = conversation
+            let outcome = try await archive.call({ call in
+                counter.next() == failAt ? failure : current.answer(call)
+            }, into: output)
+            #expect(outcome.stoppedReason != "no_progress", "seed \(seed), step \(step): \(outcome.fields)")
+            if step < 12 { grow() }
+        }
+
+        let outcomes = try await BudgetedArchive(budget: 5).untilComplete(conversation.answer, into: output)
+
+        #expect(outcomes.last?.complete == true && outcomes.last?.lookbackComplete == true, "seed \(seed)")
+        let archived = try BudgetedArchive.archived(output)
+        #expect(archived.count == Set(archived).count, "seed \(seed): a message twice")
+        #expect(Set(archived) == conversation.allTS,
+                "seed \(seed): missing \(conversation.allTS.subtracting(archived).sorted())")
+    }
+
+    final class CallCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func next() -> Int { lock.withLock { defer { count += 1 }; return count } }
+    }
+}
+
+/// SplitMix64, so a seed gives the same run on every machine.
+struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}

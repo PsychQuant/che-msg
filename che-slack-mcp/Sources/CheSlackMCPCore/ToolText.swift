@@ -49,6 +49,21 @@ enum ToolText {
         }
     }
 
+    /// What a call that ended with `error` says: a `ToolFailure` its own
+    /// message, a `SlackError` its class's wording, an interrupted archive
+    /// its cause's and what is kept. Any other error is described by its
+    /// type only, since its text could quote a Slack answer.
+    static func failure(_ error: any Error, in workspace: SlackWorkspace) -> ToolFailure {
+        switch error {
+        case let failure as ToolFailure: return failure
+        case let error as SlackError: return ToolFailure(describe(error, in: workspace))
+        case let stopped as ArchiveInterrupted:
+            return ToolFailure(failure(stopped.cause, in: workspace).message + " " + stopped.kept)
+        case is CancellationError: return ToolFailure("The call for workspace \(label(workspace)) was cancelled.")
+        default: return ToolFailure("The call for workspace \(label(workspace)) failed (\(type(of: error))).")
+        }
+    }
+
     /// The error's class, as `auth_status` reports it: the `SlackError`
     /// case name.
     static func className(_ error: SlackError) -> String {

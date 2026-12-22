@@ -264,8 +264,9 @@ struct ArchivePartialProgressTests {
     }
 
     /// Other Slack errors keep their behaviour: an error result. Every page
-    /// merged before the error stays written; the manifest is not written.
-    @Test("a session error on page 2 is an error result; page 1 stays written, no manifest, the lock is released")
+    /// merged before the error stays written, and the manifest records it
+    /// (`ArchiveSavedProgressTests`).
+    @Test("a session error on page 2 is an error result; page 1 stays written and recorded, the lock is released")
     func otherErrorsStayErrors() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
@@ -274,7 +275,7 @@ struct ArchivePartialProgressTests {
         let result = await ArchiveToolTests.archive(try await Self.handler(slack), into: output)
 
         expectError(result, containing: ["T01 alpha", "invalid_auth"])
-        #expect(output.listing() == ["T01", "T01/C01", "T01/C01/2026-11-01.md"])
+        #expect(output.listing() == ["T01", "T01/C01", "T01/C01/2026-11-01.md", ArchiveManifestTests.manifestPath])
         #expect(!ArchiveLockProbe.isLocked(ArchiveConcurrencyTests.conversationDir(output)))
     }
 }

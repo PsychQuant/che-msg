@@ -20,6 +20,9 @@ struct SlackToolHandler: Sendable {
     /// History pages one archive call reads at most; injectable so tests
     /// model the page limit with fewer messages.
     var archiveMaxPages = SlackToolHandler.archiveHistoryMaxPages
+    /// The request budget of one archive call (`ArchiveRequestBudget`);
+    /// injectable so tests use it up with fewer messages.
+    var archiveRequestBudget = SlackToolHandler.archiveRequestBudget
 
     var resolver: WorkspaceResolver { WorkspaceResolver(store: store) }
 
@@ -74,10 +77,8 @@ struct SlackToolHandler: Sendable {
     /// its credential. Every tool that calls Slack runs inside this, so
     /// (spec: slack-mcp-tools, "Tool error results"):
     /// - a refused selection returns before `body`, so Slack is not called;
-    /// - a `SlackError` becomes an error result in its class's wording;
-    /// - a `ToolFailure` from `body` is returned as its own message;
-    /// - any other error is described by its type only, since its text could
-    ///   quote a Slack answer.
+    /// - an error from `body` becomes the error result `ToolText.failure`
+    ///   words.
     /// It never throws, so no failure becomes a JSON-RPC protocol error.
     func withWorkspace(_ arguments: [String: Value],
                        _ body: (ResolvedWorkspace) async throws -> CallTool.Result) async -> CallTool.Result {
@@ -88,14 +89,8 @@ struct SlackToolHandler: Sendable {
         }
         do {
             return try await body(selection)
-        } catch let error as SlackError {
-            return ToolResult.error(ToolText.describe(error, in: selection.workspace))
-        } catch let failure as ToolFailure {
-            return failure.result
-        } catch is CancellationError {
-            return ToolResult.error("The call for workspace \(ToolText.label(selection.workspace)) was cancelled.")
         } catch {
-            return ToolResult.error("The call for workspace \(ToolText.label(selection.workspace)) failed (\(type(of: error))).")
+            return ToolText.failure(error, in: selection.workspace).result
         }
     }
 

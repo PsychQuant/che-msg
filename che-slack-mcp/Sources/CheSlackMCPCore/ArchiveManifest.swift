@@ -32,26 +32,28 @@ import Foundation
 ///   thread's replies starts after it.
 /// - `continuation` (only while a walk is unfinished, so absent from the
 ///   example): `{"top_ts": …, "below_ts": …}`, a walk from `top_ts` down
-///   to `newest_ts` (to the oldest message when null) that the page limit
-///   or a rate limit stopped after writing down to `below_ts`; see
-///   `Continuation`.
+///   to `newest_ts` (to the oldest message when null) that was stopped
+///   after writing down to `below_ts`; see `Continuation`.
 /// - `range` (only while an explicit range is unfinished):
 ///   `{"oldest_ts": …, "newest_ts": … or null, "continuation": …}`, the
 ///   same pair as the manifest's own for one `after_ts` or `since_date`;
 ///   see `ExplicitRange`.
 /// - `unfinished_threads` (only while there are any): the parents, oldest
-///   first, whose replies the reply page limit cut; every run continues
-///   them after their `newest_reply_ts`.
+///   first, whose replies the reply page limit or the request budget cut;
+///   every run continues them after their `newest_reply_ts`.
 /// - `last_run`: the run's start, at the run's `utc_offset`, and the counts
 ///   the run returned.
 ///
-/// A run ended by an error does not write the manifest, so none of these
-/// moves and the next run reads that range again. A run stopped by a rate
-/// limit writes it only when its `continuation` or `range` moved or it
-/// wrote replies of a thread it cut, and then leaves `newest_ts` as it
-/// was, and `newest_reply_ts` and `unfinished_threads` too, except that
-/// each thread it cut whose replies it wrote is listed with the newest
-/// reply written.
+/// A run writes the manifest after every history page and every continued
+/// thread it merged into the day files, when that moved something the next
+/// run continues from, and once more at its end. What it writes on the way
+/// is what a run ended there leaves, whether a rate limit, another error or
+/// the end of the process stops it: the `continuation` or `range` moves,
+/// `newest_ts` stays, and `newest_reply_ts` and `unfinished_threads` too,
+/// except that each thread it cut whose replies it wrote is listed with the
+/// newest reply written. A run that moved none of these leaves the manifest
+/// as it was, unless it gets to its end, which records its `last_run`. The
+/// page limit and the request budget end a run the ordinary way.
 ///
 /// `version` stays 1: `continuation`, `range` and `unfinished_threads` are
 /// optional, so a manifest written before they existed is read as having
@@ -168,6 +170,16 @@ struct ArchiveManifest: Codable, Equatable {
         try container.encodeIfPresent(range, forKey: .range)
         if !unfinished_threads.isEmpty { try container.encode(unfinished_threads, forKey: .unfinished_threads) }
         try container.encode(last_run, forKey: .last_run)
+    }
+
+    /// Whether the next run would do the same with this manifest as with
+    /// `previous` (nil: no manifest yet): the counts and times of
+    /// `last_run` do not matter, nor does a reply bookmark this one left
+    /// out.
+    func movesNothing(beyond previous: ArchiveManifest?) -> Bool {
+        newest_ts == previous?.newest_ts && continuation == previous?.continuation && range == previous?.range
+            && unfinished_threads == previous?.unfinished_threads ?? []
+            && newest_reply_ts.allSatisfy { previous?.newest_reply_ts[$0.key] == $0.value }
     }
 
     /// The file's bytes: sorted keys, two-space indent, a final newline.
@@ -302,8 +314,8 @@ extension ArchiveDirectory {
         try Self.replace(manifestFile, with: manifest.encoded()) { code in
             ToolFailure("Could not write the manifest \(manifestFile.path): \(String(cString: strerror(code))). The "
                         + "day files written in this call are kept; the manifest still holds the previous "
-                        + "bookmark, so the next call reads those messages again and leaves their blocks as "
-                        + "they are.")
+                        + "bookmark and what it recorded before, so the next call reads what was not recorded "
+                        + "again and leaves the blocks already written as they are.")
         }
     }
 }

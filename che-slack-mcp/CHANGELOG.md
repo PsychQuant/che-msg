@@ -2,10 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+- One `archive_conversation_to_markdown` call makes at most 1000 Slack requests, counting history pages, reply pages and name lookups. Before, only history pages were limited, so a channel with many threads could keep one call busy for hours. A call that uses up the budget stops without an error, with what it wrote kept, `stopped_reason: "request_budget"` and a note; calling again continues from there. Every such call moves the archive forward, so calling again ends ([#104](https://github.com/PsychQuant/che-msg/issues/104)).
+- `stopped_reason: "no_progress"` when a call is not complete, yet wrote nothing and moved nothing, because Slack says there is more but gives no way to read it. Calling again until `complete` is true went on forever then ([#104](https://github.com/PsychQuant/che-msg/issues/104)).
+
 ### Changed
 - `Retry-After` is waited only up to 300 s. When Slack asks for more, the call fails at once as rate limited, with the number of seconds Slack asked for, instead of keeping the tool call waiting for that long; `archive_conversation_to_markdown` then stops as it does for any other rate limit, with what it wrote kept and `retry_after_seconds` in the result ([#108](https://github.com/PsychQuant/che-msg/issues/108)).
 
 ### Fixed
+- An archive call that ends with an error keeps its progress. The manifest is written after every history page and every continued thread, so after a network error, a session that ended, a cancelled call or a killed server the next call continues below the last page written; before, only a rate limit saved where to continue, and any other error made the next call read everything again from the newest message. The error result says how many messages are kept ([#104](https://github.com/PsychQuant/che-msg/issues/104)).
 - `archive_conversation_to_markdown` without `utc_offset` uses the offset the conversation's day files were written with, and the server's current offset only for a first archive. Before, an archive started in summer time was refused all winter unless every call passed the original offset. `since_date` is midnight at that same offset, so an unfinished range is still continued after the clocks change. A given `utc_offset` that differs from the day files' is refused as before ([#110](https://github.com/PsychQuant/che-msg/issues/110)).
 - A `Retry-After` near the largest 64-bit integer no longer ends the server process, and one too large for a 64-bit integer counts as a wait over 300 s; it was read as 1 second ([#108](https://github.com/PsychQuant/che-msg/issues/108)).
 - A cancelled call ends at once. Before, a call waiting for one of the workspace's 3 request slots stayed in the queue until a request finished, and then still sent its own request, so a cancelled `send_message` could post its message ([#108](https://github.com/PsychQuant/che-msg/issues/108)).
