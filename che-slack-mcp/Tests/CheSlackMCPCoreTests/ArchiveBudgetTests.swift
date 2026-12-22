@@ -7,7 +7,7 @@ import SlackWebLib
 /// spec: slack-chat-archive, "Archive request budget" and "Archive call that
 /// cannot move forward": one call makes at most 1000 Slack requests, and a
 /// call the budget stops always left the archive further than it found it,
-/// so calling again ends. Runs are at 2026-11-01 11:05 (`1793502300`).
+/// so calling again the same way ends. Runs are at 2026-11-01 11:05 (`1793502300`).
 @Suite("archive_conversation_to_markdown request budget")
 struct ArchiveBudgetTests {
     typealias Conversation = ThreadedConversation
@@ -156,9 +156,9 @@ struct ArchiveBudgetTests {
     }
 
     /// The range was archived already, so the first call reads it whole to
-    /// its bound and uses up the budget there. The range is recorded, so
-    /// each later call lists one page of it and goes on with the cut thread
-    /// (200 replies, then 100).
+    /// its bound and uses up the budget there without a new message, and
+    /// still continues the cut thread (200 replies). The range is recorded,
+    /// so the second call lists one page of it and reads the other 100.
     @Test("a range read again whole does not keep the cut threads from being continued")
     func rangeDoesNotStarveThreads() async throws {
         let output = TemporaryDirectory()
@@ -174,9 +174,9 @@ struct ArchiveBudgetTests {
 
         let outcomes = try await archive.untilComplete(conversation.answer, into: output)
 
-        #expect(outcomes.count == 3 && outcomes.last?.complete == true, "\(outcomes.map(\.fields))")
+        #expect(outcomes.count == 2 && outcomes.last?.complete == true, "\(outcomes.map(\.fields))")
         #expect(outcomes.first?.stoppedReason == "request_budget")
-        #expect(outcomes.map { $0.count("conversations.replies") } == [0, 1, 1])
+        #expect(outcomes.map { $0.count("conversations.replies") } == [1, 1])
         #expect(try BudgetedArchive.archived(output).count == 302)
     }
 
@@ -270,6 +270,40 @@ struct ArchiveBudgetTests {
             "newest_ts": "1793390000.000100", "newest_reply_ts": \(bookmark), "unfinished_threads": ["\(parent)"],
             "range": {"oldest_ts": "1793490000.000100", "newest_ts": "1793498700.000100"}
             """))
+    }
+
+    /// Two bounds in turn: each call reads its range from the top again and
+    /// records it over the other one, which uses up the budget without a new
+    /// message. With a budget of 13 the range (12 history pages of one
+    /// message, 1 name) just reaches its bound; with 8 it stops above it.
+    /// The cut thread, older than both bounds, gets one reply per call.
+    // spectra-scenario: slack-chat-archive / Cut threads under ranges read again / two bounds in turn over 12 archived messages
+    @Test("spec: calls that alternate between two bounds still continue a cut thread", arguments: [13, 8])
+    func alternatingBoundsContinueThreads(budget: Int) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let newest = 1_793_502_240 - 60 * ArchiveManifestTests.day
+        let thread = Conversation.posts(1, newest: newest - ArchiveManifestTests.day, replies: 40)
+        let conversation = Conversation(posts: Conversation.posts(12, newest: newest) + thread, historyPage: 1, repliesPage: 1)
+        var before = conversation
+        before.posts[12].replies = Array(thread[0].replies.prefix(15))
+        _ = try await BudgetedArchive().untilComplete(before.answer, into: output)
+        try ArchiveContinuationTests.preset(output, manifest: ArchiveManifestSafetyTests.manifest([
+            "newest_ts": #""\#(newest).000100""#, "unfinished_threads": #"["\#(thread[0].ts)"]"#,
+            "newest_reply_ts": #"{"\#(thread[0].ts)": "\#(thread[0].replies[14].ts)"}"#,
+        ]))
+        var archive = BudgetedArchive(budget: budget)
+
+        for call in 1...25 {
+            archive.arguments["after_ts"] = .string(Conversation.ts(newest - 3600 - call % 2))
+            let outcome = try await archive.call(conversation.answer, into: output)
+            #expect(outcome.fields["new_messages"] as? Int == 1, "call \(call): \(outcome.fields)")
+            #expect(outcome.complete == (budget == 13 && call == 25), "call \(call): \(outcome.fields)")
+        }
+
+        let archived = try BudgetedArchive.archived(output)
+        #expect(archived.count == 53 && Set(archived) == conversation.allTS)
+        #expect(try ArchiveRangeTests.state(output)["unfinished_threads"] == nil)
     }
 
     /// Names are looked up over the budget rather than reading the message

@@ -544,7 +544,8 @@ struct ConversationArchiver {
     /// that the walk did not fetch, whatever the parent's age and the
     /// lookback window (spec: "Thread replies and lookback"): its replies
     /// after its bookmark are written into the day files of their own days,
-    /// and recorded, one thread at a time, until the budget is used up; the
+    /// and recorded, one thread at a time, until the budget is used up, but
+    /// at least until one has moved when the walk wrote no new message; the
     /// parent is not written again. An error is thrown on, as in the walk.
     /// Spec silent, chosen: a thread Slack answers `thread_not_found` for (its
     /// parent deleted, or removed by a retention policy) has no replies
@@ -552,6 +553,10 @@ struct ConversationArchiver {
     /// call.
     private func continueThreads(_ scope: ArchiveScope, previous: ArchiveManifest?, into directory: ArchiveDirectory,
                                  progress: inout Progress) async throws {
+        // A range read again may use up every call's budget without a new
+        // message, and with another bound each time its record changes all
+        // the same; one thread is continued then too.
+        if progress.summary.new_messages == 0 { progress.budget.movedNothing() }
         for parent in previous?.unfinished_threads ?? [] where !progress.fetched.contains(parent) {
             if progress.budget.isUsedUp {
                 progress.budgetStopped = true

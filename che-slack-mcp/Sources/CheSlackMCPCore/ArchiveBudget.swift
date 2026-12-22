@@ -25,8 +25,9 @@ extension SlackToolHandler {
 ///   message is read, so only the last message or thread read goes over:
 ///   by the senders of at most one thread read, and by mentioned users only
 ///   up to `namesPastLimit`, because one message can mention thousands;
-/// - whatever comes before the call has moved the archive forward. A call
-///   the budget stops has thus always moved it, and calling again ends.
+/// - whatever comes before the call has moved the archive forward, one cut
+///   thread included when the walk wrote no new message. Calling again with
+///   the same arguments thus ends.
 struct ArchiveRequestBudget {
     /// How far past the limit mentioned users are still looked up: enough
     /// for one thread read (1000 replies). Our own choice; a block is never
@@ -57,6 +58,8 @@ struct ArchiveRequestBudget {
 
     mutating func spend(_ requests: Int) { used += requests }
     mutating func movedForward() { hasMovedForward = true }
+    /// Takes `movedForward` back: what was read had all been archived.
+    mutating func movedNothing() { hasMovedForward = false }
 
     /// Whether `users` holds one whose lookup is not counted yet.
     func hasUncounted(_ users: [String]) -> Bool { !awaitingNames.isSuperset(of: users) }
