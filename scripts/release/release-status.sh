@@ -16,11 +16,14 @@
 #   --root DIR       the checkout to look at (default: this script's repository)
 #
 # Exit: 0 nothing waits for a release; 1 at least one build has no published
-#       release (a draft is not published); 2 cannot tell (gh missing, not
-#       logged in, offline, an unexpected answer) or a usage error.
+#       release (a draft is not published); 2 cannot tell (.build/dist/ cannot
+#       be read; python3 or gh missing; gh not logged in, offline, or given an
+#       unexpected answer) or a usage error.
+#       These are this script's codes: make release-status ends with 2 for 1 too.
 
 set -u
 export LC_ALL=C
+unset CDPATH   # with it, cd can go to another directory of the same name, and prints where it went
 
 REPOSITORY=PsychQuant/che-msg
 ROOT=""
@@ -34,6 +37,18 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ROOT" ] || ROOT="$(dirname "${BASH_SOURCE[0]}")/../.."
 CHECKOUT=$(cd "$ROOT" 2>/dev/null && pwd -P) || { echo "release-status: cannot enter $ROOT" >&2; exit 2; }
+
+# A directory that cannot be read may hold a build, so it is not "no built version".
+cannot_look() {
+    echo "? cannot tell whether a version is built: $1 cannot be read" >&2
+    exit 2
+}
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+BUILD="$CHECKOUT/.build"
+if there "$BUILD" && ! [ -x "$BUILD/" ]; then cannot_look "$BUILD"; fi
+if there "$BUILD/dist" && ! { [ -x "$BUILD/dist/" ] && ls "$BUILD/dist/" >/dev/null 2>&1; }; then
+    cannot_look "$BUILD/dist"
+fi
 
 VERSION='^v[0-9]+\.[0-9]+\.[0-9]+$'
 BUILT=()
@@ -51,6 +66,7 @@ cannot_tell() {
     exit 2
 }
 
+python3 -I -c '' >/dev/null 2>&1 || cannot_tell "python3 is not installed or does not run"
 command -v gh >/dev/null 2>&1 || cannot_tell "gh is not installed"
 ANSWER=$(gh api --hostname github.com --paginate "repos/$REPOSITORY/releases?per_page=100" </dev/null) ||
     cannot_tell "gh could not list the releases of $REPOSITORY"

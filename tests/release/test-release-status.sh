@@ -15,7 +15,9 @@
 #      never "no built version" or "released".
 #   5. gh is called once, with a read of the releases, for any number of builds;
 #      an answer in several pages is read in full.
-#   6. The options, and make release-status.
+#   6. python3 missing or not running, and a .build/dist/ that cannot be read:
+#      "cannot tell" with that reason, exit 2, never "no built version".
+#   7. The options, a relative checkout with CDPATH set, and make release-status.
 #
 # Usage:
 #   bash tests/release/test-release-status.sh
@@ -176,6 +178,53 @@ for name in no-gh gh-fails gh-fails-late gh-silent gh-html gh-object gh-shape gh
 done
 run_status gh-fails; says "gh: fake failure"; says "v0.11.0"
 
+# spectra-scenario: release-status / GitHub's answer cannot be read here / python3 missing or not running
+test_case "python3 missing or not running, with a right answer from gh"
+make_checkout no-python 0 "$RELEASES" v0.10.0
+ln -s /usr/bin/dirname /usr/bin/basename "$SCRATCH/no-python/bin/"   # /bin has no python3, /usr/bin has one
+make_checkout python-fails 0 "$RELEASES" v0.10.0
+printf '#!/bin/bash\nexit 1\n' > "$SCRATCH/python-fails/bin/python3"; chmod +x "$SCRATCH/python-fails/bin/python3"
+for name in no-python python-fails; do
+    echo "  $name"
+    system=/usr/bin:/bin; [ "$name" = python-fails ] || system=/bin
+    OUT=$(PATH="$SCRATCH/$name/bin:$system" "$STATUS" --root "$SCRATCH/$name/repo" 2>&1); RC=$?
+    expect_rc 2
+    says "cannot tell whether v0.10.0"
+    says "python3 is not installed or does not run"
+    never_says "GitHub did not answer"
+    never_says ": released"
+done
+
+# spectra-scenario: release-status / The build directory cannot be read / directories without permission and a broken link
+test_case "a .build/dist/ or .build/ that cannot be read"
+# cannot_look <name> <path under the checkout>
+cannot_look() {
+    expect_rc 2
+    says "cannot tell whether a version is built: $SCRATCH/$1/repo/$2 cannot be read"
+    never_says "no built version"
+    if [ "$(calls "$1")" = 0 ]; then pass "gh not called"; else fail "gh was called"; fi
+}
+# with_mode <name> <path under the checkout> <mode>: runs the script while that directory has the mode.
+with_mode() {
+    echo "  $2, mode $3"
+    make_checkout "$1" 0 "$RELEASES" v0.11.0
+    chmod "$3" "$SCRATCH/$1/repo/$2"
+    run_status "$1"
+    chmod 755 "$SCRATCH/$1/repo/$2"
+}
+if [ "$(id -u)" = 0 ]; then
+    echo "  - skipped: root can read every directory"
+else
+    with_mode dist-none .build/dist 000; cannot_look dist-none .build/dist
+    with_mode dist-enter .build/dist 111; cannot_look dist-enter .build/dist
+    with_mode dist-list .build/dist 444; cannot_look dist-list .build/dist
+    with_mode build-none .build 000; cannot_look build-none .build
+    with_mode build-enter .build 111; expect_rc 1; says "v0.11.0: built"   # .build/dist can still be read
+fi
+echo "  .build, a link to a directory that is gone"
+make_checkout broken-link 0 "$RELEASES"; ln -s "$SCRATCH/gone" "$SCRATCH/broken-link/repo/.build"
+run_status broken-link; cannot_look broken-link .build
+
 # ------------------------------------------------------------------ options
 test_case "options"
 OUT=$("$STATUS" --root "" 2>&1); RC=$?; expect_rc 2
@@ -183,13 +232,34 @@ OUT=$("$STATUS" --root "$SCRATCH/no-such-directory" 2>&1); RC=$?; expect_rc 2
 OUT=$("$STATUS" --publish 2>&1); RC=$?; expect_rc 2
 OUT=$("$STATUS" --help 2>&1); RC=$?; expect_rc 0; says "release-status.sh [--root DIR]"
 
+# spectra-scenario: release-status / Built versions are compared with the releases / a relative directory with CDPATH set
+test_case "a relative checkout with CDPATH set"
+make_checkout cdpath 0 "$RELEASES" v0.11.0
+make_checkout cdpath-decoy 0 "$RELEASES"
+mkdir -p "$SCRATCH/cdpath/repo/scripts/release"
+cp "$STATUS" "$SCRATCH/cdpath/repo/scripts/release/release-status.sh"
+OUT=$(cd "$SCRATCH/cdpath/repo" && CDPATH=. PATH="$SCRATCH/cdpath/bin:/usr/bin:/bin" scripts/release/release-status.sh 2>&1); RC=$?
+expect_rc 1
+says "v0.11.0: built"
+OUT=$(cd "$SCRATCH/cdpath" && CDPATH="$SCRATCH/cdpath-decoy" PATH="$SCRATCH/cdpath/bin:/usr/bin:/bin" "$STATUS" --root repo 2>&1); RC=$?
+expect_rc 1
+says "$SCRATCH/cdpath/repo/.build/dist/v0.11.0, not released"
+
+# make_status <name>: runs make release-status in that checkout; sets OUT and RC.
+make_status() {
+    local base="$SCRATCH/$1"
+    mkdir -p "$base/repo/scripts/release"
+    cp "$ROOT/Makefile" "$base/repo/"; cp "$STATUS" "$base/repo/scripts/release/release-status.sh"
+    # Without the outer make's variables: make test-release runs this too, and a make inside another prints more.
+    OUT=$(cd "$base/repo" && env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL PATH="$base/bin:/usr/bin:/bin" make release-status 2>&1); RC=$?
+}
+# spectra-scenario: release-status / The script is run through make / exit codes through make
 test_case "make release-status"
-make_checkout made 0 "$RELEASES" v0.10.0
-mkdir -p "$SCRATCH/made/repo/scripts/release"
-cp "$ROOT/Makefile" "$SCRATCH/made/repo/"; cp "$STATUS" "$SCRATCH/made/repo/scripts/release/release-status.sh"
-OUT=$(PATH="$SCRATCH/made/bin:/usr/bin:/bin" make -C "$SCRATCH/made/repo" release-status 2>&1); RC=$?
-expect_rc 0
-says "v0.10.0: released"
+make_status released; expect_rc 0; says "v0.10.0: released"
+make_status none; expect_rc 0
+if [ "$OUT" = "no built version in this checkout ($SCRATCH/none/repo)" ]; then pass "the one line and nothing else"; else fail "more than the one line: $OUT"; fi
+make_status unreleased; expect_rc 2; says "v0.11.0: built"; says "not released"; never_says "cannot tell"
+make_status gh-fails; expect_rc 2; says "cannot tell"; never_says "not released"
 
 echo ""
 echo "Ran $TOTAL test cases, $FAIL failure(s)."

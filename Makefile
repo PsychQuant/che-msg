@@ -35,8 +35,10 @@ check-sha256:
 
 # Builds in .build/dist/vX/ with no published GitHub release: a release that
 # stopped after the build (PsychQuant/che-msg#135). Asks GitHub; changes nothing.
+# make ends with 2 both when a version waits and when the script cannot tell; the
+# output says which, and the script run directly exits 1 and 2.
 release-status:
-	./scripts/release/release-status.sh
+	@./scripts/release/release-status.sh
 
 # The release build: universal, signed, notarized, packed, with .sha256 files,
 # in .build/dist/vX/. Refuses to start unless signing and notarizing are set up
