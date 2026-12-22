@@ -17,7 +17,7 @@
 
 ## 4. 文件
 
-- [ ] 4.1 [after: 2.2, 3.3] 兩份 README 與 `send`、`telegram-messaging` 兩個 skill 寫明：送文字與轉傳會等結果、`status` 的意思、`unconfirmed` 時先確認再重送或編輯、`timeout_seconds` 與 CLI `--timeout` 的預設；兩份 CHANGELOG 的 `[Unreleased]` 記下行為變更。驗證：內容審閱；plugin 測試腳本（`tests/che-telegram-mcp/*.sh`）全部通過。
+- [x] 4.1 [after: 2.2, 3.3] 兩份 README 與 `send`、`telegram-messaging` 兩個 skill 寫明：送文字與轉傳會等結果、`status` 的意思、`unconfirmed` 時先確認再重送或編輯、`timeout_seconds` 與 CLI `--timeout` 的預設；兩份 CHANGELOG 的 `[Unreleased]` 記下行為變更。驗證：內容審閱；plugin 測試腳本（`tests/che-telegram-mcp/*.sh`）全部通過。
 
 ## 5. 維護者驗收
 

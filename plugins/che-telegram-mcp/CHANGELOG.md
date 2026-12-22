@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- README, `send` and `telegram-messaging` describe the send results of `send_message` and `forward_messages` that come with the binary release after 0.10.0 (`status` `sent` / `unconfirmed`, an error for a failed text message, one entry per forwarded message) ([#130](https://github.com/PsychQuant/che-msg/issues/130)). The `send` skill still reports an answer without `status`, from binary 0.10.0, as sent by TDLib but not confirmed.
+
 ## [1.10.0] - 2026-12-14
 
 Pins binaries v0.10.0 (`DESIRED_VERSION`, with the sha256 of each release asset in `SHA256_PIN`) ([#133](https://github.com/PsychQuant/che-msg/issues/133)).

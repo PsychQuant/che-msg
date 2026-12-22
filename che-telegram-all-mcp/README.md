@@ -226,12 +226,12 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 |------|-------------|
 | `get_chat_history` | Read message history (single page, thin wrapper) |
 | `dump_chat_to_markdown` | Export full chat history to a `.md` file (auto-paginates + date filter + sender resolve + Markdown format). Writes to `output_path` — absolute, ending in `.md`, no `..` component, inside `CHE_TELEGRAM_ALL_EXPORT_ROOT` when that is set — replacing an existing file, and returns summary metadata. |
-| `send_message` | Send a text message |
+| `send_message` | Send a text message and wait for its result (`timeout_seconds`, default 60): the message with `status` `sent` and its final `id`; an error when the send failed or the message was deleted before it was sent; `status` `unconfirmed` with the temporary `id` and a `note` when no result arrived in time — check the chat before sending again or editing it. `telegram-all send` waits the same way (`--timeout`, default 60 for text, 300 with `--file`) |
 | `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result |
 | `send_photo` | Send local images as photos (compressed unless `compress` is false; oversized images go as files); same rules as `send_document` |
 | `edit_message` | Edit your message |
 | `delete_messages` | Delete messages |
-| `forward_messages` | Forward messages |
+| `forward_messages` | Forward messages and wait for each one's result (`timeout_seconds`, default 60): one entry per `message_ids` item, in order, with `source_message_id` and `status` (`sent` with the forwarded message and its final `id`, `failed` with `error` — also for a message that cannot be forwarded —, `deleted`, or `unconfirmed`). Some entries failing does not make the call an error |
 | `search_messages` | Search within a chat |
 
 #### Message objects
