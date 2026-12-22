@@ -10,7 +10,7 @@ The server SHALL decide whether a chat matches a query by one rule, used whereve
 
 - the normalized chat title contains the normalized query;
 - the chat is a private or secret chat, the user's first and last name are known, and the normalized concatenation of the last name followed by the first name contains the normalized query;
-- one of the chat's active usernames, when known, contains the normalized query after one leading `@` is removed from the query.
+- one of the chat's active usernames, when known, contains the normalized query after one leading `@` is removed from the query; when nothing is left, no username matches.
 
 A name that is not known SHALL NOT be guessed; the chat is then compared by the names that are known.
 
@@ -36,6 +36,7 @@ A name that is not known SHALL NOT be guessed; the chat is then compared by the 
 | `@quietfox` | private "Ada Kim" | username `quietfox_example` | yes |
 | `QuietFox` | private "Ada Kim" | username `quietfox_example` | yes |
 | `quietfox` | private "Ada Kim" | username not known | no |
+| `@` | private "Ada Kim" | username `quietfox_example` | no |
 | `   ` | any chat | any | not decided by this rule (empty after normalization) |
 
 ### Requirement: Local-cache search applies the matching rule
@@ -70,14 +71,26 @@ While another process holds TDLib, `search_chats` SHALL return the chats the loc
 - **WHEN** `search_chats` is called with query `"  "` while another process holds TDLib
 - **THEN** the result lists the main chat list, as for an empty query
 
+##### Example: spaces list the main list
+
+- **GIVEN** the cache of "queries against the cache", whose main chat list is 777, -42 and 888 in that order, and whose archive holds -1000000000043
+- **WHEN** `search_chats` is called with the empty query, with two spaces, and with an ideographic space followed by a tab, while another process holds TDLib
+- **THEN** each result is 777, -42 and 888 in that order
+
 ### Requirement: Local-cache search matches usernames
 
-While another process holds TDLib, the active usernames that `search_chats` compares SHALL come from the user record of a private chat or of a secret chat's user, and from the channel record of a supergroup or channel, decoded in the TDLib 1.8.60 record format. A record whose flags say it has no usernames SHALL have none, without decoding past its name. A record that cannot be decoded as far as its usernames SHALL leave the chat compared by title and name only, and SHALL be counted among the undecodable records in the source note.
+While another process holds TDLib, the active usernames that `search_chats` compares SHALL come from the user record of a private chat or of a secret chat's user, and from the channel record of a supergroup or channel, decoded in the TDLib 1.8.60 record format. A record that keeps a single username the way older TDLib versions stored it SHALL have that username. A record whose flags say it has no usernames SHALL have none, without decoding past its name. A record that cannot be decoded as far as its usernames, or whose decoded username is not 1 to 32 ASCII letters, digits and underscores, SHALL leave the chat compared by title and name only, and SHALL be counted among the undecodable records in the source note, once per search however many chats it belongs to.
 
 #### Scenario: Username found in the local cache
 
 - **WHEN** `search_chats` is called with query `@quietfox` while another process holds TDLib, and the cache holds private chat 1001 titled "Ada Lovelace" whose user record has the active username `quietfox_example`
 - **THEN** the result contains chat 1001
+
+##### Example: usernames after a profile photo, and of a supergroup
+
+- **GIVEN** the cache holds private chat 1001 whose user record "Ada" "Lovelace" has a profile photo stored on Telegram's servers and the active usernames `quietfox_example` and `second_fox`; and supergroup -1000000000044 "Reading Club" whose channel record has a photo, default permissions and the active username `pagefox_example`
+- **WHEN** `search_chats` is called with queries `@quietfox`, `second_fox`, `pagefox` and `fox_` while another process holds TDLib
+- **THEN** the results are [1001], [1001], [-1000000000044], and both chats, and each source note counts zero undecodable records
 
 #### Scenario: Record without usernames needs no further decoding
 
@@ -95,6 +108,12 @@ While another process holds TDLib, the active usernames that `search_chats` comp
 - **WHEN** `search_chats` is called with query `bob` while another process holds TDLib, the user record of private chat 777 ("Bob Chen") has the usernames flag set and decodes up to its name but not as far as its usernames, and no other record is undecodable
 - **THEN** the result contains chat 777, and the source note counts one undecodable record
 
+##### Example: a profile photo in a form the reader does not decode
+
+- **GIVEN** the cache holds private chat 777 and a secret chat with the same user 777, whose record "Bob" "Chen" has the usernames flag set and a profile photo stored as a local file
+- **WHEN** `search_chats` is called with query `bob`, and then with query `quietfox`, while another process holds TDLib, and no other record is undecodable
+- **THEN** the first result contains both chats and the second none, and each source note counts one undecodable record
+
 ### Requirement: TDLib-mode search falls back to known private chats
 
 In TDLib mode, `search_chats` SHALL first call TDLib `searchChats` with the query unchanged and SHALL return its chats when there is at least one. When TDLib returns no chat and the query is not empty after normalization, the server SHALL apply "Chat names match without regard to spaces, case or name order" to the private and secret chats among the first 500 chats of TDLib's main chat list and the first 500 of its archive chat list, using each user's first name, last name and active usernames as TDLib reports them, and SHALL return the matches in list order (main list first), each chat at most once, up to `limit`. When a user cannot be read, that chat SHALL be compared by its title only. Basic groups, supergroups and channels SHALL NOT be added by the fallback.
@@ -103,6 +122,12 @@ In TDLib mode, `search_chats` SHALL first call TDLib `searchChats` with the quer
 
 - **WHEN** TDLib `searchChats` returns chats 777 and 888 for the query
 - **THEN** `search_chats` returns chats 777 and 888 and the fallback is not run
+
+##### Example: an answer from TDLib is final
+
+- **GIVEN** TDLib `searchChats` answers the query `Chen Bob` with chats 777 and 888, and private chat 1003 titled "Chen Bob" is in the main list
+- **WHEN** `search_chats` is called with that query
+- **THEN** the result is 777 and 888, and neither chat list is read
 
 #### Scenario: Fallback finds the reversed name
 
@@ -119,3 +144,9 @@ In TDLib mode, `search_chats` SHALL first call TDLib `searchChats` with the quer
 
 - **WHEN** TDLib `searchChats` returns no chat for the query `studygroup`, and the main chat list holds only basic group -42 "Study Group"
 - **THEN** `search_chats` returns no chats
+
+##### Example: only a group has the name
+
+- **GIVEN** TDLib `searchChats` returned no chat for the query `studygroup`, the main list holds only basic group -42 "Study Group", and the archive is empty
+- **WHEN** `search_chats` is called with that query
+- **THEN** the result is empty

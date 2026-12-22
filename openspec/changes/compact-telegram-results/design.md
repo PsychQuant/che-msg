@@ -62,15 +62,15 @@ Decision comment 要求本機快取模式也比對 username；做法是讓 `TDLi
 
 **成本（讀過的原始碼）**：TDLib `cb863c16`（`TDLibFramework` 的 `td` 子目錄，`project(TDLib VERSION 1.8.60)`）。`td/telegram/UserManager.cpp` 的 `UserManager::User::store`：兩個旗標字之後依序是 `first_name`、`last_name`、`phone_number`、`access_hash`、`photo`、`was_online`、`restriction_reasons`、`inline_query_placeholder`、`bot_info_version`、`language_code`、`cache_version`、`emoji_status`，然後才是 `usernames`（`has_usernames` 為第一個旗標字的第 28 位元）。`photo` 是 `ProfilePhoto`，依 `td/telegram/DialogPhoto.hpp` 寫出旗標、`small_file_id` 與 `big_file_id`、minithumbnail、頭像 id；每個 `FileId` 經 `td/telegram/files/FileManager.hpp` 的 `FileManager::store_file` 寫出儲存類型與完整檔案位置（`Remote` 時是 `td/telegram/files/FileLocation.h` 的 `FullRemoteFileLocation`，含照片的 `PhotoSizeSource`），長度不固定。`td/telegram/ChatManager.cpp` 的 `ChatManager::Channel::store` 同樣在 `title` 之後先寫 `DialogPhoto`、`date`、`restriction_reasons`、`participant_count`、megagroup 的 `default_permissions`、`cache_version`，再寫 `usernames`（第 28 位元）。`usernames` 本身依 `td/telegram/Usernames.h` 的 `Usernames::store`。也就是說，要拿到 username，必須先解開頭像的檔案位置格式，這比讀取器目前解碼過的任何記錄都複雜。
 
-**做法**：依各結構的 parse 函式（`UserManager::User::parse`、`ChatManager::Channel::parse`、`FileManager::parse_file`、`FullRemoteFileLocation::parse`，以及 `restriction_reasons`、`emoji_status`、`default_permissions` 的 parse），含版本條件。檔案儲存類型只實作 `Empty` 與 `Remote`，`Remote` 只實作照片位置（頭像記錄會出現的形式）。旗標說沒有 usernames 時直接回空清單、不往下解。跳過頭像的程式獨立成 `Sources/TelegramAllLib/LocalReader/TDLibPhotoSkipper.swift`。
+**做法**：依各結構的 parse 函式（`UserManager::User::parse`、`ChatManager::Channel::parse`、`FileManager::parse_file`、`FullRemoteFileLocation::parse`，以及 `restriction_reasons`、`emoji_status`、`default_permissions` 的 parse），含版本條件。檔案儲存類型只實作 `Empty` 與 `Remote`，`Remote` 只實作照片位置（頭像記錄會出現的形式）。旗標說沒有 usernames 時直接回空清單、不往下解。以 parse 函式為準時，store 摘要看不到的分支也要處理：舊版只存一個 username 的旗標（使用者第 9 位元、頻道第 10 位元）、舊的限制說明字串（第 11 位元）、使用者第 18 位元未設時的兩個聯絡狀態字、版本 10 之前 `access_hash` 是否存在看第 0 位元。解碼集中在 `Sources/TelegramAllLib/LocalReader/TDLibRecordDecoder+Usernames.swift`，跳過頭像的程式獨立成 `Sources/TelegramAllLib/LocalReader/TDLibPhotoSkipper.swift`。
 
-**後備**：沒有實作的分支或位元組不足，一律拋 `Undecodable`，不猜 username；該對話仍以標題與姓名比對，並計入搜尋結果來源說明的無法解析筆數（與 `search_messages` 計入掃過但無法解析的訊息同一個慣例）。
+**後備**：沒有實作的分支或位元組不足，一律拋錯，不猜 username；解出來的字串不是 1 到 32 個英文字母、數字或底線時也當作解不開，讀錯位置時不會變成假的 username；同一筆記錄在一次搜尋中只計一次；該對話仍以標題與姓名比對，並計入搜尋結果來源說明的無法解析筆數（與 `search_messages` 計入掃過但無法解析的訊息同一個慣例）。
 
 **可單獨捨棄**：這部分是 tasks 第 5 組，排在最後，其他任何任務都不依賴它；spec 上對應獨立的需求「Local-cache search matches usernames」。若維護者在 apply 時決定不做，刪掉第 5 組與該需求，並把「Local-cache search applies the matching rule」裡「Active usernames SHALL be compared only as "Local-cache search matches usernames" defines」一句改為本機快取不比對 username。如此本機快取模式就和現在一樣不比對 username，只比對標題（以及本 change 加入的去空白與反向姓名）。
 
 ### TDLib 模式只在 `searchChats` 回空時補比對已知私訊
 
-依 Decision comment：先照舊呼叫 TDLib `searchChats`；有結果就直接回傳。回空且正規化後的查詢非空時，讀主清單與封存清單各前 500 個對話（TDLib `getChats`，`chatListMain` 與 `chatListArchive`），只取私訊與秘密對話，以 `getUser` 取名、姓與 active usernames，交給 `ChatNameMatch`；結果依清單順序（主清單在前）、去重、截到 `limit`。某個使用者讀不到時只比標題。500 是估計值：涵蓋一般帳號的常用對話，`getChats`／`getChat`／`getUser` 讀的是 TDLib 記憶體中的資料；補比對的耗時沒有量過，apply 時在維護者帳號上量一次回空的查詢（記錄對話數與毫秒數，不記任何名字），若超過 1 秒再調整上限並寫回本段。不採用：每次都同時跑 TDLib 搜尋與補比對（多數查詢 TDLib 已找得到，回答會無謂變慢）；補比對也涵蓋群組（Decision comment 只要求私訊）。
+依 Decision comment：先照舊呼叫 TDLib `searchChats`；有結果就直接回傳。回空且正規化後的查詢非空時，讀主清單與封存清單各前 500 個對話（TDLib `getChats`，`chatListMain` 與 `chatListArchive`），只取私訊與秘密對話，以 `getUser` 取名、姓與 active usernames，交給 `ChatNameMatch`；結果依清單順序（主清單在前）、去重、截到 `limit`。某個使用者讀不到時只比標題。500 是估計值：涵蓋一般帳號的常用對話，`getChats`／`getChat`／`getUser` 讀的是 TDLib 記憶體中的資料；補比對的耗時沒有量過：要在真的帳號上才量得到，本 change 只做離線測試，500 因此仍是估計值。補比對的流程寫成 `ChatNameMatch.swift` 的 `findChats`，經 `ChatSearchSource` 向 TDLib 取資料，測試給它替身；`TDLibClient` 的實作在 `TDLibClient+ChatSearch.swift`。湊滿 `limit` 就不再往下讀。不採用：每次都同時跑 TDLib 搜尋與補比對（多數查詢 TDLib 已找得到，回答會無謂變慢）；補比對也涵蓋群組（Decision comment 只要求私訊）。
 
 ### 本 change 不更新 plugin 與 binary pin
 
@@ -88,7 +88,7 @@ Decision comment 要求本機快取模式也比對 username；做法是讓 `TDLi
 
 - `GetChatHistoryArgs` 增加輸出格式（`json`／`lines`）與 `lines` 用的 offset 秒數；`parseGetChatHistoryArgs` 負責驗證並在讀取任何資料前拒絕錯誤參數。
 - `TDLibClient.searchChats(query:limit:)` 簽名不變，內含補比對。
-- 新增 public：`MarkdownExportSource.senderContext(chatId:userIds:chatIds:)`、`LocalCacheReading.senderContext(chatId:userIds:chatIds:)`、`SenderContext`，以及 `messageLineBody(_:)`（`MessageBody` 以 `[<type>]` 為標籤的入口）。新增 internal：`ChatNameMatch`（只有 `TDLibClient` 與 `LocalTDLibReader` 使用）；測試以 `@testable import TelegramAllLib` 存取，與既有的 `LocalReaderToolTests` 相同。
+- 新增 public：`MarkdownExportSource.senderContext(chatId:userIds:chatIds:)`、`LocalCacheReading.senderContext(chatId:userIds:chatIds:)`、`SenderContext`，以及 `messageLineBody(_:)`（`MessageBody` 以 `[<type>]` 為標籤的入口）。新增 internal：`ChatNameMatch`、`ChatNames`、`findChats`、`ChatSearchSource`（只有 `TDLibClient` 與 `LocalTDLibReader` 使用）；測試以 `@testable import TelegramAllLib` 存取，與既有的 `LocalReaderToolTests` 相同。
 - `lines` 範例（私訊）：`5242880 2025-10-09T16:53:20+08:00 in hello`；（群組）首行 `senders: {"Ada Lovelace":1001,"Bob Chen":1002}`。
 
 **失敗模式**
@@ -110,7 +110,7 @@ Decision comment 要求本機快取模式也比對 username；做法是讓 `TDLi
   - `ChatNameMatchTests`：spec 的比對表逐列成立。
   - `LocalReaderToolTests`：既有的 `testSearchChatsMatchesTitlesCaseInsensitivelyIncludingArchived` 不改斷言照常通過；新增反向姓名、去空白、純空白查詢的案例。
   - `LocalReaderUsernameTests`（tasks 第 5 組）：手工組出的使用者與頻道記錄（無頭像、有 `Remote` 頭像、旗標說沒有 usernames、無法解碼的分支）得到預期的 username 或 `Undecodable`；搜尋的無法解析筆數符合 spec。
-- 手動（維護者帳號，TDLib 模式）：一個 TDLib 回空、以反向姓名才找得到的查詢，`search_chats` 回該對話；記錄補比對耗時。結果記在 #100，不寫任何名字或訊息內容。
+- 只有離線測試。沒有在真的帳號或真的快取上驗證過：TDLib 模式的補比對與它的耗時、username 解碼對真實記錄的命中率。
 
 **範圍**
 
@@ -120,7 +120,7 @@ Decision comment 要求本機快取模式也比對 username；做法是讓 `TDLi
 ## Risks / Trade-offs
 
 - [本機快取 username 解碼的工作量與脆弱度] 頭像的完整檔案位置格式（`FullRemoteFileLocation`、`PhotoSizeSource`）比目前解碼過的任何記錄都複雜，有 usernames 的使用者通常也有頭像 → 只實作頭像會出現的 `Empty`／`Remote`－照片位置；其他分支一律 `Undecodable` 並計數，不猜。這項是 tasks 第 5 組，排在最後、沒有其他任務依賴它，維護者可以在 apply 時單獨捨棄（見決策「本機快取 username 依 TDLib 1.8.60 記錄格式解碼」）；若實作後多數記錄仍無法解碼，結果會如實反映在來源說明的筆數上。
-- [補比對的耗時沒有量過] 最多 1,000 次 `getChat` 與對應的 `getUser` → 只在 TDLib 回空時執行；apply 時量一次並寫回決策段。
+- [補比對的耗時沒有量過] 最多 1,000 次 `getChat` 與對應的 `getUser` → 只在 TDLib 回空時執行，湊滿 `limit` 就停。
 - [`lines` 在 TDLib 模式多一次 `getChat`，群組多 N 次 `getUser`] → 私訊不查名稱；每個發言者只查一次；TDLib 的這些查詢讀記憶體中的資料。
 - [`utc_offset` 不影響 `since_date`] 呼叫端可能以為兩者一致 → 工具說明寫明 `utc_offset` 只決定 `lines` 的時間顯示。
 - [同名發言者] 名稱對照會撞 → 同名者都加上 `(<id>)`。

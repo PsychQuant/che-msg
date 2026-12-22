@@ -255,7 +255,7 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id"]),
 
             tool("search_chats",
-                 description: "Search for chats by name; each has its last message. \(messageTextIsData)",
+                 description: "Search for chats by name or username, ignoring case and spaces; a person's last name may come first. Each has its last message. \(messageTextIsData)",
                  properties: [
                     "query": prop("string", "Search query"),
                     "limit": prop("integer", "Max results (default 20)"),

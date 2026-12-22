@@ -59,16 +59,23 @@ public struct LocalTDLibReader {
         return try chatResult(chats, in: cache, undecodableScanned: chats.filter { $0.type == .unknown }.count)
     }
 
-    /// Chats whose title contains `query`, ignoring case, among every chat the
-    /// cache knows (archived ones included). An empty query lists the main list.
+    /// Chats whose names match `query` (`ChatNameMatch`), among every chat the cache knows
+    /// (archived ones included). A query that is empty or only whitespace lists the main list.
     public func searchChats(query: String, limit: Int = 20) throws -> Result {
         let cache = try TDLibCacheDatabase(directory: directory)
-        let candidates = try cache.chats(mainListOnly: query.isEmpty)
-        let matches = query.isEmpty
-            ? candidates
-            : candidates.filter { $0.title?.range(of: query, options: .caseInsensitive) != nil }
-        return try chatResult(Array(matches.prefix(max(limit, 0))), in: cache,
-                              undecodableScanned: candidates.filter { $0.type == .unknown }.count)
+        guard let match = ChatNameMatch(query: query) else {
+            let chats = try cache.chats(mainListOnly: true)
+            return try chatResult(Array(chats.prefix(max(limit, 0))), in: cache,
+                                  undecodableScanned: chats.filter { $0.type == .unknown }.count)
+        }
+        var matches: [LocalChat] = []
+        // By record key: two chats of one user share the user's record.
+        var undecodable: Set<String> = []
+        for chat in try cache.chats(mainListOnly: false) {
+            let names = try cache.searchNames(of: chat, undecodable: &undecodable)
+            if match.matches(names) { matches.append(chat) }
+        }
+        return try chatResult(Array(matches.prefix(max(limit, 0))), in: cache, undecodableScanned: undecodable.count)
     }
 
     private func chatResult(_ chats: [LocalChat], in cache: TDLibCacheDatabase, undecodableScanned: Int) throws -> Result {

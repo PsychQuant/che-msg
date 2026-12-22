@@ -218,7 +218,14 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 |------|-------------|
 | `get_chats` | List recent conversations |
 | `get_chat` | Get details about a chat |
-| `search_chats` | Search chats by name |
+| `search_chats` | Search chats by [name or username](#how-search_chats-matches) |
+
+#### How search_chats matches
+
+A chat matches when its title, or an active username of the chat or of the person in it, contains the query. Case and spaces do not matter, and a person can be typed with the last name first: `Chen Bob`, `chenbob` and `BOBCHEN` all find a private chat with Bob Chen ([#100](https://github.com/PsychQuant/che-msg/issues/100)). One leading `@` of the query is left out when it is compared with usernames. A group's title has only the order it is written in.
+
+- **In TDLib mode** TDLib searches first, by its own rules. Only when it finds nothing does the server apply the rule above, to the private and secret chats among the first 500 chats of the main list and of the archive; groups and channels are not added there. It asks TDLib for each of those chats and its user, so a search that finds nothing takes longer. A query of only spaces gets TDLib's own answer.
+- **From the local cache** the rule applies to every chat the cache knows, groups and channels included, and a query that is empty or only spaces lists the main chat list. A record whose username part the reader cannot decode is still compared by title and name, and is counted under `undecodable records` in the `source: local-cache` item: when that number is not 0, a search by username can miss a chat.
 
 ### Messages (7)
 

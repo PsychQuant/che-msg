@@ -5,7 +5,8 @@ import Foundation
 ///
 /// Each record is TDLib's log event serialization: an int32 version (the
 /// `Version` enum value current when the record was written), then the fields
-/// of the object's `store()`. Only the fields up to the name are read. A record
+/// of the object's `store()`. Only the fields up to the name are read here;
+/// `TDLibRecordDecoder+Usernames.swift` reads further, for the usernames. A record
 /// that ends early, carries a version newer than TDLib 1.8.60, or has a name
 /// that is not UTF-8 throws `Undecodable`.
 enum TDLibRecordDecoder {
@@ -30,12 +31,18 @@ enum TDLibRecordDecoder {
     /// flag word from `AddUserFlags2`, `first_name`, `last_name`.
     static func userName(_ record: [UInt8]) throws -> (first: String, last: String) {
         var reader = TLReader(record)
+        let user = try readUser(&reader)
+        return (user.first, user.last)
+    }
+
+    /// As far as `last_name`; `reader` is then at the field after it.
+    static func readUser(_ reader: inout TLReader) throws -> (version: Int32, flags: UInt32, first: String, last: String) {
         let version = try readVersion(&reader)
         let flags = try reader.uint32()
         if version >= addUserFlags2 { _ = try reader.uint32() }
         let first = try utf8(reader.string())
         let last = try isSet(flags, 8) ? utf8(reader.string()) : ""
-        return (first, last)
+        return (version, flags, first, last)
     }
 
     /// `ChatManager::Chat::store`: flags, then `title`.
@@ -51,12 +58,18 @@ enum TDLibRecordDecoder {
     /// user's participant status when `use_new_rights`, `access_hash`, `title`.
     static func channel(_ record: [UInt8]) throws -> (title: String, isMegagroup: Bool) {
         var reader = TLReader(record)
+        let channel = try readChannel(&reader)
+        return (channel.title, isSet(channel.flags, 7))
+    }
+
+    /// As far as `title`; `reader` is then at the field after it.
+    static func readChannel(_ reader: inout TLReader) throws -> (version: Int32, flags: UInt32, title: String) {
         let version = try readVersion(&reader)
         let flags = try reader.uint32()
         if isSet(flags, 29) { _ = try reader.uint32() }
         if isSet(flags, 12) { try skipParticipantStatus(&reader, version: version) }
         _ = try reader.int64()
-        return (try utf8(reader.string()), isSet(flags, 7))
+        return (version, flags, try utf8(reader.string()))
     }
 
     /// `UserManager::SecretChat::store`: flags, `access_hash`, `user_id`
@@ -91,5 +104,5 @@ enum TDLibRecordDecoder {
         return text
     }
 
-    private static func isSet(_ flags: UInt32, _ bit: UInt32) -> Bool { flags & (1 << bit) != 0 }
+    static func isSet(_ flags: UInt32, _ bit: UInt32) -> Bool { flags & (1 << bit) != 0 }
 }
