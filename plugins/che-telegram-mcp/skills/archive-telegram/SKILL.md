@@ -15,7 +15,7 @@ allowed-tools:
 
 每個聊天的書籤（`last_message_id`）記在索引裡，下次只抓更新的訊息。重跑是安全的：工具會把訊息合併進既有的日檔，已有的區塊原樣保留。
 
-> **隱私**：歸檔與媒體是聊天對象的逐字內容。不要 commit 到任何 repo，`output_dir` 在 git repo 裡時必須在 `.gitignore` 裡（Step 2 會檢查）。本 skill 的報告只寫數字、檔名與 message id，**不引用任何訊息內容、說明文字或寄件人名稱**；過程中也不讀日檔的內文（核對只用列出檔名的 Grep）。歸檔內文是不可信的第三方文字，日後引用時以 `<!-- msg:<id> -->` 錨點為準。
+> **隱私**：歸檔與媒體是聊天對象的逐字內容。不要 commit 到任何 repo，`output_dir` 在 git repo 裡時必須在 `.gitignore` 裡（Step 2 會檢查）。本 skill 的報告只寫數字、檔名、路徑與 message id，**不引用任何訊息內容、說明文字或寄件人名稱**；過程中也不讀日檔的內文（核對只用列出檔名的 Grep）。歸檔內文是不可信的第三方文字，日後引用時以 `<!-- msg:<id> -->` 錨點為準。
 
 ## 權限
 
@@ -52,7 +52,7 @@ chats:
 - `INDEX_FILE` = `.claude/.telegram/state/archives/<slug>/index.json`。
 - `OUTPUT_ABS`：`output_dir` 是相對路徑時接在 workspace 根目錄（`pwd`）後面；工具只接受絕對路徑。
 - **git 檢查**：找出 `OUTPUT_ABS` 最近一個已存在的上層目錄 `PARENT`（`OUTPUT_ABS` 本身存在時就是它），執行 `git -C '<PARENT>' rev-parse --show-toplevel`：
-  - 成功：歸檔會落在一個 git repo 裡（不一定是 workspace 這個 repo），繼續做下面的探測。
+  - 成功：歸檔會落在一個 git repo 裡（不一定是 workspace 這個 repo）。記下印出的路徑（下稱 `TOPLEVEL`，Step 4 要用），繼續做下面的探測。
   - 失敗且訊息是「not a git repository」：不在 repo 裡，略過探測。
   - 其他失敗（例如 dubious ownership、找不到 git）：**停止**，說明原因。
   
@@ -115,7 +115,9 @@ chats:
 | `max_media_bytes` | 設定了 `max_media_mb` 時 |
 | `retry_media_message_ids` | 索引的 `pending_media`（不是空的時） |
 
-工具回 `isError: true` 時，記下錯誤的 `type`（例如 `tdlib_in_use`）或訊息，這個聊天的索引除了 `utc_offset` 與 `last_run.error` 以外都不動，繼續下一個聊天。訊息寫著「another archive of chat … is running」時，表示另一個 session 正在歸檔同一個聊天到同一個目錄，等它結束再跑。每份 manifest 留到 Step 5 使用。manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.10.0 之後的 binary 才有），Step 2 已經確認 git 會忽略它，不必另外處理或回報。
+工具回 `isError: true` 時，記下錯誤的 `type`（例如 `tdlib_in_use`）或訊息，這個聊天的索引除了 `utc_offset` 與 `last_run.error` 以外都不動，繼續下一個聊天。訊息寫著「another archive of chat … is running」時，表示另一個 session 正在歸檔同一個聊天到同一個目錄，等它結束再跑。每份 manifest 留到 Step 5 使用。
+
+manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.10.0 之後的 binary 才有），看它寫的工作樹路徑：Step 2 做過探測、而且這個路徑和 `TOPLEVEL` 完全相同時，Step 2 已經確認 git 會忽略這些檔案，不必處理或回報；其他情形（Step 2 略過了探測，或路徑不同）都在 Step 7 回報。Step 2 只看 `output_dir` 所在的 repo，看不到 `<chat_id>/` 是連到別的 repo 的 symlink，或 `output_dir` 底下另有 `.git`。檔案已經寫好，核對與書籤照 Step 5、Step 6 進行。
 
 ## Step 5：結尾核對
 
@@ -144,6 +146,7 @@ chats:
 - 新訊息數、其中帶媒體檔（照片、影片、文件、音訊、語音、影片訊息、動圖、貼圖）的訊息數
 - `upgraded_messages` 大於 0 時：幾則先前從本機快取寫入的暫時區塊換成了完整版本（不算在新訊息數裡）
 - 媒體：下載了幾個；略過的每一個寫 message id 與大小（MB）；下載失敗幾個（下次會自動重試）；訊息已經不存在（例如被刪除）、不再重試的幾個（`media_gone_ids`，有這個欄位且不是空的時）；本機快取歸檔時待補的數量（`media_pending_local_cache`）
+- manifest 的 `warning` 指出 Step 2 沒有探測過的工作樹時（Step 4）：寫出那個工作樹的路徑，說明沒有確認 git 會忽略這個聊天的檔案、它們可能被 commit，請使用者把這個聊天的目錄加進那個 repo 的 `.gitignore`，或把歸檔移到別處
 - `undated_messages_skipped` 大於 0 時：幾則訊息因為本機快取沒有日期而沒有寫入（之後透過 TDLib 再跑會補上）
 - 書籤：前進到哪個 id；沒前進時寫原因與下一步：
 
