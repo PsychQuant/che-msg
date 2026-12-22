@@ -392,11 +392,11 @@ The Markdown file produced by `dump_chat_to_markdown` SHALL conform to the follo
 - **WHEN** `dump_chat_to_markdown` is answered from TDLib's local cache and the chat holds messages of type `other`
 - **THEN** each gets the label its `content_type` gives, without a detail, and `[other]` when the reader gives no `content_type`
 
-##### Example: a cached contact and a cached dice
+##### Example: a cached contact, a cached dice and a hidden topic
 
-- **GIVEN** the cache holds a message whose internal content type is 8 (`Contact`) in one chat and one whose internal content type is 41 (`Dice`) in another
+- **GIVEN** the cache holds, each in a chat of its own, a `Contact` message, a `Dice` message whose flag word is 0, and a `TopicEdit` message whose flag word is 0
 - **WHEN** each chat is dumped from the local cache
-- **THEN** the bodies are exactly `[contact]` and `[other]`
+- **THEN** the bodies are exactly `[contact]`, `[dice]` and `[other]`
 
 #### Scenario: Day heading chronological order
 
