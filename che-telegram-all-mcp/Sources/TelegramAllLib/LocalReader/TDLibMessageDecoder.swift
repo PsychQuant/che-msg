@@ -8,7 +8,8 @@ import Foundation
 /// 1.8.60, a flag bit 1.8.60 does not define, or a disagreeing message id leaves
 /// only the table columns. After the prefix, the optional fields are skipped in
 /// `Message::parse` order up to the content, whose type and, for text messages,
-/// text are read; an `other` message keeps its TDLib constructor name when it has one. Fields the reader does not support (forward info, channel
+/// text are read; an `other` message gets its TDLib constructor name when the reader can tell it
+/// (`TDLibContentTypeNames`). Fields the reader does not support (forward info, channel
 /// comment info, restriction reasons, thread drafts) stop decoding where they
 /// start: the message keeps its prefix fields and its type is `unknown`.
 ///
@@ -22,9 +23,11 @@ enum TDLibMessageDecoder {
     /// type in TDLib 1.8.60.
     static let newestContentType: Int32 = 85
 
-    static func message(chatId: Int64, messageId: Int64, senderColumn: Int64?, data: [UInt8]) -> LocalMessage {
+    /// `isBroadcastChannel` as in `TDLibContentTypeNames.storedRecordName`.
+    static func message(chatId: Int64, messageId: Int64, senderColumn: Int64?, data: [UInt8],
+                        isBroadcastChannel: () -> Bool? = { nil }) -> LocalMessage {
         let sender = senderColumn.flatMap(sender(fromColumn:))
-        let record = decode(data)
+        let record = decode(data, isBroadcastChannel: isBroadcastChannel)
         guard record.messageId == messageId else {
             return LocalMessage(id: messageId, chatId: chatId, date: nil, sender: sender,
                                 isOutgoing: nil, type: .unknown, text: nil)
@@ -53,12 +56,12 @@ enum TDLibMessageDecoder {
 
     /// Decodes as far as the data allows. A record whose prefix cannot be read
     /// comes back empty.
-    static func decode(_ data: [UInt8]) -> Record {
+    static func decode(_ data: [UInt8], isBroadcastChannel: () -> Bool? = { nil }) -> Record {
         var reader = TLReader(data)
         guard let prefix = try? readPrefix(&reader) else { return Record() }
         var record = Record(messageId: prefix.messageId, date: prefix.date, isOutgoing: prefix.isOutgoing,
                             senderUserId: prefix.senderUserId)
-        try? readContent(&reader, after: prefix, into: &record)
+        try? readContent(&reader, after: prefix, into: &record, isBroadcastChannel: isBroadcastChannel)
         return record
     }
 
@@ -98,7 +101,8 @@ enum TDLibMessageDecoder {
         return Prefix(version: version, flags: words, messageId: messageId, senderUserId: senderUserId, date: date)
     }
 
-    private static func readContent(_ r: inout TLReader, after p: Prefix, into record: inout Record) throws {
+    private static func readContent(_ r: inout TLReader, after p: Prefix, into record: inout Record,
+                                    isBroadcastChannel: () -> Bool?) throws {
         let (f1, f2, f3) = (p.flags[0], p.flags[1], p.flags[2])
         if isSet(f1, 11) { _ = try r.int32() }                    // edit_date
         if isSet(f1, 28) { _ = try r.int32() }                    // send_date
@@ -139,7 +143,10 @@ enum TDLibMessageDecoder {
         guard let kind = kind(forContentType: contentType) else { throw Stop() }
         guard kind == .text else {
             record.kind = kind
-            if kind == .other { record.contentType = TDLibContentTypeNames.apiName(forContentType: contentType) }
+            guard kind == .other else { return }
+            record.contentType = try TDLibContentTypeNames.apiName(forContentType: contentType)
+                ?? TDLibContentTypeNames.storedRecordName(forContentType: contentType, version: p.version, &r,
+                                                          isBroadcastChannel: isBroadcastChannel)
             return
         }
         if p.version >= addMessageTextFlags { _ = try r.uint32() }

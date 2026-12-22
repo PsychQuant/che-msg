@@ -105,7 +105,7 @@ final class LocalReaderContentTypeTests: XCTestCase {
                 XCTAssertNil(object["content_type"], "content type \(contentType) has a named type and no content_type")
             } else if Self.payloadDependent.contains(contentType) {
                 XCTAssertEqual(type, "other", "content type \(contentType)")
-                XCTAssertNil(object["content_type"], "content type \(contentType) has more than one constructor")
+                XCTAssertNil(object["content_type"], "content type \(contentType) has more than one constructor, and the record does not say which")
             } else {
                 XCTAssertEqual(type, "other", "content type \(contentType)")
                 XCTAssertEqual(name, Self.expectedNames[contentType], "content type \(contentType)")
@@ -144,13 +144,6 @@ final class LocalReaderContentTypeTests: XCTestCase {
                        #"[{"chat_id":777,"content_type":"messageContact","date":1760000000,"id":5242880,"is_outgoing":false,"sender":{"type":"user","user_id":1001},"type":"other"}]"#)
     }
 
-    // spec-example: telegram-local-reader / a payload-dependent content type is omitted
-    func testAPayloadDependentContentTypeIsOmitted() {
-        let object = decoded(41)
-        XCTAssertEqual(object["type"] as? String, "other")
-        XCTAssertNil(object["content_type"])
-    }
-
     // spec-example: telegram-local-reader / a cached audio message
     func testACachedAudioMessage() async throws {
         let reader = try reader(contentType: 2)
@@ -162,16 +155,6 @@ final class LocalReaderContentTypeTests: XCTestCase {
         let markdown = try String(contentsOf: output, encoding: .utf8)
         XCTAssertTrue(markdown.contains(" Ada Lovelace**：\n[audio]\n"), markdown)
         XCTAssertFalse(markdown.contains("[other]"), markdown)
-    }
-
-    // spectra-scenario: telegram-history-export / Message of type other from the local cache / a cached contact and a cached dice
-    func testACacheDumpLabelsAContactAndNotADice() async throws {
-        for (contentType, body) in [(Int32(8), "[contact]"), (41, "[other]")] {
-            let output = try LocalReaderFixture.copy(for: self).appendingPathComponent("chat.md")
-            _ = try await reader(contentType: contentType).dumpChatToMarkdown(chatId: 777, outputPath: output.path)
-            let markdown = try String(contentsOf: output, encoding: .utf8)
-            XCTAssertTrue(markdown.contains(" Ada Lovelace**：\n\(body)\n"), markdown)
-        }
     }
 
     // spec-example: telegram-chat-archive / cached audio counts as pending media
