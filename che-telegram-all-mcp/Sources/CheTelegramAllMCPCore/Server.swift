@@ -264,7 +264,7 @@ public final class CheTelegramAllMCPServer {
 
             // Message Operations
             tool("get_chat_history",
-                 description: "Get message history from a chat",
+                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers).",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "limit": prop("integer", "Max messages to return (default 50)"),
@@ -330,7 +330,7 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
             tool("search_messages",
-                 description: "Search for messages within a chat",
+                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers).",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "query": prop("string", "Search query"),

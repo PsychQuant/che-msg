@@ -5,9 +5,19 @@ import TDLibKit
 ///
 /// TDLibKit generates each case from the TL constructor of the same name, so the case label is the
 /// name TDLib uses; a case with a payload reflects as one child labelled with it, a case without one
-/// prints as its name.
+/// prints as its name. Anything else gives `unknown`: a value that is not an enum case, or a name
+/// that is not shaped like one, could be printed payload, such as a contact's phone number (#123).
 func tdlibConstructorName<Value>(_ value: Value) -> String {
-    Mirror(reflecting: value).children.first?.label ?? String(describing: value)
+    let mirror = Mirror(reflecting: value)
+    guard mirror.displayStyle == .enum else { return "unknown" }
+    let name = mirror.children.first.map { $0.label ?? "" } ?? String(describing: value)
+    return isTDLibConstructorName(name) ? name : "unknown"
+}
+
+/// True when `name` is an ASCII lower-case letter followed by nothing but ASCII letters and digits.
+func isTDLibConstructorName(_ name: String) -> Bool {
+    guard let first = name.unicodeScalars.first, ("a"..."z").contains(first) else { return false }
+    return name.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) }
 }
 
 /// The fields of a message whose content `messageToDict` does not map (its `type` is `other`):
@@ -25,7 +35,7 @@ func unmappedContentFields(_ content: MessageContent) -> [String: Any] {
         if message.contact.userId != 0 { fields["contact_user_id"] = message.contact.userId }
     case .messageDice(let dice):
         fields["emoji"] = dice.emoji
-        fields["value"] = dice.value
+        if dice.value != 0 { fields["value"] = dice.value }   // 0: no final state yet
     case .messageCall(let call):
         fields["duration"] = call.duration
         fields["is_video"] = call.isVideo

@@ -249,19 +249,19 @@ In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing`
 | `poll` | `question`, `options` |
 | `other` | `content_type`, and the fields below for seven kinds |
 
-`other` is every TDLib message content not listed above. `content_type` is its TDLib constructor name, such as `messageContact`, `messageStory` or `messageScreenshotTaken` ([#117](https://github.com/PsychQuant/che-msg/issues/117)). Seven kinds also say what is in them:
+`other` is every TDLib message content not listed above. `content_type` is its TDLib constructor name, such as `messageContact`, `messageStory` or `messageScreenshotTaken` ([#117](https://github.com/PsychQuant/che-msg/issues/117)), or `unknown` if the name cannot be read. Seven kinds also say what is in them:
 
 | `content_type` | Fields |
 |----------------|--------|
-| `messageContact` | `contact_name`, `contact_user_id` when TDLib knows it (no phone number or vCard in the message; `get_user` on that id may return a number, depending on the contact's privacy settings) |
-| `messageDice` | `emoji`, `value` |
+| `messageContact` | `contact_name`, `contact_user_id` when TDLib knows it (no phone number or vCard in the message) |
+| `messageDice` | `emoji`, and `value` once the dice has its final state |
 | `messageCall` | `duration` (seconds), `is_video`, `discard_reason` (e.g. `callDiscardReasonMissed`); the direction is `is_outgoing` |
 | `messageStory` | `story_poster_chat_id`, `story_id`, `via_mention` |
 | `messageVenue` | `title`, `address`, `latitude`, `longitude` |
 | `messageAnimatedEmoji` | `emoji` |
 | `messagePinMessage` | `pinned_message_id` when TDLib knows it |
 
-`download_message_media` on a message without a file says which type it is (`message 5 is messageContact, which has no media file to download`). Answers from the local cache, while another process holds TDLib, carry `id`, `chat_id` and `type`, plus each of `date`, `sender`, `is_outgoing` and `text` that the reader could read; `type` is `unknown` when it could not read as far as the content. An `other` message there carries `content_type` for most kinds, but none of the extra fields of the seven kinds above ([#118](https://github.com/PsychQuant/che-msg/issues/118); [Several sessions](#several-sessions-060) lists the exceptions).
+`download_message_media` on a message without a file it downloads says which type it is (`message 5 is messageContact, which has no media file this tool downloads`). Answers from the local cache, while another process holds TDLib, carry `id`, `chat_id` and `type`, plus each of `date`, `sender`, `is_outgoing` and `text` that the reader could read; `type` is `unknown` when it could not read as far as the content. An `other` message there carries `content_type` for most kinds, but none of the extra fields of the seven kinds above ([#118](https://github.com/PsychQuant/che-msg/issues/118); [Several sessions](#several-sessions-060) lists the exceptions).
 
 ### Group Management (7)
 

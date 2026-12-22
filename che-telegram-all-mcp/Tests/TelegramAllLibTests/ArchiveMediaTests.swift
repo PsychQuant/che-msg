@@ -232,7 +232,7 @@ final class ArchiveMediaTests: XCTestCase {
         } catch let error as ArchiveMedia.DownloadError {
             XCTAssertEqual(error, .noFile(messageId: 2, contentType: "messageContact"))
             XCTAssertEqual(error.localizedDescription,
-                           "message 2 is messageContact, which has no media file to download")
+                           "message 2 is messageContact, which has no media file this tool downloads")
         }
         XCTAssertEqual(downloader.downloads, [])
     }
@@ -252,10 +252,30 @@ final class ArchiveMediaTests: XCTestCase {
         }
     }
 
-    // #117: without a content type the error keeps its earlier wording.
-    func testNoFileWithoutContentTypeKeepsItsWording() {
+    // spectra-scenario: telegram-chat-archive / Text message / a text message and a shared contact
+    func testDownloadOneErrorsNameTextAndContact() async throws {
+        let root = scratch()
+        let downloader = FakeDownloader(cache: root.appendingPathComponent("cache"))
+        var contact = ChatArchiverTests.msg(2, 0, type: "other")
+        contact["content_type"] = "messageContact"
+        downloader.messages = [1: ChatArchiverTests.msg(1, 0), 2: contact]
+        var errors: [String] = []
+        for id: Int64 in [1, 2] {
+            do {
+                _ = try await ArchiveMedia.downloadOne(chatId: 777, messageId: id, outputDir: root, downloader: downloader)
+                XCTFail("expected an error")
+            } catch { errors.append(error.localizedDescription) }
+        }
+        XCTAssertEqual(errors, ["message 1 is text, which has no media file this tool downloads",
+                                "message 2 is messageContact, which has no media file this tool downloads"])
+        XCTAssertEqual(downloader.downloads, [])
+    }
+
+    // The message may carry a file this tool does not download (a game's, say), so neither wording
+    // says there is none (#123).
+    func testNoFileWithoutContentTypeSaysWhatTheToolDownloads() {
         XCTAssertEqual(ArchiveMedia.DownloadError.noFile(messageId: 3).localizedDescription,
-                       "message 3 has no media file to download")
+                       "message 3 has no media file this tool downloads")
     }
 
     func testDownloadOneFailureIsAnError() async throws {

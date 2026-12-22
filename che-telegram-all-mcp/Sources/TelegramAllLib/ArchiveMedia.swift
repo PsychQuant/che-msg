@@ -77,15 +77,16 @@ public enum ArchiveMedia {
     }
 
     public enum DownloadError: Error, LocalizedError, Equatable {
-        /// `contentType` is the message's `content_type`, else its `type` (#117).
+        /// `contentType` is the message's `content_type`, else its `type` (#117). The message may still
+        /// carry a file, such as a game's, that the archive does not download (#123).
         case noFile(messageId: Int64, contentType: String? = nil)
         case failed(messageId: Int64)
 
         public var errorDescription: String? {
             switch self {
             case .noFile(let id, let contentType?):
-                return "message \(id) is \(contentType), which has no media file to download"
-            case .noFile(let id, nil): return "message \(id) has no media file to download"
+                return "message \(id) is \(contentType), which has no media file this tool downloads"
+            case .noFile(let id, nil): return "message \(id) has no media file this tool downloads"
             case .failed(let id): return "downloading the media of message \(id) failed"
             }
         }

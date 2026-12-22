@@ -194,6 +194,6 @@ final class ArchiveToolTests: XCTestCase {
     func testTextMessageDownloadErrorIsAToolError() {
         let result = errorResultFromParse(ArchiveMedia.DownloadError.noFile(messageId: 1, contentType: "text"))
         XCTAssertEqual(result.isError, true)
-        XCTAssertTrue(texts(result).joined().contains("message 1 is text, which has no media file"), "\(texts(result))")
+        XCTAssertTrue(texts(result).joined().contains("message 1 is text, which has no media file this tool downloads"), "\(texts(result))")
     }
 }
