@@ -33,6 +33,10 @@ enum ToolText {
         switch error {
         case let .sessionInvalid(_, code):
             return "The Slack session for workspace \(name) is no longer valid (\(code)). \(importAgain(workspace))"
+        case let .rateLimited(seconds) where seconds > SlackWebClient.maxRetryAfterSeconds:
+            return "Slack is rate limiting workspace \(name) and asks for a longer wait than the "
+                + "\(SlackWebClient.maxRetryAfterSeconds) s this server waits before it retries; try again after "
+                + "\(seconds) s."
         case let .rateLimited(seconds):
             return "Slack is rate limiting workspace \(name) and the retries ran out; try again after \(seconds) s."
         case let .enterpriseRestricted(_, code):
@@ -42,6 +46,21 @@ enum ToolText {
             return "Slack returned an error for workspace \(name): \(code)."
         case let .network(description):
             return "Network error talking to Slack for workspace \(name): \(description)"
+        }
+    }
+
+    /// What a call that ended with `error` says: a `ToolFailure` its own
+    /// message, a `SlackError` its class's wording, an interrupted archive
+    /// its cause's and what is kept. Any other error is described by its
+    /// type only, since its text could quote a Slack answer.
+    static func failure(_ error: any Error, in workspace: SlackWorkspace) -> ToolFailure {
+        switch error {
+        case let failure as ToolFailure: return failure
+        case let error as SlackError: return ToolFailure(describe(error, in: workspace))
+        case let stopped as ArchiveInterrupted:
+            return ToolFailure(failure(stopped.cause, in: workspace).message + " " + stopped.kept)
+        case is CancellationError: return ToolFailure("The call for workspace \(label(workspace)) was cancelled.")
+        default: return ToolFailure("The call for workspace \(label(workspace)) failed (\(type(of: error))).")
         }
     }
 

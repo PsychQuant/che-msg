@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- README: what pre-approving the read tools means. Text that anyone in those conversations can write reaches Claude without a prompt, so the ask rules for `send_message` and `archive_conversation_to_markdown` matter most then; the Risks section and the pre-approval table say so, and the Archiving section says to keep `output_dir` out of every `.claude` directory ([#111](https://github.com/PsychQuant/che-msg/issues/111)).
+
 ## [0.1.1] - 2026-12-14
 
 ### Changed

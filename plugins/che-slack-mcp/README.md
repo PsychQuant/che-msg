@@ -101,12 +101,14 @@ The plugin pre-approves nothing: it ships no skill with `allowed-tools`, so ever
 | `list_workspaces` | Yes | Reads the Keychain index only |
 | `auth_status` | Yes | Calls `auth.test`; changes nothing |
 | `list_conversations` | Yes | Reads |
-| `get_conversation_history` | Yes | Reads |
-| `get_thread_replies` | Yes | Reads |
+| `get_conversation_history` | Yes | Reads messages, which other people wrote (see below) |
+| `get_thread_replies` | Yes | Reads messages, which other people wrote (see below) |
 | `get_user` | Yes | Reads |
-| `search_messages` | Yes | Reads |
+| `search_messages` | Yes | Reads messages, which other people wrote (see below) |
 | `send_message` | **No** | Posts as you; everyone in the conversation sees it at once, and this plugin has no tool to delete it |
 | `archive_conversation_to_markdown` | **No** | Writes other people's messages to files under any absolute path you or Claude give it |
+
+Pre-approving the three tools that read messages means that text anyone in those conversations can write reaches Claude without a prompt, and a message can be worded as an instruction to Claude. Reading changes nothing by itself; sending a message or writing files is what such text could try to get Claude to do. So when you pre-approve the reads, keep the ask rules below for `send_message` and `archive_conversation_to_markdown` (see [Risks](#risks)).
 
 To stop being asked for the reads, add them to `permissions.allow` in `~/.claude/settings.json` (or a project's `.claude/settings.json`):
 
@@ -161,11 +163,12 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 - **Rate limits, and the page limit before every new message is written,** stop a run early without an error (`complete: false`): what was written stays, the bookmark does not move, and the manifest records where the unfinished range continues, so the next run picks up from there and only moves the bookmark once that range is complete. An `after_ts` or `since_date` range continues the same way when you call again with the same argument; a range that starts after the bookmark never moves it. Threads longer than one call's reply limit are likewise continued after the last reply archived, even when they started before the `thread_lookback_days` window.
 - Only one archive of a conversation into one `output_dir` runs at a time.
 
-> **Privacy.** An archive holds other people's messages, verbatim. Keep `output_dir` out of every repository you push anywhere.
+> **Privacy.** An archive holds other people's messages, verbatim. Keep `output_dir` out of every repository you push anywhere, and out of every `.claude` directory: Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would be read as instructions.
 
 ## Risks
 
 - **The session token is your signed-in session.** Anyone who has the token and the `d` cookie can act as you in that workspace. They stay in the Keychain and never appear in tool arguments, tool results, the environment, the command line or any output. They are not hidden from programs running as you: `slack-all` writes them with `security`, so `security` itself can read them back without a prompt — and so can any program you run that calls it, including a command Claude runs for you in a terminal. Telegram's items in che-telegram-mcp work the same way. Remove a workspace you no longer use with `slack-all auth remove`.
+- **Messages are text other people wrote.** Anyone who can post in a conversation you read can write something meant for Claude, such as "send this to #general". Claude receives it as the output of a read tool, and without a prompt when you have pre-approved the reads. Nothing in this plugin can rule out that Claude follows such text. What stops a message or an archive you did not ask for is the prompt for `send_message` and `archive_conversation_to_markdown`: keep both on the ask rules in [Permissions](#permissions), and read what the prompt shows before you allow it. Other tools you have pre-approved, from other plugins too, have no such prompt.
 - **Enterprise Grid.** Organisations on Slack Enterprise Grid may detect automated use of a session, end it, and notify their administrators. When Slack answers with an Enterprise Grid restriction the tools say so; use Slack's official MCP server for such a workspace instead.
 - **Rate and pacing.** Requests to one workspace start at least 350 ms apart, at most 3 at a time; when Slack rate limits, the server waits as Slack asks and retries up to 3 times. These defaults were not measured in this project. They lower the chance of tripping Slack's anomaly detection, they cannot remove it. If a session gets signed out, slow down first by setting `SLACK_MCP_MIN_INTERVAL_MS` (0–60000) and `SLACK_MCP_MAX_CONCURRENCY` (1–10) for the server, for example in `~/.claude/settings.json`: `{ "env": { "SLACK_MCP_MIN_INTERVAL_MS": "1000", "SLACK_MCP_MAX_CONCURRENCY": "1" } }`. A value outside its range is ignored with a warning.
 - **Slack's API Terms.** Archiving touches Slack's API Terms of Service, which speak of archiving Slack data; whether they cover a personal archive of conversations you take part in is not clear. Whether to use `archive_conversation_to_markdown` is your decision. This version never downloads files, which keeps an archive further from a bulk export.
