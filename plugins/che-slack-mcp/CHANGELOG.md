@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A session that still runs an older plugin no longer replaces a newer `CheSlackMCP` in `~/bin` with the older one it pins. The wrapper downloads only when the installed version is older than the pin, or its record is missing or not a plain `x.y.z`; before, it downloaded whenever the two differed. Sessions started with plugin 0.1.1 or before keep the old behavior until they are restarted ([#149](https://github.com/PsychQuant/che-msg/issues/149)).
+
 ### Security
 - The wrapper installs a downloaded `CheSlackMCP` only when its sha256 equals the one the plugin pins for that version (`SHA256_PIN`, `SHA256_PIN_VERSION`). Before, any file the server sent was installed, recorded as the pinned version and started ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
 

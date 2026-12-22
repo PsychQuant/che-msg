@@ -10,11 +10,14 @@
 # Auto-upgrade, as in che-telegram-mcp:
 # - DESIRED_VERSION below pins the binary version this plugin expects.
 # - ~/bin/.CheSlackMCP.version records what the wrapper installed.
-# - With no binary installed, or when the one in ~/bin is not the pinned
-#   version, it downloads that release's asset (lib/download.sh, the same file
-#   as che-telegram-mcp's): in the background, never on the startup path;
-#   resumed when a transfer is cut off; one download at a time; and installed
-#   only if its sha256 matches the pin (PsychQuant/che-msg#107).
+# - With no binary installed, or when the one in ~/bin is older than the
+#   pinned version (or its record is missing or not x.y.z), it downloads that
+#   release's asset (lib/download.sh, the same file as che-telegram-mcp's): in
+#   the background, never on the startup path; resumed when a transfer is cut
+#   off; one download at a time; and installed only if its sha256 matches the
+#   pin (PsychQuant/che-msg#107).
+# - A binary newer than the pin is kept, so a session that still runs an older
+#   plugin does not put its version back (PsychQuant/che-msg#149).
 # - Builds under $HOME/Developer/... are never replaced.
 
 BINARY_NAME="CheSlackMCP"
@@ -97,10 +100,14 @@ INSTALLED_VERSION=$(read_version_record "$VERSION_FILE")
 if [[ -z "$BINARY" ]]; then
     NEED_DOWNLOAD=true
     REASON="binary not installed"
-elif [[ "$BINARY" == "$INSTALLED_BINARY" ]] && [[ "$INSTALLED_VERSION" != "$DESIRED_VERSION" ]]; then
+elif [[ "$BINARY" == "$INSTALLED_BINARY" ]] && ! version_at_least "$INSTALLED_VERSION" "$DESIRED_VERSION"; then
     # Only the copy in ~/bin is upgraded; other locations are left alone.
     NEED_DOWNLOAD=true
-    REASON="plugin wants v${DESIRED_VERSION}, installed is v${INSTALLED_VERSION:-unknown}"
+    if [[ "$INSTALLED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        REASON="plugin wants v${DESIRED_VERSION}, installed is v${INSTALLED_VERSION}"
+    else
+        REASON="plugin wants v${DESIRED_VERSION}, and the version record is missing or not x.y.z"
+    fi
 fi
 
 # An installed binary is started at once; the version downloaded is used from
