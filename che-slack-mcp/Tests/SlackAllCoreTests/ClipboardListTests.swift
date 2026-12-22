@@ -33,7 +33,8 @@ struct ClipboardListTests {
         let keychain = MemoryKeychain()
         let transport = TokenTransport([Fake.alphaToken: Fake.authTestOK(team: "T01", user: "U01")])
         let terminal = ScriptedTerminal(clipboard: clipboard, copies: copies)
-        let command = SlackAuthImport(store: SlackCredentialStore(reader: keychain, writer: keychain),
+        let scratchLock = ScratchLock()
+        let command = SlackAuthImport(store: SlackCredentialStore(reader: keychain, writer: keychain), indexLock: scratchLock.lock,
                                       client: fakeClient(transport), clipboard: clipboard, terminal: terminal)
         var results: [SlackImportResult]?
         var thrown: (any Error)?

@@ -13,6 +13,8 @@ import Testing
 /// in `DesktopImportTests`.
 @Suite("An import whose index would not fit one Keychain write")
 struct IndexPrecheckTests {
+    let scratchLock = ScratchLock()
+
     struct Run {
         let results: [SlackImportResult]?
         let terminal: ScriptedTerminal
@@ -25,7 +27,7 @@ struct IndexPrecheckTests {
     func runImport(_ keychain: MemoryKeychain, list: String, transport: TokenTransport) async -> Run {
         let clipboard = FakeClipboard()
         let terminal = ScriptedTerminal(clipboard: clipboard, copies: [list, Fake.cookie])
-        let command = SlackAuthImport(store: SlackCredentialStore(reader: keychain, writer: keychain),
+        let command = SlackAuthImport(store: SlackCredentialStore(reader: keychain, writer: keychain), indexLock: scratchLock.lock,
                                       client: fakeClient(transport), clipboard: clipboard, terminal: terminal)
         do {
             return Run(results: try await command.run(), terminal: terminal, clipboard: clipboard, error: nil)
@@ -154,6 +156,32 @@ struct IndexPrecheckTests {
         #expect(overTransport.requests.isEmpty)
     }
 
+    // MARK: - After auth.test
+
+    /// spectra-scenario: slack-credentials / Index that fits only before verification / a longer domain from auth.test no longer fits
+    @Test("an index that fits with the copied domains but not with those from auth.test: every workspace is verified and nothing is written")
+    func fitsOnlyBeforeVerification() async throws {
+        let capacity = try await IndexLimit.capacity()
+        var answers = ManyWorkspaces.answers(1...capacity)
+        let first = ManyWorkspaces.workspace(1)
+        let longer = first.domain + String(repeating: "x", count: 60)
+        answers[ManyWorkspaces.token(1)] = Fake.authTestOK(team: first.teamID, user: first.userID, domain: longer)
+        let transport = TokenTransport(answers)
+        let keychain = MemoryKeychain()
+
+        let run = await runImport(keychain, list: ManyWorkspaces.clipboardList(1...capacity), transport: transport)
+
+        let thrown = try #require(run.error as? SlackAuthCommandError)
+        #expect(thrown.message.contains("Nothing was imported"))
+        #expect(thrown.message.contains("would list up to \(capacity) workspaces"))
+        #expect(thrown.message.contains("slack-all auth remove"))
+        #expect(transport.requests.count == capacity)
+        #expect(keychain.writes.isEmpty)
+        #expect(keychain.contents.isEmpty)
+        #expect(!run.terminal.lines.contains { $0.hasSuffix(": imported") })
+        ManyWorkspaces.expectNoTokens(run.terminal.lines, run.error)
+    }
+
     // MARK: - The shared path
 
     @Test("ImportVerifier, which both imports use, checks the index before any auth.test or write")
@@ -161,7 +189,7 @@ struct IndexPrecheckTests {
         let keychain = MemoryKeychain()
         let transport = ManyWorkspaces.transport(1...40)
         let terminal = RecordingTerminal()
-        let verifier = ImportVerifier(store: SlackCredentialStore(reader: keychain, writer: keychain),
+        let verifier = ImportVerifier(store: SlackCredentialStore(reader: keychain, writer: keychain), indexLock: scratchLock.lock,
                                       client: fakeClient(transport), terminal: terminal)
         let candidates = try ClipboardImport.workspaces(from: ManyWorkspaces.clipboardList(1...40)).candidates
 

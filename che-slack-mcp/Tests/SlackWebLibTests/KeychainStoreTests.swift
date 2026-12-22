@@ -300,18 +300,20 @@ struct CredentialStoreTests {
         #expect(keychain.writes.isEmpty)
     }
 
+    /// What happens to the values that were there is in `CredentialPairTests`.
     @Test("a token write that fails stops the save: the error names SLACK_TOKEN_T01 and no cookie is written")
     func failedTokenWriteStops() async throws {
         let keychain = FakeKeychain([:])
         let failure = SlackKeychainWriteError.failed(service: "SLACK_TOKEN_T01", reason: "security -i exited with status 2")
         keychain.failWrites(to: "SLACK_TOKEN_T01", with: failure)
 
-        let error = await KeychainWriterTests.error {
+        let error = await #expect(throws: SlackCredentialSaveError.self) {
             try await SlackCredentialStore(reader: keychain, writer: keychain)
                 .save(SlackCredential(teamID: "T01", token: Self.token, cookie: Self.cookie))
         }
 
-        #expect(error == failure)
+        #expect(error?.reason == failure.description)
+        #expect(error?.description.contains(failure.description) == true)
         #expect(keychain.writes.isEmpty)
     }
 
@@ -374,7 +376,12 @@ final class FakeKeychain: KeychainItemReader, KeychainItemWriter, @unchecked Sen
     private var items: [String: KeychainLookup]
     private var log: [String] = []
     private var writeLog: [Write] = []
-    private var failures: [String: SlackKeychainWriteError] = [:]
+    private struct WriteFailure {
+        let error: SlackKeychainWriteError
+        var remaining: Int
+        let stores: Bool
+    }
+    private var failures: [String: WriteFailure] = [:]
     private var deleteLog: [String] = []
     private var deleteFailures: [String: SlackKeychainDeleteError] = [:]
 
@@ -387,12 +394,23 @@ final class FakeKeychain: KeychainItemReader, KeychainItemWriter, @unchecked Sen
 
     func set(_ service: String, _ lookup: KeychainLookup) { lock.withLock { items[service] = lookup } }
 
-    /// Makes every later write to `service` throw `error` and store nothing.
-    func failWrites(to service: String, with error: SlackKeychainWriteError) { lock.withLock { failures[service] = error } }
+    /// Makes the next `times` writes to `service` throw `error` (every later
+    /// one unless given). They store nothing, or with `storing` the value: a
+    /// write that timed out may have taken place.
+    func failWrites(to service: String, with error: SlackKeychainWriteError, times: Int = .max, storing: Bool = false) {
+        lock.withLock { failures[service] = WriteFailure(error: error, remaining: times, stores: storing) }
+    }
+
+    /// What `service` holds now, without counting as a read.
+    func stored(_ service: String) -> KeychainLookup { lock.withLock { items[service] ?? .absent } }
 
     func write(service: String, value: String) async throws {
         try lock.withLock {
-            if let error = failures[service] { throw error }
+            if let failure = failures[service], failure.remaining > 0 {
+                failures[service]?.remaining -= 1
+                if failure.stores { items[service] = .found(value) }
+                throw failure.error
+            }
             writeLog.append(Write(service: service, value: value))
             items[service] = .found(value)
         }

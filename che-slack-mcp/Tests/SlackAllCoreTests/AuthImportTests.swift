@@ -10,6 +10,7 @@ import SlackWebLib
 struct AuthImportTests {
     let keychain: MemoryKeychain
     let clipboard = FakeClipboard()
+    let scratchLock = ScratchLock()
 
     init() { keychain = MemoryKeychain() }
 
@@ -19,7 +20,8 @@ struct AuthImportTests {
     func runImport(copies: [String?], transport: TokenTransport,
                    onEnter: (@Sendable (Int) -> Void)? = nil) async -> (results: [SlackImportResult]?, terminal: ScriptedTerminal, error: (any Error)?) {
         let terminal = ScriptedTerminal(clipboard: clipboard, copies: copies, onEnter: onEnter)
-        let command = SlackAuthImport(store: store, client: fakeClient(transport), clipboard: clipboard, terminal: terminal)
+        let command = SlackAuthImport(store: store, indexLock: scratchLock.lock, client: fakeClient(transport),
+                                      clipboard: clipboard, terminal: terminal)
         do {
             return (try await command.run(), terminal, nil)
         } catch {
@@ -212,12 +214,34 @@ struct AuthImportTests {
         let (results, terminal, error) = await runImport(copies: [Fake.clipboardList, Fake.cookie], transport: transport)
 
         #expect(error == nil)
+        let reason = "\(failure.description) SLACK_TOKEN_T01 and SLACK_COOKIE_T01 were both deleted, so no token is left "
+            + "without its cookie."
         #expect(results == [
-            SlackImportResult(workspace: Fake.alpha, outcome: .notStored(failure.description)),
+            SlackImportResult(workspace: Fake.alpha, outcome: .notStored(reason)),
             SlackImportResult(workspace: Fake.beta, outcome: .imported),
         ])
         #expect(try await store.workspaces() == [Fake.beta])
-        #expect(terminal.lines.contains("Alpha (alpha, T01): not stored, \(failure.description)"))
+        #expect(keychain.contents["SLACK_TOKEN_T01"] == nil)
+        #expect(terminal.lines.contains("Alpha (alpha, T01): not stored, \(reason)"))
+        expectNoSecrets(terminal.lines, error)
+    }
+
+    @Test("a re-import whose cookie write fails leaves the earlier session in use, says so, and prints neither session")
+    func failedReimportKeepsEarlierSession() async throws {
+        let earlier = ["SLACK_WORKSPACES": try await indexValue([Fake.alpha]),
+                       "SLACK_TOKEN_T01": "xoxc-fake-earlier", "SLACK_COOKIE_T01": "xoxd-fake-earlier"]
+        for (service, value) in earlier { keychain.writeFromAnotherProcess(service: service, value: value) }
+        keychain.failWrites(to: "SLACK_COOKIE_T01", with: .timedOut(service: "SLACK_COOKIE_T01", after: 10), times: 1)
+        let transport = TokenTransport([Fake.alphaToken: Fake.authTestOK(team: "T01", user: "U01")])
+
+        let (results, terminal, error) = await runImport(copies: [Fake.clipboardList, Fake.cookie], transport: transport)
+
+        #expect(error == nil)
+        #expect(keychain.contents == earlier)
+        #expect(SlackAuthImport.exitStatus(for: results ?? []) == 1)
+        let line = try #require(terminal.lines.first { $0.hasPrefix("Alpha (alpha, T01): not stored") })
+        #expect(line.contains("The earlier session was put back"))
+        #expect(!terminal.lines.contains { $0.contains("fake-earlier") })
         expectNoSecrets(terminal.lines, error)
     }
 
@@ -280,12 +304,13 @@ struct AuthImportTests {
     }
 
     /// The console command copies whatever Slack holds; a name is not
-    /// trusted to be free of credentials, so every line is scrubbed.
+    /// trusted to be free of credentials, so every line is scrubbed. (No url
+    /// in the `auth.test` answer, so the copied domain is the one printed.)
     @Test("a name or domain that contains a token or the cookie is printed with them redacted")
     func namesAreScrubbed() async throws {
         let list = #"[{"id":"T01","domain":"alpha-\#(Fake.cookie)","name":"Alpha \#(Fake.alphaToken)","token":"\#(Fake.alphaToken)","user_id":"U01"}]"#
         keychain.failWrites(to: "SLACK_WORKSPACES", with: .failed(service: "SLACK_WORKSPACES", reason: "security -i exited with status 1"))
-        let transport = TokenTransport([Fake.alphaToken: Fake.authTestOK(team: "T01", user: "U01")])
+        let transport = TokenTransport([Fake.alphaToken: Fake.authTestOK(team: "T01", user: "U01", url: nil)])
 
         let (_, terminal, error) = await runImport(copies: [list, Fake.cookie], transport: transport)
 
@@ -298,7 +323,7 @@ struct AuthImportTests {
     func malformedIndexStops() async throws {
         let broken = MemoryKeychain(["SLACK_WORKSPACES": "not base64!"])
         let terminal = ScriptedTerminal(clipboard: clipboard, copies: [Fake.clipboardList, Fake.cookie])
-        let command = SlackAuthImport(store: SlackCredentialStore(reader: broken, writer: broken),
+        let command = SlackAuthImport(store: SlackCredentialStore(reader: broken, writer: broken), indexLock: scratchLock.lock,
                                       client: fakeClient(TokenTransport([:])), clipboard: clipboard, terminal: terminal)
 
         await #expect(throws: SlackCredentialError.malformedIndex(reason: "is not valid base64")) {

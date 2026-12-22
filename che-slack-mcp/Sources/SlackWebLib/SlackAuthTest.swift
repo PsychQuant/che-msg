@@ -19,6 +19,16 @@ public struct SlackAuthTest: Equatable, Sendable, Decodable {
         self.url = url
     }
 
+    /// The workspace's domain: `alpha` for `https://alpha.slack.com/`, in
+    /// lower case. Nil without a `url`, and for any host that is not exactly
+    /// one label and `.slack.com`, such as an Enterprise Grid organisation's.
+    public var domain: String? {
+        guard let host = url.flatMap(URLComponents.init(string:))?.host?.lowercased() else { return nil }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count == 3, labels[1...] == ["slack", "com"], !labels[0].isEmpty else { return nil }
+        return String(labels[0])
+    }
+
     enum CodingKeys: String, CodingKey {
         case teamID = "team_id"
         case userID = "user_id"
