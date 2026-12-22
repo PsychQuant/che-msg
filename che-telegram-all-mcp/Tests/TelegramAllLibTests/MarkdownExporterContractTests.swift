@@ -198,6 +198,26 @@ final class MarkdownExporterContractTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: accepted))
     }
 
+    /// `telegram-all history --dump-markdown` takes a relative path, which is read from the current
+    /// directory: inside `.claude` it is refused as well (#151).
+    // spectra-scenario: telegram-history-export / Dump from the command line inside a .claude directory / a relative path
+    func testARelativePathInsideAClaudeDirectoryIsRefused() throws {
+        let fm = FileManager.default
+        let rules = fm.temporaryDirectory.appendingPathComponent("relative-\(UUID().uuidString)/.claude/rules")
+        try fm.createDirectory(at: rules, withIntermediateDirectories: true)
+        let previous = fm.currentDirectoryPath
+        defer {
+            XCTAssertTrue(fm.changeCurrentDirectoryPath(previous))
+            try? fm.removeItem(at: rules.deletingLastPathComponent().deletingLastPathComponent())
+        }
+        XCTAssertTrue(fm.changeCurrentDirectoryPath(rules.path))
+        XCTAssertThrowsError(try validateOutputPath("x.md")) {
+            XCTAssertTrue($0.localizedDescription.contains(".claude directory"), $0.localizedDescription)
+        }
+        XCTAssertTrue(fm.changeCurrentDirectoryPath(rules.deletingLastPathComponent().deletingLastPathComponent().path))
+        XCTAssertNoThrow(try validateOutputPath("x.md"))
+    }
+
     func testExportRootErrorsNameThePathAndTheRoot() {
         XCTAssertEqual(
             MarkdownExporter.ExportError.outsideExportRoot(path: "/tmp/chat.md", root: "/Users/me/exports").errorDescription,

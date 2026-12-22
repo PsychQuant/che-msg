@@ -1,16 +1,18 @@
 import Foundation
 
-/// Where an archive ends up on disk, and what that place would do with other people's messages
-/// (telegram-chat-archive, "Archive tool parameters"; PsychQuant/che-msg#151). Both checks look at
-/// `<output_dir>/<chat_id>`, because a `<chat_id>/` that is a symbolic link is followed (#76).
+/// Where an archive or a dump ends up on disk, and what that place would do with other people's messages
+/// (telegram-chat-archive, "Archive tool parameters"; telegram-history-export, "A dump is not written
+/// inside a .claude directory"; PsychQuant/che-msg#151). For an archive both checks look at
+/// `<output_dir>/<chat_id>`, because a `<chat_id>/` that is a symbolic link is followed (#76); for a dump
+/// only the first is made, on the file's path.
 public enum ArchiveLocation {
-    /// The one directory name an archive may not go through. Claude Code loads every `.md` file under
-    /// `.claude/rules/` as instructions, so a day file, or a downloaded `.md` file, would turn other
+    /// The one directory name an archive or a dump may not go through. Claude Code loads every `.md` file under
+    /// `.claude/rules/` as instructions, so a day file, a dump, or a downloaded `.md` file, would turn other
     /// people's text into instructions for later sessions. A closed list: no other name is added
     /// because it seems similar.
     private static let refusedComponent = ".claude"
 
-    /// How a chat directory is inside a `.claude` directory.
+    /// How a path is inside a `.claude` directory.
     public enum Inside: Equatable, Sendable {
         /// The path itself goes through one.
         case asGiven
@@ -22,8 +24,14 @@ public enum ArchiveLocation {
     /// of its existing part resolved. A path that cannot be resolved is judged as given; it cannot be
     /// written to either. A directory moved or linked into `.claude` later cannot be seen from here.
     public static func insideClaudeDirectory(_ chatDir: URL) -> Inside? {
-        if goesThroughClaude(chatDir.path) { return .asGiven }
-        if let resolved = resolvedOnLongestExistingPrefix(chatDir.path), goesThroughClaude(resolved) { return .throughLink }
+        insideClaudeDirectory(path: chatDir.path)
+    }
+
+    /// The same for a path. A relative one, which only the CLI passes, is read from the current directory.
+    static func insideClaudeDirectory(path: String) -> Inside? {
+        let absolute = ScalarPath.isAbsolute(path) ? path : FileManager.default.currentDirectoryPath + "/" + path
+        if goesThroughClaude(absolute) { return .asGiven }
+        if let resolved = resolvedOnLongestExistingPrefix(absolute), goesThroughClaude(resolved) { return .throughLink }
         return nil
     }
 

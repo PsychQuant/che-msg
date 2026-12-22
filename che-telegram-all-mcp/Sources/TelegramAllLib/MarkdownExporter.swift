@@ -32,6 +32,9 @@ public struct MarkdownExporter {
         /// `CHE_TELEGRAM_ALL_EXPORT_ROOT` is not an absolute path to an
         /// existing directory, so no dump is written (#21).
         case exportRootUnusable(root: String)
+        /// `path` is inside a `.claude` directory (`ArchiveLocation`), as
+        /// given or through a symbolic link (#151).
+        case insideClaudeDirectory(path: String, how: ArchiveLocation.Inside)
 
         public var errorDescription: String? {
             switch self {
@@ -41,6 +44,11 @@ public struct MarkdownExporter {
                 return "Output path is outside \(ExportRoot.environmentVariable) (\(root)) or could not be resolved: \(path)"
             case .exportRootUnusable(let root):
                 return "\(ExportRoot.environmentVariable) is not an absolute path to an existing directory: \(root)"
+            case .insideClaudeDirectory(let path, let how):
+                // The reason first and the path last: a long error is cut off at its end.
+                let leads = how == .asGiven ? "is inside" : "leads through a symbolic link into"
+                return "Output path \(leads) a .claude directory, where Claude Code loads .md files as instructions; "
+                    + "a dump is text other people wrote; nothing was written; choose a path outside .claude; got \"\(path)\""
             case .invalidDateFormat(let value):
                 return "Invalid date format: \(value)"
             }
@@ -140,6 +148,8 @@ public struct MarkdownExporter {
 ///   directory (else `ExportError.exportRootUnusable`) and `path`, symlinks
 ///   resolved on its longest existing prefix, lies strictly inside it (else
 ///   `ExportError.outsideExportRoot`);
+/// - it is not inside a `.claude` directory, with or without an `exportRoot`
+///   (#151, else `ExportError.insideClaudeDirectory`);
 /// - its parent directory exists and is writable (else
 ///   `ExportError.outputPathNotWritable`).
 /// Shared by both dump write paths: `MarkdownExporter` and `LocalTDLibReader`.
@@ -151,6 +161,9 @@ internal func validateOutputPath(_ path: String, exportRoot: String? = nil) thro
         guard let target = resolvedOnLongestExistingPrefix(path), isStrictlyInside(target, root: root) else {
             throw MarkdownExporter.ExportError.outsideExportRoot(path: path, root: exportRoot)
         }
+    }
+    if let how = ArchiveLocation.insideClaudeDirectory(path: path) {
+        throw MarkdownExporter.ExportError.insideClaudeDirectory(path: path, how: how)
     }
     let url = URL(fileURLWithPath: path)
     let parent = url.deletingLastPathComponent()

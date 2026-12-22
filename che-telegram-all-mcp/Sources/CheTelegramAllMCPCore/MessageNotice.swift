@@ -2,10 +2,12 @@ import MCP
 
 // MARK: - Message text is marked as data (PsychQuant/che-msg#151)
 
-/// The tools whose answers carry message text: messages, or a chat's `last_message`. A closed list; no
-/// other tool's answer is marked.
+/// The tools whose answers carry message text other people wrote: messages, or a chat's `last_message`. A
+/// closed list; no other tool's answer is marked. `send_message`, `edit_message` and `create_group` answer
+/// with a message or chat too, but its text is the call's own. `MessageNoticeTests` lists every tool by
+/// what its answer carries, so a new tool fails there until it is put in a list.
 internal let messageTextTools: Set<String> = [
-    "get_chat_history", "search_messages", "get_chats", "search_chats", "get_chat",
+    "get_chat_history", "search_messages", "get_chats", "search_chats", "get_chat", "forward_messages",
 ]
 
 /// What the same tools add to their description, so that it is known before the text arrives.
