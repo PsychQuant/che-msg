@@ -581,7 +581,7 @@ When `retry_media_message_ids` is given, the tool SHALL, on the TDLib path, fetc
 ---
 ### Requirement: Single message media download tool
 
-The server SHALL expose an MCP tool `download_message_media` with a required integer `chat_id`, a required integer `message_id` and a required absolute path `output_dir`. It SHALL save the message's media under `<output_dir>/<chat_id>/media/<message_id>/` using the media download rule and return a JSON object with `message_id`, `type`, `path` (the absolute path of the saved file) and `size`, without message text or caption. When the file already exists it SHALL return its path without downloading again. A message without a file SHALL produce `isError: true` with a message saying so. While another process holds TDLib the tool SHALL return the `tdlib_in_use` error.
+The server SHALL expose an MCP tool `download_message_media` with a required integer `chat_id`, a required integer `message_id` and a required absolute path `output_dir`. It SHALL save the message's media under `<output_dir>/<chat_id>/media/<message_id>/` using the media download rule and return a JSON object with `message_id`, `type`, `path` (the absolute path of the saved file) and `size`, without message text or caption. When the file already exists it SHALL return its path without downloading again. A message without a file this tool downloads (a file of one of the types `photo`, `video`, `document`, `audio`, `voice_note`, `video_note`, `animation` and `sticker`) SHALL produce `isError: true` and an error saying `message <message_id> is <name>, which has no media file this tool downloads`, where `<name>` is the message's `content_type` when it has one and its `type` otherwise, or `message <message_id> has no media file this tool downloads` when it has neither. The text SHALL NOT claim that the message has no file at all, because some contents of type `other` carry one (a game or a chat photo, for example). While another process holds TDLib the tool SHALL return the `tdlib_in_use` error.
 
 #### Scenario: Viewing one photo
 
@@ -593,62 +593,11 @@ The server SHALL expose an MCP tool `download_message_media` with a required int
 - **WHEN** `download_message_media` is called for a text message
 - **THEN** the result has `isError: true` and no file is written
 
+##### Example: a text message and a shared contact
 
-<!-- @trace
-source: archive-telegram
-updated: 2026-10-14
-code:
-  - README.md
-  - CLAUDE.md
-  - .agents/skills/spectra-verify/SKILL.md
-  - .agents/skills/spectra-drift/SKILL.md
-  - .agents/skills/spectra-debug/SKILL.md
-  - che-msg.code-workspace
-  - .agents/skills/spectra-apply/SKILL.md
-  - che-telegram-bot-mcp/README.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient+Archive.swift
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ArchiveToolTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MessageMediaFileTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalCacheArchiveTests.swift
-  - plugins/che-telegram-mcp/bin/che-telegram-bot-mcp-wrapper.sh
-  - .agents/skills/spectra-archive/SKILL.md
-  - .agents/skills/spectra-commit/SKILL.md
-  - .agents/skills/spectra-audit/SKILL.md
-  - che-telegram-all-mcp/CHANGELOG.md
-  - .claude-plugin/marketplace.json
-  - AGENTS.md
-  - che-telegram-all-mcp/README.md
-  - plugins/che-telegram-mcp/CHANGELOG.md
-  - plugins/che-telegram-mcp/skills/telegram-messaging/SKILL.md
-  - tests/che-telegram-mcp/test-plugin-layout.sh
-  - .agents/skills/spectra-analyze/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/ArchiveToolArgs.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ChatArchiver.swift
-  - plugins/che-telegram-mcp/README.md
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ToolRoutingTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ArchiveDayFile.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/CLIBootstrap.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveDayFileTests.swift
-  - che-telegram-bot-mcp/CHANGELOG.md
-  - plugins/che-telegram-mcp/skills/archive-telegram/SKILL.md
-  - plugins/che-telegram-mcp/bin/che-telegram-all-mcp-wrapper.sh
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CheTelegramAllMCPTests.swift
-  - .agents/skills/spectra-ingest/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ArchiveMedia.swift
-  - che-telegram-bot-mcp/mcpb/manifest.json
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveTDLibErrorTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveMediaTests.swift
-  - .agents/skills/spectra-discuss/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ChatArchiverTests.swift
-  - .agents/skills/spectra-propose/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
-  - che-telegram-bot-mcp/Sources/CheTelegramBotMCPCore/Server.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/LocalReaderResponses.swift
-  - plugins/che-telegram-mcp/.claude-plugin/plugin.json
-  - che-telegram-all-mcp/mcpb/manifest.json
-  - .agents/skills/spectra-review/SKILL.md
--->
+- **GIVEN** message 1, a text message, and message 2, whose `type` is `other` and `content_type` is `messageContact`
+- **WHEN** `download_message_media` is called for each
+- **THEN** the errors are `message 1 is text, which has no media file this tool downloads` and `message 2 is messageContact, which has no media file this tool downloads`, and nothing is downloaded
 
 ---
 ### Requirement: archive-telegram skill configuration and index
