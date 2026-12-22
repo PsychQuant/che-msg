@@ -7,6 +7,7 @@ import XCTest
 /// It reports these, outside comments, and nothing else:
 /// - `Calendar.current`, `Calendar.autoupdatingCurrent`, `NSCalendar.current` and
 ///   `NSCalendar.autoupdatingCurrent`, also written `calendar = .current` or `: Calendar = .current`
+/// - `Locale.current.calendar` and `Locale.autoupdatingCurrent.calendar`, which are the same calendar
 /// - a `DateFormatter()` that is not `let <name> = DateFormatter()` followed, in the same block, by
 ///   `<name>.locale = Locale(identifier: "en_US_POSIX")` as the only value given to its locale.
 ///   That locale fixes both the calendar and the digits, so a formatter needs no calendar of its own.
@@ -36,6 +37,8 @@ final class HostCalendarSourceTests: XCTestCase {
                     "let c = NSCalendar.current",
                     "f.calendar = .current",
                     "let c: Calendar = .autoupdatingCurrent",
+                    "var calendar = Locale.current.calendar",
+                    "let c = Locale.autoupdatingCurrent.calendar",
                     "let f = DateFormatter()\nf.dateFormat = \"yyyy-MM-dd\"",
                     "let f = DateFormatter()\nf.locale = Locale.current",
                     "let f = DateFormatter()\nf.locale = Locale(identifier: \"en_US_POSIX\")\nf.locale = .current",
@@ -51,6 +54,7 @@ final class HostCalendarSourceTests: XCTestCase {
                      "let day = noon // not Calendar.current",
                      "let f = DateFormatter()\nf.dateFormat = \"HH:mm\"\nf.locale = Locale(identifier: \"en_US_POSIX\")",
                      "let f = ISO8601DateFormatter()",
+                     "code = Locale.current.language.languageCode?.identifier ?? \"en\"",
                      "private static func make() -> DateFormatter {"] {
             XCTAssertEqual(hostCalendarUses(good), [], good)
         }
@@ -59,7 +63,7 @@ final class HostCalendarSourceTests: XCTestCase {
     // MARK: - The check
 
     private static let newFormatter = #"\bDateFormatter(\.init)?\(\)|:\s*DateFormatter\s*=\s*\.init\(\)"#
-    private static let hostCalendar = #"\b(NS)?Calendar\.(current|autoupdatingCurrent)\b|\b[Cc]alendar\s*[:=]\s*\.(current|autoupdatingCurrent)\b"#
+    private static let hostCalendar = #"\b(NS)?Calendar\.(current|autoupdatingCurrent)\b|\bLocale\.(current|autoupdatingCurrent)\.calendar\b|\b[Cc]alendar\s*[:=]\s*\.(current|autoupdatingCurrent)\b"#
 
     private func matches(_ line: String, _ pattern: String) -> Bool {
         line.range(of: pattern, options: .regularExpression) != nil
