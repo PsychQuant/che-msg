@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Internal
+- `lib/download.sh` takes its file names, messages and wait variable from the plugin name a wrapper sets (`DOWNLOAD_PLUGIN`), so che-slack-mcp can carry the same file. Nothing changes for the Telegram servers ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
+
 ## [1.10.0] - 2026-12-14
 
 Pins binaries v0.10.0 (`DESIRED_VERSION`, with the sha256 of each release asset in `SHA256_PIN`) ([#133](https://github.com/PsychQuant/che-msg/issues/133)).

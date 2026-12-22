@@ -31,6 +31,8 @@ fresh() {   # build a clean scratch tree; echo its plugin dir
     mkdir -p "$t/tests/che-slack-mcp" "$t/plugins" "$t/.claude-plugin" "$t/openspec" \
              "$t/che-slack-mcp/Sources/slack-all"
     cp -R "$REPO/plugins/che-slack-mcp" "$t/plugins/che-slack-mcp"
+    mkdir -p "$t/plugins/che-telegram-mcp"
+    cp -R "$REPO/plugins/che-telegram-mcp/lib" "$t/plugins/che-telegram-mcp/lib"
     cp "$LAYOUT_TEST" "$t/tests/che-slack-mcp/"
     cp -R "$REPO/tests/lib" "$t/tests/lib"
     cp "$REPO/.claude-plugin/marketplace.json" "$t/.claude-plugin/"
@@ -86,6 +88,24 @@ expect_fail "test script in bin/" "FAIL \(a\)"
 P=$(fresh); printf 'x' > "$P/bin/.DS_Store"
 expect_pass ".DS_Store in bin/ is ignored"
 
+# (a2) (PsychQuant/che-msg#107)
+# spectra-scenario: slack-plugin-install / One copy is changed / one line added to the Slack copy
+P=$(fresh); echo '# a change made in one copy only' >> "$P/lib/download.sh"
+expect_fail "one line added to this plugin's lib/download.sh" "lib/download.sh differs from"
+P=$(fresh); echo '# a change made in one copy only' >> "$SCRATCH/tree/plugins/che-telegram-mcp/lib/startup-error.sh"
+expect_fail "one line added to che-telegram-mcp's lib/startup-error.sh" "lib/startup-error.sh differs from"
+P=$(fresh); rm "$P/lib/download.sh"
+expect_fail "lib/download.sh missing" "lib/download.sh is not a regular file"
+P=$(fresh); rm "$P/lib/download.sh"; ln -s ../../che-telegram-mcp/lib/download.sh "$P/lib/download.sh"
+expect_fail "lib/download.sh a link into the other plugin" "lib/download.sh is not a regular file"
+P=$(fresh); rm "$SCRATCH/tree/plugins/che-telegram-mcp/lib/download.sh"
+expect_fail "nothing to compare lib/download.sh with" "FAIL \(a2\)"
+P=$(fresh); echo 'echo hello' > "$P/lib/extra.sh"
+expect_fail "a file in lib/ that che-telegram-mcp does not have" "lib/extra.sh"
+P=$(fresh); perl -pi -e 's/^DOWNLOAD_PLUGIN="che-slack-mcp"/DOWNLOAD_PLUGIN="che-telegram-mcp"/' "$P/bin/che-slack-mcp-wrapper.sh"
+applied "$P/bin/che-slack-mcp-wrapper.sh" 'DOWNLOAD_PLUGIN="che-telegram-mcp"'
+expect_fail "the library told another plugin's name" "FAIL \(a2\)"
+
 # (b) (b2)
 P=$(fresh); perl -pi -e 's/^  "slack":/  "slack-mcp":/' "$P/.mcp.json"; applied "$P/.mcp.json" '"slack-mcp":'
 expect_fail "server renamed, so the README's rules match nothing" "FAIL \(b\)"
@@ -95,6 +115,20 @@ expect_fail "pin differs from the server's version" "FAIL \(b2\)"
 P=$(fresh); perl -pi -e 's/^(DESIRED_VERSION="[0-9.]+")$/$1\n[ -n "\${PIN:-}" ] && DESIRED_VERSION="\$PIN"/' "$P/bin/che-slack-mcp-wrapper.sh"
 applied "$P/bin/che-slack-mcp-wrapper.sh" 'DESIRED_VERSION="$PIN"'
 expect_fail "conditional override after the literal pin" "FAIL \(b2\)"
+
+# (b3) (PsychQuant/che-msg#107)
+W="bin/che-slack-mcp-wrapper.sh"
+P=$(fresh); perl -pi -e 's/^SHA256_PIN=.*/SHA256_PIN=""/; s/^SHA256_PIN_VERSION=.*/SHA256_PIN_VERSION=""/' "$P/$W"
+applied "$P/$W" 'SHA256_PIN=""'
+expect_fail "no sha256 pin" "FAIL \(b3\)"
+P=$(fresh); perl -pi -e 's/^SHA256_PIN_VERSION=.*/SHA256_PIN_VERSION="0.8.0"/' "$P/$W"
+applied "$P/$W" 'SHA256_PIN_VERSION="0.8.0"'
+expect_fail "a sha256 pin left from another version" "FAIL \(b3\)"
+P=$(fresh); perl -pi -e 's/^SHA256_PIN="[0-9a-f]/SHA256_PIN="/' "$P/$W"
+expect_fail "a sha256 pin of 63 digits" "FAIL \(b3\)"
+P=$(fresh); perl -pi -e 's/^(SHA256_PIN="[0-9a-f]+")$/$1\n[ -n "\${PIN:-}" ] && SHA256_PIN="\$PIN"/' "$P/$W"
+applied "$P/$W" 'SHA256_PIN="$PIN"'
+expect_fail "a conditional override of the sha256 pin" "FAIL \(b3\)"
 
 # (c)
 P=$(fresh); python3 - "$SCRATCH/tree/.claude-plugin/marketplace.json" <<'EOF'
@@ -149,6 +183,8 @@ expect_fail "docsUrl anchor matches no heading" "FAIL \(j\)"
 P=$(fresh); perl -pi -e 's/^(BINARY_NAME=.*)$/$1\nexport SLACK_TOKEN="\$(security find-generic-password -a che-slack-mcp -s SLACK_TOKEN -w)"/' "$P/bin/che-slack-mcp-wrapper.sh"
 applied "$P/bin/che-slack-mcp-wrapper.sh" 'export SLACK_TOKEN'
 expect_fail "wrapper exports a Keychain value" "FAIL \(k\)"
+P=$(fresh); echo 'export SLACK_TOKEN=x' | tee -a "$P/lib/startup-error.sh" >> "$SCRATCH/tree/plugins/che-telegram-mcp/lib/startup-error.sh"
+expect_fail "both copies of a lib/ file export a variable" "FAIL \(k\)"
 
 echo ""
 echo "$PASSED passed, $FAILED failed"

@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- The wrapper installs a downloaded `CheSlackMCP` only when its sha256 equals the one the plugin pins for that version (`SHA256_PIN`, `SHA256_PIN_VERSION`). Before, any file the server sent was installed, recorded as the pinned version and started ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
+
+### Changed
+- **Behavior change:** the download runs in the background. An installed binary starts at once and a new version is used from the next start after its download. With nothing installed, the start answers after 3 seconds that the download is still running, instead of blocking until it ends; reconnect with `/mcp`, or set `CHE_SLACK_MCP_INSTALL_WAIT` ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
+- Stopping the wrapper takes effect at once: SIGTERM no longer waits for the transfer. A transfer that was cut off is resumed by the next start, and one process at a time downloads.
+- The wrapper downloads the pinned release's asset directly and no longer asks the GitHub API for it.
+- With nothing to start, the wrapper answers a first request other than `initialize` with "method not found", and says when the plugin's own files are incomplete.
+- What earlier wrappers left in `~/bin` when they were killed (`.CheSlackMCP.lock`, `CheSlackMCP.` plus six letters or digits) is removed once it is an hour old.
+- README: how the download works, the reasons a start can fail and where to read them, and a manual install that checks the sha256 before moving the file into place.
+
+### Internal
+- `lib/download.sh` and `lib/startup-error.sh` are byte-identical copies of che-telegram-mcp's; the layout test compares them. `check-versions.sh` requires the wrapper's sha256 pin as it does the Telegram wrappers'.
+
 ## [0.1.1] - 2026-12-14
 
 ### Changed

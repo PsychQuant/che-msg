@@ -5,6 +5,11 @@
 #   (a)  bin/ holds only executable *-wrapper.sh files (dotfiles ignored):
 #        files in bin/ go on the Bash tool's PATH, and harness-devtools finds
 #        the wrapper and its pin only there.
+#   (a2) lib/ holds exactly the files of che-telegram-mcp's lib/, as regular
+#        files with the same bytes: the plugins share one download library, and
+#        a plugin cannot read another plugin's files. The wrapper sets
+#        DOWNLOAD_PLUGIN to this plugin's name exactly once; the library names
+#        its files and messages after it (PsychQuant/che-msg#107).
 #   (b)  .mcp.json declares exactly one server, `slack`, whose command is
 #        ${CLAUDE_PLUGIN_ROOT}/bin/che-slack-mcp-wrapper.sh, an executable file.
 #        The server name is part of every permission rule the README gives
@@ -13,6 +18,12 @@
 #   (b2) the wrapper assigns DESIRED_VERSION exactly once, as a literal x.y.z,
 #        and it equals the version the server (CheSlackMCPServer.version) and
 #        slack-all (CommandConfiguration version) report in che-slack-mcp/.
+#        During a release it fails from the source bump to the pin bump after
+#        the build (RELEASING.md).
+#   (b3) the wrapper assigns SHA256_PIN_VERSION and SHA256_PIN exactly once
+#        each, as literals: the first equal to DESIRED_VERSION, the second 64
+#        lowercase hex digits. Without that pin it downloads nothing
+#        (PsychQuant/che-msg#107).
 #   (c)  plugin.json is named che-slack-mcp with an x.y.z version, and
 #        marketplace.json lists it with the same version and the source
 #        ./plugins/che-slack-mcp.
@@ -39,8 +50,8 @@
 #   (j)  the plugin sends users to the marketplace this repository publishes
 #        and the wrapper's docsUrl points at a README heading
 #        (tests/lib/install_refs.py, with docs_url_required).
-#   (k)  the wrapper's code (comments aside) calls no `security` and exports
-#        nothing: CheSlackMCP reads the Keychain itself.
+#   (k)  the code of the wrapper and of lib/ (comments aside) calls no
+#        `security` and exports nothing: CheSlackMCP reads the Keychain itself.
 #
 # Every check fails closed: if a file it needs is missing or its parser
 # breaks, the test fails.
@@ -126,7 +137,21 @@ else:
         elif not os.access(p, os.X_OK):
             bad("a", f"bin/{name} is not executable")
 
-# ---------- (b) / (b2) / (k) .mcp.json and the wrapper ----------
+# ---------- (a2) lib/ is che-telegram-mcp's ----------
+libdir = os.path.join(root, "lib")
+other_lib = os.path.join(repo, "plugins", "che-telegram-mcp", "lib")
+def names(d):
+    return {n for n in os.listdir(d) if not n.startswith(".")} if os.path.isdir(d) and not os.path.islink(d) else set()
+for name in sorted(names(libdir) | names(other_lib) | {"download.sh", "startup-error.sh"}):
+    mine, other = os.path.join(libdir, name), os.path.join(other_lib, name)
+    if os.path.islink(mine) or not os.path.isfile(mine):
+        bad("a2", f"lib/{name} is not a regular file in the plugin")
+    elif not os.path.isfile(other):
+        bad("a2", f"lib/{name} has no counterpart in plugins/che-telegram-mcp/lib/ to compare with")
+    elif open(mine, "rb").read() != open(other, "rb").read():
+        bad("a2", f"lib/{name} differs from plugins/che-telegram-mcp/lib/{name}: make the same change in both")
+
+# ---------- (b) / (b2) / (b3) / (k) .mcp.json and the wrapper ----------
 cfg = json.load(open(os.path.join(root, ".mcp.json")))
 servers = cfg.get("mcpServers", cfg)
 if not isinstance(servers, dict) or list(servers) != [SERVER]:
@@ -148,13 +173,32 @@ else:
     elif not (literal[0] == server_version[0] == cli_version[0]):
         bad("b2", f"DESIRED_VERSION {literal[0]} differs from the version the server ({server_version[0]}) "
                   f"or slack-all ({cli_version[0]}) reports")
-    for n, line in enumerate(read(wrapper_path).splitlines(), 1):
+    named = [l for l in code if re.search(r"(^|[\s;&|(])DOWNLOAD_PLUGIN=", l)]
+    if len(named) != 1 or not re.match(r'^DOWNLOAD_PLUGIN="' + PLUGIN + r'"(\s+#.*)?$', named[0]):
+        bad("a2", f"{WRAPPER} must set DOWNLOAD_PLUGIN=\"{PLUGIN}\" exactly once (found {named})")
+    pins = {}
+    for var, form in (("SHA256_PIN_VERSION", r"[0-9]+\.[0-9]+\.[0-9]+"), ("SHA256_PIN", r"[0-9a-f]{64}")):
+        found = [l for l in code if re.search(r"(^|[\s;&|(])" + var + "=", l)]
+        lit = [m.group(1) for m in (re.match(r'^' + var + r'="(' + form + r')"$', l) for l in found) if m]
+        if len(found) != 1 or len(lit) != 1:
+            bad("b3", f"{WRAPPER} must assign {var} exactly once, as a literal "
+                      + ("x.y.z" if var == "SHA256_PIN_VERSION" else "of 64 lowercase hex digits")
+                      + f" (found {len(found)} assignment(s), {len(lit)} such literal)")
+        else:
+            pins[var] = lit[0]
+    if "SHA256_PIN_VERSION" in pins and len(literal) == 1 and pins["SHA256_PIN_VERSION"] != literal[0]:
+        bad("b3", f"{WRAPPER} pins a sha256 for v{pins['SHA256_PIN_VERSION']}, but DESIRED_VERSION is {literal[0]}")
+for path in [wrapper_path] + sorted(glob.glob(os.path.join(libdir, "*"))):
+    if not os.path.isfile(path):
+        continue             # reported by (b) or (a2)
+    rel = os.path.relpath(path, root)
+    for n, line in enumerate(read(path).splitlines(), 1):
         if line.lstrip().startswith("#"):
             continue
         if re.search(r"(^|[\s;&|(`$])(/usr/bin/)?security(\s|$)", line):
-            bad("k", f"{WRAPPER}:{n} calls security: {line.strip()}")
+            bad("k", f"{rel}:{n} calls security: {line.strip()}")
         if re.search(r"(^|[\s;&|(])export(\s|$)", line):
-            bad("k", f"{WRAPPER}:{n} exports a variable: {line.strip()}")
+            bad("k", f"{rel}:{n} exports a variable: {line.strip()}")
 
 # ---------- (c) plugin.json and marketplace.json ----------
 manifest = json.load(open(os.path.join(root, ".claude-plugin", "plugin.json")))
@@ -303,8 +347,10 @@ report() {  # $1 = tag, $2 = description when clean
 }
 
 report a  "bin/ holds only executable *-wrapper.sh files"
+report a2 "lib/ is byte-identical to che-telegram-mcp's, and the wrapper names this plugin to it"
 report b  ".mcp.json declares only the slack server, started by bin/che-slack-mcp-wrapper.sh"
 report b2 "the wrapper pins DESIRED_VERSION once, equal to the server's and slack-all's version"
+report b3 "the wrapper pins the sha256 of its DESIRED_VERSION, once each, as literals"
 report c  "plugin.json and marketplace.json agree on name, version and source"
 report d  "the README's tool table lists exactly the registered tools"
 report e  "send_message and archive_conversation_to_markdown are never pre-approved; rule names match .mcp.json"
@@ -312,7 +358,7 @@ report f  "no skill or command pre-approves send_message or archive_conversation
 report g  "the README keeps the install, import and risk notes"
 report h  "no home path, e-mail address or Slack token in the public files"
 report j  "the plugin and the repository README name the marketplace this repository publishes"
-report k  "the wrapper calls no security and exports nothing"
+report k  "the wrapper and lib/ call no security and export nothing"
 
 echo
 if [ "$FAILURES" -gt 0 ]; then

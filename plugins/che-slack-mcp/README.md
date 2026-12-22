@@ -25,7 +25,7 @@ slack-all auth import --from-desktop   # or from the Slack desktop app
 
 3. Restart Claude Code (or reconnect with `/mcp`), then ask, for example, "list my Slack workspaces".
 
-The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; the wrapper downloads it on first use (see [How the wrapper works](#how-the-wrapper-works)).
+The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; the wrapper downloads it on first use, in the background, and checks its sha256 (see [How the wrapper works](#how-the-wrapper-works)). On a slow connection the first start ends while the download goes on; reconnect with `/mcp` a minute later.
 
 ## Get slack-all
 
@@ -179,25 +179,48 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 3. `~/.local/bin/CheSlackMCP`
 4. A source build at `~/Developer/che-msg/che-slack-mcp/.build/release/CheSlackMCP`
 
-If none is there, it downloads the asset `CheSlackMCP` of the pinned release (`DESIRED_VERSION`, now v0.10.0) into `~/bin`, removes the quarantine flag and records the version in `~/bin/.CheSlackMCP.version`. When the plugin later pins another version, the copy in `~/bin` is downloaded again; if that fails, the existing binary is kept. The wrapper asks only for the pinned release, never for the latest one, and never replaces a binary outside `~/bin`.
+If none is there, it downloads the asset `CheSlackMCP` of the pinned release (`DESIRED_VERSION`, now v0.10.0) into `~/bin`, removes the quarantine flag and records the version in `~/bin/.CheSlackMCP.version`. When the plugin later pins another version, the copy in `~/bin` is downloaded again. The wrapper asks only for the pinned release, never for the latest one, and never replaces a binary outside `~/bin`.
+
+- **Only the released file is installed.** The wrapper holds the sha256 of the release's `CheSlackMCP` (`SHA256_PIN`). A download that does not match is deleted; the binary already installed stays. A plugin with no sha256 for its version downloads nothing.
+- **The download runs in the background.** With a binary installed, that one starts at once and the new version is used from the next start after the download. With none, the wrapper waits 3 seconds, then stops and says that the download is still running. The download goes on after the wrapper has ended, only one runs at a time, and a transfer that was cut off is resumed by the next start. To wait longer on a first start, set `CHE_SLACK_MCP_INSTALL_WAIT` to a number of seconds up to 600; it helps only if Claude Code waits as long (`MCP_TIMEOUT`).
+- **Its files are in `~/bin/.che-slack-mcp-download`**, a directory only you can open: the partial download, a lock, and the log `CheSlackMCP.log`.
+
+Earlier versions of the plugin (0.1.1 and before) could leave a directory `~/bin/.CheSlackMCP.lock` or a file such as `~/bin/CheSlackMCP.Ab12Cd` behind when a start was killed. The wrapper removes them once they are an hour old. A leftover file that is executable is kept, because it could be your own copy; delete it by hand.
 
 It then starts the binary with nothing added to its environment. It does not read the Keychain and does not check whether any workspace is imported: with none imported, the server still starts and its tools tell you to run `slack-all auth import`.
 
 ### When slack does not start
 
-The wrapper stops before starting the server only when there is no binary at all and it could not install one: the download of v0.10.0 failed (no network, or the release does not exist yet), the downloaded file could not be moved into `~/bin`, or another start held the install lock for more than 60 seconds. `/mcp` then shows that reason. When a binary is already there, any of these only prints a warning and the existing binary starts. Install the binary by hand, or build it as in [Get slack-all](#get-slack-all), then reconnect with `/mcp`.
+The wrapper stops before starting the server only when there is no binary at all, or when the plugin's own files are incomplete. It answers Claude Code with the reason and writes it to stderr:
+
+- **"… is not installed yet: it is downloading in the background"**: reconnect with `/mcp` in a minute.
+- **"… could not be installed: …"**: the message says why, for example no network, no such release asset, or a file that does not match its sha256. The log `~/bin/.che-slack-mcp-download/CheSlackMCP.log` has the details. Reconnect with `/mcp` to try again, install the binary by hand (below), or build it as in [Get slack-all](#get-slack-all).
+- **"The che-slack-mcp plugin is incomplete"**: reinstall the plugin.
+
+When a binary is already there, a failed download is only written to the log, and the installed binary starts.
+
+Whether `/mcp` shows the reason depends on the Claude Code build ([#59](https://github.com/PsychQuant/che-msg/issues/59)); some show only `CONNECTION_CLOSED`. It is always in the server's MCP log, as a `Server stderr:` entry: on macOS the newest file in `~/Library/Caches/claude-cli-nodejs/<project>/mcp-logs-plugin-che-slack-mcp-slack/`, where `<project>` is the directory Claude Code was started in with each `/` and `.` written as `-`. The answer needs `jq` 1.7 or later, which macOS includes as `/usr/bin/jq`; without it, only stderr has the reason.
 
 ### Manual install
 
+Download the binary next to its final place, then check it:
+
 ```bash
 mkdir -p ~/bin
-curl -fL https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheSlackMCP -o ~/bin/CheSlackMCP
-chmod +x ~/bin/CheSlackMCP
-xattr -dr com.apple.quarantine ~/bin/CheSlackMCP
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheSlackMCP -o ~/bin/CheSlackMCP.new
+shasum -a 256 ~/bin/CheSlackMCP.new
+```
+
+The value `shasum` prints must equal `SHA256_PIN` in the plugin's `bin/che-slack-mcp-wrapper.sh`, which is also the sha256 the release page shows for `CheSlackMCP`. If it does not, delete `~/bin/CheSlackMCP.new` and download it again. Only when it matches, move it into place and record the version:
+
+```bash
+chmod +x ~/bin/CheSlackMCP.new
+xattr -dr com.apple.quarantine ~/bin/CheSlackMCP.new
+mv ~/bin/CheSlackMCP.new ~/bin/CheSlackMCP
 echo 0.10.0 > ~/bin/.CheSlackMCP.version
 ```
 
-The last line records the installed version; without it the wrapper downloads the binary again on the next start.
+Moving the file into place leaves a session that is running the old binary undisturbed. The last line records the installed version; without it the wrapper downloads the binary again on the next start.
 
 ## Version
 
