@@ -332,7 +332,7 @@ code:
 ---
 ### Requirement: forward_messages reports each message's result
 
-`forward_messages` SHALL return an array with one entry per id in `message_ids`, in the same order. Each entry SHALL carry `source_message_id` and `status` (`sent`, `failed`, `deleted` or `unconfirmed`), decided as `send_message` decides them, with `timeout_seconds` (1 to 1800, default 60) bounding the wait for all entries together; a pending message's result SHALL be matched by the chat id and temporary id in TDLib's answer. Only a `sent` entry SHALL carry the forwarded message's fields, with the new id; a `failed` entry SHALL carry `error` with TDLib's code and message (empty for code 406); an entry that is `unconfirmed` because no result arrived in time SHALL carry the temporary id and the same `note` as `send_message`. A message TDLib returns as `null` SHALL be reported `failed` with a message saying it could not be forwarded, and nothing else SHALL be reported that way: when TDLib has accepted the request but its answer for a message cannot be read, the message SHALL be reported `unconfirmed` without an id, with a `note` saying that the answer could not be read, that the message may have been forwarded, and that the chat is to be checked before forwarding again. An answer whose list is missing, or does not have one item per id in `message_ids`, SHALL count as unreadable for every message. A sending state SHALL be read by its type first: a failed state SHALL be reported `failed` only with the code and message TDLib gave and SHALL count as unreadable without them, and any other sending state, known or not, SHALL be waited for like a pending one whatever its other fields hold. A returned message whose full fields do not decode SHALL still be reported from its id, chat id and sending state. Once TDLib has accepted the request, the tool SHALL NOT return an error result, also when some entries failed; when TDLib refuses the request, the tool SHALL return TDLib's error, and an answer of type `error` SHALL count as a refusal also when its code or message cannot be read.
+`forward_messages` SHALL return an array with one entry per id in `message_ids`, in the same order. Each entry SHALL carry `source_message_id` and `status` (`sent`, `failed`, `deleted` or `unconfirmed`), decided as `send_message` decides them, with `timeout_seconds` (1 to 1800, default 60) bounding the wait for all entries together; a pending message's result SHALL be matched by the chat id and temporary id in TDLib's answer. Only a `sent` entry SHALL carry the forwarded message's fields, when they can be read, and it SHALL always carry the new id; a `failed` entry SHALL carry `error` with TDLib's code and message (empty for code 406); an entry that is `unconfirmed` because no result arrived in time SHALL carry the temporary id and the same `note` as `send_message`. A message TDLib returns as `null` SHALL be reported `failed` with a message saying it could not be forwarded, and nothing else SHALL be reported that way: when TDLib has accepted the request but its answer for a message cannot be read, the message SHALL be reported `unconfirmed` without an id, with a `note` saying that the answer could not be read, that the message may have been forwarded, and that the chat is to be checked before forwarding again. An object in TDLib's answer SHALL be used only when its type is the expected one (`messages` for the answer, `message` for an item, `error` for an error; an item or an error without a type counts as one), and a field only when it has the type TDLib documents; anything else SHALL count as unreadable. An answer whose list is missing, or does not have one item per id in `message_ids`, SHALL count as unreadable for every message. A sending state SHALL be read by its type first: a failed state SHALL be reported `failed` only with the code and message TDLib gave and SHALL count as unreadable without them, and any other sending state, known or not, SHALL be waited for like a pending one whatever its other fields hold. A returned message whose full fields do not decode SHALL still be reported from its id, chat id and sending state. Once TDLib has accepted the request, the tool SHALL NOT return an error result, also when some entries failed; when TDLib refuses the request, the tool SHALL return TDLib's error, and an answer of type `error` SHALL count as a refusal also when its code or message cannot be read; without a readable code the error SHALL carry code 0 and an empty message, because the code may be 406.
 
 #### Scenario: One message cannot be forwarded
 
@@ -402,5 +402,21 @@ code:
 | TDLib's answer | Error |
 | -------------- | ----- |
 | `{"@type":"error","code":400,"message":7}` | code 400, empty message |
-| `{"@type":"error","code":"x","message":"FLOOD_WAIT"}` | code 0, "FLOOD_WAIT" |
+| `{"@type":"error","code":true,"message":"SECRET_REASON"}` | code 0, empty message |
+| `{"@type":"error","code":"406","message":"SECRET_REASON"}` | code 0, empty message |
 | `{"@type":"error"}` | code 0, empty message |
+
+#### Scenario: An object in the answer has another type
+
+- **WHEN** TDLib's answer, or an item of its list, is an object of another type than the expected one
+- **THEN** the messages it stands for SHALL be reported `unconfirmed` as an answer that cannot be read
+
+##### Example: An object of another type is not read
+
+- **GIVEN** `message_ids` `[11]`
+
+| TDLib's answer | Entry for 11 |
+| -------------- | ------------ |
+| `{"@type":"ok","messages":[null]}` | unconfirmed, no `id` |
+| `{"@type":"messages","messages":[{"@type":"chat","id":301,"chat_id":42}]}` | unconfirmed, no `id` |
+| `{"@type":"messages","messages":[{"@type":"message","id":301,"chat_id":42}]}` | sent, `id` 301 |
