@@ -34,7 +34,7 @@ Paths under a scratch directory in which every parent directory exists, `kept/CL
 - **WHEN** `telegram-all history --dump-markdown` is given a path whose file name is one of the four
 - **THEN** the command fails with the same error and writes no file
 
-##### Example: a relative path
+##### Example: bare and relative names
 
 - **WHEN** the dump path is `CLAUDE.md`, `./agents.md` or `CLAUDE.md/`
 - **THEN** it is refused
