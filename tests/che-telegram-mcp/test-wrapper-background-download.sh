@@ -40,6 +40,10 @@
 #   5. With CHE_TELEGRAM_MCP_INSTALL_WAIT longer than the download, a first
 #      install finishes within the wait and the new binary is started.
 #
+# and once for lib/download.sh, which both share:
+#   6. That variable is read in a locale whose collation order is not ASCII's
+#      (PsychQuant/che-msg#107).
+#
 # Usage:
 #   bash tests/che-telegram-mcp/test-wrapper-background-download.sh
 #
@@ -204,6 +208,14 @@ for which in all bot; do
     if [ "$RC" = started ]; then pass "the downloaded binary was started after ${T}s"; else fail "not started ($RC after ${T}s): $(reason "$H" "$which" | head -3 | tr '\n' ' ')"; fi
     expect_installed "$H" "$NAME" "$PIN"
     stop_group "$W"
+done
+
+# --------------------------------------------------- 6. the variable's name
+test_case "CHE_TELEGRAM_MCP_INSTALL_WAIT is read whatever the locale"
+for loc in C en_US.UTF-8 en_US.ISO8859-1; do
+    got=$(env -i PATH=/usr/bin:/bin LC_ALL="$loc" DOWNLOAD_PLUGIN=che-telegram-mcp CHE_TELEGRAM_MCP_INSTALL_WAIT=20 \
+        /bin/bash -c 'source "$1" && install_wait_seconds 3' _ "$HARNESS_ROOT/plugins/che-telegram-mcp/lib/download.sh" 2>&1)
+    if [ "$got" = 20 ]; then pass "$loc: 20"; else fail "$loc: '$got', not 20"; fi
 done
 
 echo ""

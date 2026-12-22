@@ -79,7 +79,8 @@ if [[ ! "${DOWNLOAD_PLUGIN:-}" =~ ^[a-z][a-z0-9-]*$ ]]; then
     return 2 2>/dev/null || exit 2
 fi
 DOWNLOAD_STAGE_NAME=".$DOWNLOAD_PLUGIN-download"
-DOWNLOAD_WAIT_VARIABLE="$(printf '%s' "$DOWNLOAD_PLUGIN" | tr 'a-z-' 'A-Z_')_INSTALL_WAIT"
+# LC_ALL=C: in an ISO8859 locale macOS tr expands a-z by that locale's order.
+DOWNLOAD_WAIT_VARIABLE="$(printf '%s' "$DOWNLOAD_PLUGIN" | LC_ALL=C tr 'a-z-' 'A-Z_')_INSTALL_WAIT"
 
 # version_at_least <version> <minimum>: true when <version> is x.y.z and not older.
 version_at_least() {
@@ -111,8 +112,8 @@ download_pin_status() {
 # <pin>: starts downloading and installing that version in the background and
 # returns at once; sets DOWNLOAD_PID. It starts nothing, returns 1 and sets
 # DOWNLOAD_START_STATUS without a usable pin (download_pin_status's status),
-# when the staging directory or a file in it is refused (42), and when another
-# download holds the lock (10). perl (which macOS
+# when the install directory cannot be written (41), when the staging directory
+# or a file in it is refused (42), and when another download holds the lock (10). perl (which macOS
 # ships, and which shasum needs anyway) puts the download in a session of its
 # own (macOS has no setsid command), takes the download lock without waiting
 # (exit 10 when it is held: "download already running"), keeps the lock's file
@@ -123,7 +124,7 @@ download_start() {
     DOWNLOAD_PID=""
     DOWNLOAD_START_STATUS=""
     download_pin_status "$2" "$5" "$6" || { DOWNLOAD_START_STATUS=$?; return 1; }
-    download_stage "$4" || { DOWNLOAD_START_STATUS=42; return 1; }
+    download_stage "$4" || { DOWNLOAD_START_STATUS=$?; return 1; }
     stage=$DOWNLOAD_STAGE
     log="$stage/$1.log"
     lock="$stage/$1.lock"
@@ -219,6 +220,7 @@ download_failure() {
         32) echo "the sha256 this plugin pins for ${v:-this version} is malformed (not 64 lowercase hex digits), so it downloads nothing: update or reinstall the $DOWNLOAD_PLUGIN plugin" ;;
         31) echo "the downloaded file does not match its sha256, so it was removed" ;;
         40) echo "the downloaded file could not be put in place in ~/bin" ;;
+        41) echo "it cannot write to ~/bin: make ~/bin a directory you can write to (ls -ld ~ ~/bin shows owners and modes) and reconnect" ;;
         42) echo "its staging directory ~/bin/$DOWNLOAD_STAGE_NAME ${DOWNLOAD_STAGE_PROBLEM:-or a file in it is not safe to use}: remove the directory (rm -rf ~/bin/$DOWNLOAD_STAGE_NAME) and reconnect, and the download creates it anew" ;;
         *)  echo "the download stopped with status $1" ;;
     esac
@@ -247,7 +249,9 @@ download_manual_hint() {
 
 # download_stage <install dir>: sets DOWNLOAD_STAGE to the private staging
 # directory <install dir>/.<plugin>-download, creating it with mode
-# 700. Fails, setting DOWNLOAD_STAGE_PROBLEM (a phrase for the wrappers'
+# 700. Returns 41, saying so on stderr, when <install dir> is not a directory
+# the user can write to or the staging directory cannot be created in it.
+# Returns 42, setting DOWNLOAD_STAGE_PROBLEM (a phrase for the wrappers'
 # messages, without double quotes or backslashes) and saying it on stderr,
 # when it is a symbolic link, not a directory, not the user's, or has any mode
 # but 700. Such a directory is refused, never repaired: while it was open to
@@ -261,6 +265,10 @@ download_stage() {
     DOWNLOAD_STAGE_PROBLEM=""
     mkdir -p "$1" 2>/dev/null
     [[ -e "$stage" || -L "$stage" ]] || mkdir -m 700 "$stage" 2>/dev/null
+    if [[ ! -d "$1" || ! -w "$1" ]] || [[ ! -e "$stage" && ! -L "$stage" ]]; then
+        echo "$DOWNLOAD_PLUGIN: cannot write to $1; nothing is downloaded" >&2
+        return 41
+    fi
     if [[ -L "$stage" ]]; then
         DOWNLOAD_STAGE_PROBLEM="is a symbolic link"
     elif [[ ! -d "$stage" ]]; then
@@ -273,7 +281,7 @@ download_stage() {
     fi
     if [[ -n "$DOWNLOAD_STAGE_PROBLEM" ]]; then
         echo "$DOWNLOAD_PLUGIN: $stage $DOWNLOAD_STAGE_PROBLEM; the download does not use it. Remove it (rm -rf ~/bin/$DOWNLOAD_STAGE_NAME) and reconnect: it is created anew." >&2
-        return 1
+        return 42
     fi
     DOWNLOAD_STAGE=$stage
 }
@@ -318,13 +326,14 @@ _dl_sha256() { shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'; }
 #   31  the download does not match its sha256; it was removed
 #   32  the pinned sha256 is malformed; nothing was downloaded
 #   40  the downloaded file could not be put in place
+#   41  the install directory cannot be written; nothing was downloaded
 #   42  the staging directory, or a file in it, is not safe to use
 download_fetch() {
     local name=$1 version=$2 url=$3 dir=$4 pin_version=${5:-} pin=${6:-}
     local binary="$dir/$name" record="$dir/.$name.version"
     local stage part f rc expected checked_against attempt tmp code code_file
 
-    download_stage "$dir" || return 42
+    download_stage "$dir" || return $?
     stage=$DOWNLOAD_STAGE
     part="$stage/$name.$version.part"
     # curl and the pauses between attempts are stopped with this process.

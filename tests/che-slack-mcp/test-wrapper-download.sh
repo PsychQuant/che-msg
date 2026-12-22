@@ -28,6 +28,12 @@
 #   9. Recent leftovers, links and other files are kept, and a lock an earlier
 #      wrapper holds is not waited for.
 #  10. The version record earlier wrappers wrote is accepted.
+#  11. A ~/bin that cannot be written is named as the reason, with no advice to
+#      remove a staging directory. Nothing installed: ~/bin of mode 555 (without
+#      and with a staging directory), a file, or missing in a read-only HOME.
+#      An older binary installed: ~/bin of mode 555.
+#  12. CHE_SLACK_MCP_INSTALL_WAIT is read in a locale whose collation order is
+#      not ASCII's.
 #
 # Usage:
 #   bash tests/che-slack-mcp/test-wrapper-download.sh
@@ -215,6 +221,50 @@ check_status 0 "$RC" "$H"
 check_started "$H" "$(sha "$INSTALLED")"
 check_no_network "$H"
 if [ ! -e "$(slack_stage "$H")" ]; then pass "no staging directory was made"; else fail "a staging directory was made"; fi
+
+check_blames_bin() {   # <home> <file with the reason>
+    if grep -qF 'it cannot write to ~/bin' "$2"; then pass "the reason is ~/bin"; else fail "~/bin is not named as the reason: $(head -c 400 "$2")"; fi
+    if grep -qE 'rm -rf|staging directory' "$1/out" "$1/err"; then fail "the staging directory is blamed"; else pass "the staging directory is not blamed"; fi
+}
+# spectra-scenario: slack-plugin-install / ~/bin cannot be written and nothing is installed / read-only, a file, or impossible to create
+for kind in read-only read-only-staged file missing; do
+    test_case "nothing installed and ~/bin cannot be written ($kind)"
+    H="$SCRATCH/bin-$kind"; slack_home "$H" none; slack_serve "$H" "$ASSET"
+    initialize 12 > "$H/in"; : > "$H/out"; : > "$H/err"
+    case "$kind" in
+        read-only) chmod 555 "$H/bin" ;;
+        read-only-staged) mkdir -m 700 "$(slack_stage "$H")"; chmod 555 "$H/bin" ;;
+        file) rmdir "$H/bin"; echo mine > "$H/bin" ;;
+        missing) rmdir "$H/bin"; chmod 555 "$H" ;;
+    esac
+    slack_run "$H" "$COPY" "" "$LONG_WAIT"; RC=$?
+    chmod 755 "$H" "$H/bin" 2>/dev/null
+    check_status 1 "$RC" "$H"
+    check_error "$H" 12
+    check_blames_bin "$H" "$H/out"
+    check_no_network "$H"
+done
+
+# spectra-scenario: slack-plugin-install / ~/bin cannot be written and an older binary is installed / version 0.0.1 in a read-only ~/bin
+test_case "an older binary in a ~/bin that cannot be written"
+H="$SCRATCH/bin-older"; slack_home "$H" installed 0.0.1; slack_serve "$H" "$ASSET"; chmod 555 "$H/bin"
+initialize 13 > "$H/in"
+slack_run "$H" "$COPY" ""; RC=$?
+chmod 755 "$H/bin"
+check_status 0 "$RC" "$H"
+check_started "$H" "$(sha "$INSTALLED")"
+check_blames_bin "$H" "$H/err"
+check_no_network "$H"
+
+# spectra-scenario: slack-plugin-install / The locale does not sort as ASCII / a 5-second download under en_US.ISO8859-1
+test_case "CHE_SLACK_MCP_INSTALL_WAIT is read under en_US.ISO8859-1"
+H="$SCRATCH/locale"; slack_home "$H" none; slack_serve "$H" "$ASSET"; echo 5 > "$H/fake-curl/asset.delay"
+if [ "$(LC_ALL=en_US.ISO8859-1 locale charmap 2>/dev/null)" = ISO8859-1 ]; then pass "the locale is installed"; else fail "en_US.ISO8859-1 is not installed, so this case shows nothing"; fi
+initialize 14 > "$H/in"
+slack_run "$H" "$COPY" "" "$LONG_WAIT" LC_ALL=en_US.ISO8859-1; RC=$?
+check_status 0 "$RC" "$H"
+check_started "$H" "$GOOD"
+wait_no_fetch "$H" $((SLOW + 15)) || fail "the download is still running"
 
 if ls "$SCRATCH"/*/security.calls >/dev/null 2>&1; then fail "a case called security"; fi
 finish_tests

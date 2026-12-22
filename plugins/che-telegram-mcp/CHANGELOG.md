@@ -11,8 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- When `~/bin` cannot be written, the wrappers say so. Before, they blamed the download's staging directory and advised removing it, which could not help ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
+
 ### Internal
-- `lib/download.sh` takes its file names, messages and wait variable from the plugin name a wrapper sets (`DOWNLOAD_PLUGIN`), so che-slack-mcp can carry the same file. Nothing changes for the Telegram servers ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
+- `lib/download.sh` takes its file names, messages and wait variable from the plugin name a wrapper sets (`DOWNLOAD_PLUGIN`), so che-slack-mcp can carry the same file. The names are the same as before for the Telegram servers ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
 
 ## [1.10.0] - 2026-12-14
 
