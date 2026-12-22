@@ -1,8 +1,36 @@
 import Foundation
 import MCP
 
-/// `archive_conversation_to_markdown`'s checked arguments (spec:
-/// slack-chat-archive, "Slack archive tool parameters").
+/// `archive_conversation_to_markdown`'s arguments, their form checked
+/// (spec: slack-chat-archive, "Slack archive tool parameters"). The offset
+/// used when none is given comes from the conversation's day files, which
+/// are known only once the workspace is; `request(utcOffset:)` then makes
+/// the `ArchiveRequest`, and nothing before it can use an offset.
+struct ArchiveArguments: Equatable, Sendable {
+    let conversationID: String
+    /// Absolute and standardized (`..` resolved), not yet created.
+    let outputDir: URL
+    let afterTS: String?
+    /// `since_date`'s midnight at +00:00, in seconds since 1970; nil when
+    /// not given.
+    let sinceMidnightUTC: Int64?
+    /// As given; nil when omitted.
+    let utcOffset: String?
+    let threadLookbackDays: Int
+
+    /// The request at the effective offset `utcOffset` (`+HH:MM` or
+    /// `-HH:MM`), whose midnight is where `since_date` starts, so a day
+    /// means the same as in the day files.
+    func request(utcOffset: String) -> ArchiveRequest {
+        let offsetSeconds = SlackDayFile.offsetSeconds(utcOffset) ?? 0
+        let since = sinceMidnightUTC.map { max(0, $0 - Int64(offsetSeconds)) }
+        return ArchiveRequest(conversationID: conversationID, outputDir: outputDir, afterTS: afterTS,
+                              sinceSeconds: afterTS == nil ? since : nil, utcOffset: utcOffset,
+                              offsetSeconds: offsetSeconds, threadLookbackDays: threadLookbackDays)
+    }
+}
+
+/// `ArchiveArguments` at the effective offset.
 struct ArchiveRequest: Equatable, Sendable {
     let conversationID: String
     /// Absolute and standardized (`..` resolved), not yet created.
@@ -29,22 +57,17 @@ extension SlackToolHandler {
     /// `thread_lookback_days`: the spec's range and default.
     static let threadLookbackDays = IntegerBounds(range: 0...365, defaultValue: 30)
 
-    /// The checked arguments. Without `utc_offset`, the server's offset at
-    /// the time of the call (`localOffsetSeconds`) is used; `since_date` is
-    /// midnight at the effective offset, so a day means the same as in the
-    /// day files.
-    static func archiveRequest(_ args: ToolArguments, localOffsetSeconds: Int) throws(ToolFailure) -> ArchiveRequest {
+    /// The checked arguments. Nothing here depends on an offset, so an
+    /// impossible `since_date` is refused before the Keychain is read.
+    static func archiveArguments(_ args: ToolArguments) throws(ToolFailure) -> ArchiveArguments {
         let conversationID = try args.id("conversation_id", conversationIDMeaning)
         let outputDir = try args.absoluteDirectory("output_dir")
         let afterTS = try args.optionalTimestamp("after_ts")
-        let given = try args.optionalUTCOffset("utc_offset")
-        let offsetSeconds = given.flatMap(SlackDayFile.offsetSeconds) ?? localOffsetSeconds
-        let utcOffset = given ?? SlackDayFile.formatOffset(localOffsetSeconds)
-        let since = try args.optionalDate("since_date", offsetSeconds: offsetSeconds)
+        let utcOffset = try args.optionalUTCOffset("utc_offset")
+        let since = try args.optionalDate("since_date")
         let lookback = try args.integer("thread_lookback_days", threadLookbackDays)
-        return ArchiveRequest(conversationID: conversationID, outputDir: outputDir, afterTS: afterTS,
-                              sinceSeconds: afterTS == nil ? since : nil, utcOffset: utcOffset,
-                              offsetSeconds: offsetSeconds, threadLookbackDays: lookback)
+        return ArchiveArguments(conversationID: conversationID, outputDir: outputDir, afterTS: afterTS,
+                                sinceMidnightUTC: since, utcOffset: utcOffset, threadLookbackDays: lookback)
     }
 }
 
@@ -77,8 +100,8 @@ extension ToolArguments {
     }
 
     /// A real calendar date `YYYY-MM-DD`, as the seconds since 1970 of its
-    /// midnight at `offsetSeconds` (0 for an earlier date); nil when omitted.
-    func optionalDate(_ name: String, offsetSeconds: Int) throws(ToolFailure) -> Int64? {
+    /// midnight at +00:00 (negative for an earlier date); nil when omitted.
+    func optionalDate(_ name: String) throws(ToolFailure) -> Int64? {
         let refusal = ToolFailure("\(name) must be a date written as a string YYYY-MM-DD, such as \"2026-11-01\".")
         switch values[name] {
         case nil, .null?:
@@ -91,11 +114,11 @@ extension ToolArguments {
                   let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2])
             else { throw refusal }
             var calendar = Calendar(identifier: .gregorian)
-            guard let zone = TimeZone(secondsFromGMT: offsetSeconds) else { throw refusal }
+            guard let zone = TimeZone(secondsFromGMT: 0) else { throw refusal }
             calendar.timeZone = zone
             let components = DateComponents(calendar: calendar, timeZone: zone, year: year, month: month, day: day)
             guard components.isValidDate, let midnight = calendar.date(from: components) else { throw refusal }
-            return max(0, Int64(midnight.timeIntervalSince1970))
+            return Int64(midnight.timeIntervalSince1970)
         default:
             throw refusal
         }

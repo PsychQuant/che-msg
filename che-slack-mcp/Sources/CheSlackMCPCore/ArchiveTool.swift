@@ -96,8 +96,10 @@ extension SlackToolHandler {
                      """),
                  "utc_offset": prop("string", """
                      The offset for the files' dates and times: +HH:MM or -HH:MM, at most 18:00 either way, such as \
-                     "+08:00". Defaults to the server's offset at the time of the call. Day files already written \
-                     with another offset are not merged into: the call is refused.
+                     "+08:00". Defaults to the offset the conversation's day files in output_dir were written with, \
+                     or, when there are none, to the server's offset at the time of the call, so it can be left out \
+                     when an archive is continued. Day files written with another offset than the one given are not \
+                     merged into: the call is refused.
                      """),
                  "thread_lookback_days": integerProp(threadLookbackDays, """
                      How many days back thread parents are checked again for new replies.
@@ -107,19 +109,29 @@ extension SlackToolHandler {
     ]
 
     func archiveConversation(_ arguments: [String: Value]) async -> CallTool.Result {
-        let localOffset = localOffsetSeconds()
+        let localOffset = SlackDayFile.formatOffset(localOffsetSeconds())
         let start = now()
         return await checked(arguments, { args throws(ToolFailure) in
-            try Self.archiveRequest(args, localOffsetSeconds: localOffset)
-        }) { request, selection in
-            let archiver = ConversationArchiver(client: client, selection: selection, request: request,
-                                                maxPages: archiveMaxPages, now: start)
-            return ToolResult.json(try await archiver.run())
+            try Self.archiveArguments(args)
+        }) { parsed, selection in
+            let directory = try ArchiveDirectory(outputDir: parsed.outputDir, teamID: selection.workspace.teamID,
+                                                 conversationID: parsed.conversationID)
+            // Refusals that need no lock come first, so they create nothing.
+            _ = try directory.preflight(utcOffset: parsed.utcOffset, fallback: localOffset)
+            return try await ArchiveLock.holding(directory) {
+                // Again under the lock: a run that ended meanwhile may have
+                // written the first day files, or some at another offset.
+                let offset = try directory.preflight(utcOffset: parsed.utcOffset, fallback: localOffset)
+                let archiver = ConversationArchiver(client: client, selection: selection,
+                                                    request: parsed.request(utcOffset: offset),
+                                                    maxPages: archiveMaxPages, now: start)
+                return ToolResult.json(try await archiver.run(in: directory))
+            }
         }
     }
 }
 
-/// One archive call: takes the conversation's `ArchiveLock`, reads the
+/// One archive call, with the conversation's `ArchiveLock` held: reads the
 /// manifest, then the history newest first by cursor within
 /// `ArchiveScope`, the replies of each thread parent written and of each
 /// parent in the lookback window with a newer reply whose block is in its
@@ -270,15 +282,8 @@ struct ConversationArchiver {
         }
     }
 
-    func run() async throws -> Summary {
-        let directory = try ArchiveDirectory(outputDir: request.outputDir, teamID: selection.workspace.teamID,
-                                             conversationID: request.conversationID)
-        // Refusals that need no lock come first, so they create nothing.
-        try directory.preflight(utcOffset: request.utcOffset)
-        return try await ArchiveLock.holding(directory) { try await run(in: directory) }
-    }
-
-    /// The run, with the conversation's archive lock held. A rate limit
+    /// The run. The caller holds the conversation's archive lock, and found
+    /// `request`'s offset with `directory.preflight` under it. A rate limit
     /// the client gave up on stops it with a result that is not an error
     /// (spec: "Archive concurrency and partial progress"); every page
     /// merged before stays written, and:
@@ -301,10 +306,7 @@ struct ConversationArchiver {
     /// - `last_run` describes this run when the manifest is written.
     /// Any other error is thrown on, with the same files kept and the
     /// manifest, its continuation and range included, left as it was.
-    private func run(in directory: ArchiveDirectory) async throws -> Summary {
-        // Again under the lock: a run that ended meanwhile may have written
-        // day files at another offset.
-        try directory.preflight(utcOffset: request.utcOffset)
+    func run(in directory: ArchiveDirectory) async throws -> Summary {
         let previous = try directory.readManifest()
         let scope = ArchiveScope(request: request, manifest: previous, now: now)
         var progress = Progress(summary: Summary(team_id: directory.teamID, conversation_id: request.conversationID,

@@ -212,9 +212,9 @@ struct ArchiveToolTests {
         #expect(!file.contains("<!-- msg:1793498700.000100 -->"))
     }
 
-    /// spec: "When utc_offset is absent, the server's local offset at the
-    /// time of the call SHALL be used."
-    @Test("without utc_offset the server's offset is used for the frontmatter, the times and since_date")
+    /// spec: when `utc_offset` is absent and there is no day file yet, the
+    /// server's local offset at the time of the call is used.
+    @Test("without utc_offset a first archive uses the server's offset for the frontmatter, the times and since_date")
     func localOffset() async throws {
         let transport = Self.slack(history: ArchiveFake.history([Self.alexPlain]))
         var (handler, _) = try await readHandler(transport)

@@ -9,7 +9,8 @@ struct SlackToolHandler: Sendable {
     let store: SlackCredentialStore
     let client: SlackWebClient
     /// The server's offset from UTC in seconds, asked at each archive call
-    /// that gives no `utc_offset`; injectable so tests do not depend on the
+    /// and used when it gives no `utc_offset` and the conversation has no
+    /// day file yet; injectable so tests do not depend on the
     /// machine's time zone.
     var localOffsetSeconds: @Sendable () -> Int = { TimeZone.current.secondsFromGMT(for: Date()) }
     /// The current time, asked once at each archive call: the end of the

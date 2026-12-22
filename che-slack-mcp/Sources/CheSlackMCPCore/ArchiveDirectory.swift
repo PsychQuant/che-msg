@@ -49,28 +49,35 @@ struct ArchiveDirectory {
     /// Refuses, before anything is fetched or written, an `output_dir` that
     /// is not a directory, a team or conversation directory that is a link
     /// or not a directory, a day file that is not a regular file, and day
-    /// files written at another offset.
-    func preflight(utcOffset: String) throws(ToolFailure) {
+    /// files written at another offset. Returns the offset this archive
+    /// uses (spec: "Slack archive tool parameters"): `given`; without it,
+    /// the one the day files record; `fallback` when there is no day file.
+    /// The manifest is not asked: without day files there is no offset to
+    /// disagree with.
+    func preflight(utcOffset given: String?, fallback: String) throws(ToolFailure) -> String {
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: outputDir.path, isDirectory: &isDirectory), !isDirectory.boolValue {
             throw ToolFailure("output_dir \(outputDir.path) exists and is not a directory.")
         }
         try Self.checkOwnDirectory(teamDir)
         try Self.checkOwnDirectory(conversationDir)
-        try checkDayFiles(utcOffset: utcOffset)
+        return try checkDayFiles(utcOffset: given) ?? given ?? fallback
     }
 
     /// Every file named like a day file in the conversation directory must
-    /// be a regular file recording `utcOffset` (compared as an offset, so
-    /// `-00:00` equals `+00:00`). Other files are left alone.
-    private func checkDayFiles(utcOffset: String) throws(ToolFailure) {
+    /// be a regular file recording `given` or, without it, the offset the
+    /// first of them in name order records (compared as an offset, so
+    /// `-00:00` equals `+00:00`). Other files are left alone. Returns the
+    /// offset the first records, nil when there is none.
+    private func checkDayFiles(utcOffset given: String?) throws(ToolFailure) -> String? {
         let names: [String]
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: conversationDir.path)
         } catch {
-            if !FileManager.default.fileExists(atPath: conversationDir.path) { return }   // first run
+            if !FileManager.default.fileExists(atPath: conversationDir.path) { return nil }   // first run
             throw ToolFailure("Could not list \(conversationDir.path) to check its day files.")
         }
+        var first: (offset: String, name: String)?
         for name in names.sorted() where Self.isDayFileName(name) {
             let file = conversationDir.appendingPathComponent(name)
             try Self.checkRegularFile(file)
@@ -78,9 +85,23 @@ struct ArchiveDirectory {
                 defer { try? handle.close() }
                 return try? handle.read(upToCount: 512)
             }
-            try Self.checkOffset(recordedIn: String(decoding: head ?? Data(), as: UTF8.self), file: file,
-                                 utcOffset: utcOffset)
+            let text = String(decoding: head ?? Data(), as: UTF8.self)
+            if let given {
+                try Self.checkOffset(recordedIn: text, file: file, utcOffset: given)
+                continue
+            }
+            let recorded = try Self.readableOffset(recordedIn: text, file: file)
+            guard let known = first else {
+                first = (recorded, name)
+                continue
+            }
+            guard SlackDayFile.offsetSeconds(recorded) == SlackDayFile.offsetSeconds(known.offset) else {
+                throw ToolFailure("The day files in \(conversationDir.path) were written with different offsets, such as "
+                                  + "\(known.offset) in \(known.name) and \(recorded) in \(name), so the utc_offset to "
+                                  + "continue with is unknown; move the files written with one of them aside.")
+            }
         }
+        return first?.offset
     }
 
     static func isDayFileName(_ name: String) -> Bool {
@@ -246,15 +267,21 @@ struct ArchiveDirectory {
     /// Refuses `utcOffset` for a day file whose frontmatter records another
     /// offset or none.
     private static func checkOffset(recordedIn text: String, file: URL, utcOffset: String) throws(ToolFailure) {
-        guard let recorded = recordedOffset(text), let seconds = SlackDayFile.offsetSeconds(recorded) else {
-            throw ToolFailure("The day file \(file.path) has no readable utc_offset in its frontmatter (or uses CRLF "
-                              + "line endings), so it cannot be merged into safely; move it aside or restore it.")
-        }
-        guard seconds == SlackDayFile.offsetSeconds(utcOffset) else {
+        let recorded = try readableOffset(recordedIn: text, file: file)
+        guard SlackDayFile.offsetSeconds(recorded) == SlackDayFile.offsetSeconds(utcOffset) else {
             throw ToolFailure("utc_offset \(utcOffset) differs from \(recorded), the offset the day files in "
                               + "\(file.deletingLastPathComponent().path) were written with; archive this "
                               + "conversation with utc_offset \(recorded).")
         }
+    }
+
+    /// The offset `file`'s frontmatter records; refuses a file with none.
+    private static func readableOffset(recordedIn text: String, file: URL) throws(ToolFailure) -> String {
+        guard let recorded = recordedOffset(text) else {
+            throw ToolFailure("The day file \(file.path) has no readable utc_offset in its frontmatter (or uses CRLF "
+                              + "line endings), so it cannot be merged into safely; move it aside or restore it.")
+        }
+        return recorded
     }
 
     /// The well-formed `utc_offset` in the leading frontmatter, or nil.
