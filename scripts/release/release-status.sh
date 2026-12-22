@@ -83,7 +83,7 @@ NEWEST=$(printf '%s\n' "$RELEASES" | sed -nE 's/^(v[0-9]+\.[0-9]+\.[0-9]+) publi
 WAITING=0
 for version in $(printf '%s\n' "${BUILT[@]}" | by_number); do
     if has "$version published"; then
-        echo "✓ $version: released"
+        echo "✓ $version: released (built in $CHECKOUT/.build/dist/$version)"
         continue
     fi
     WAITING=1

@@ -83,6 +83,7 @@ make_checkout released 0 "$RELEASES" v0.10.0
 run_status released
 expect_rc 0
 says "v0.10.0: released"
+says "$SCRATCH/released/repo"
 
 # spectra-scenario: release-status / Built versions are compared with the releases / one line per built version
 test_case "a version with no release"
