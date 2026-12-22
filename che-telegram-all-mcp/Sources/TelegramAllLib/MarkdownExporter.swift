@@ -35,6 +35,9 @@ public struct MarkdownExporter {
         /// `path` is inside a `.claude` directory (`ArchiveLocation`), as
         /// given or through a symbolic link (#151).
         case insideClaudeDirectory(path: String, how: ArchiveLocation.Inside)
+        /// `path` names a file agents load as instructions
+        /// (`AgentInstructionFile`), as given or through a symbolic link (#151).
+        case agentInstructionFile(path: String, how: ArchiveLocation.Inside)
 
         public var errorDescription: String? {
             switch self {
@@ -49,6 +52,11 @@ public struct MarkdownExporter {
                 let leads = how == .asGiven ? "is inside" : "leads through a symbolic link into"
                 return "Output path \(leads) a .claude directory, where Claude Code loads .md files as instructions; "
                     + "a dump is text other people wrote; nothing was written; choose a path outside .claude; got \"\(path)\""
+            case .agentInstructionFile(let path, let how):
+                let names = AgentInstructionFile.names
+                let list = names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
+                return "Output path \(how == .asGiven ? "is" : "is a symbolic link to") a file AI agents load as instructions "
+                    + "(\(list)); a dump is text other people wrote; nothing was written; choose another file name; got \"\(path)\""
             case .invalidDateFormat(let value):
                 return "Invalid date format: \(value)"
             }
@@ -150,6 +158,8 @@ public struct MarkdownExporter {
 ///   `ExportError.outsideExportRoot`);
 /// - it is not inside a `.claude` directory, with or without an `exportRoot`
 ///   (#151, else `ExportError.insideClaudeDirectory`);
+/// - it does not name a file agents load as instructions, with or without an
+///   `exportRoot` (#151, else `ExportError.agentInstructionFile`);
 /// - its parent directory exists and is writable (else
 ///   `ExportError.outputPathNotWritable`).
 /// Shared by both dump write paths: `MarkdownExporter` and `LocalTDLibReader`.
@@ -164,6 +174,9 @@ internal func validateOutputPath(_ path: String, exportRoot: String? = nil) thro
     }
     if let how = ArchiveLocation.insideClaudeDirectory(path: path) {
         throw MarkdownExporter.ExportError.insideClaudeDirectory(path: path, how: how)
+    }
+    if let how = AgentInstructionFile.isNamed(by: path) {
+        throw MarkdownExporter.ExportError.agentInstructionFile(path: path, how: how)
     }
     let url = URL(fileURLWithPath: path)
     let parent = url.deletingLastPathComponent()

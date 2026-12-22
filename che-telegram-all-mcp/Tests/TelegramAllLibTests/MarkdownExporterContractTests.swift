@@ -218,6 +218,16 @@ final class MarkdownExporterContractTests: XCTestCase {
         XCTAssertNoThrow(try validateOutputPath("x.md"))
     }
 
+    /// The CLI flag shares the check, so a bare `CLAUDE.md` in the current directory is refused (#151).
+    // spectra-scenario: telegram-history-export / Dump from the command line to an agent instruction file / a relative path
+    func testARelativeAgentInstructionFileIsRefused() {
+        for path in ["CLAUDE.md", "./agents.md", "CLAUDE.md/"] {
+            XCTAssertThrowsError(try validateOutputPath(path), path) {
+                XCTAssertTrue($0.localizedDescription.contains("load as instructions"), $0.localizedDescription)
+            }
+        }
+    }
+
     func testExportRootErrorsNameThePathAndTheRoot() {
         XCTAssertEqual(
             MarkdownExporter.ExportError.outsideExportRoot(path: "/tmp/chat.md", root: "/Users/me/exports").errorDescription,

@@ -416,7 +416,7 @@ public final class CheTelegramAllMCPServer {
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
-                    "output_path": prop("string", "Absolute path of the Markdown file to write: must end in .md, contain no '..' component, and lie inside CHE_TELEGRAM_ALL_EXPORT_ROOT when the server sets it. A path in, or linked into, a .claude directory is refused: Claude Code may load its .md files as instructions. An existing file is replaced"),
+                    "output_path": prop("string", "Absolute path of the Markdown file to write: must end in .md, contain no '..' component, and lie inside CHE_TELEGRAM_ALL_EXPORT_ROOT when the server sets it. A path in, or linked into, a .claude directory is refused, and so is a file named, or linked to one named, CLAUDE.md, CLAUDE.local.md, AGENTS.md or GEMINI.md (any letter case): AI agents may load them as instructions. An existing file is replaced"),
                     "max_messages": prop("integer", "Upper bound on messages fetched (default 5000)"),
                     "since_date": prop("string", "Lower bound inclusive, ISO date YYYY-MM-DD (optional)"),
                     "until_date": prop("string", "Upper bound inclusive — includes the whole day, to its last instant in the server's zone. ISO date YYYY-MM-DD (optional)"),

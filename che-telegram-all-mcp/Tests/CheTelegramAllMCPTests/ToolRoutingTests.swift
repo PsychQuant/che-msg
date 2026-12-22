@@ -482,6 +482,63 @@ final class ToolRoutingTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: base.appendingPathComponent("project/.claude/rules/kept.md"), encoding: .utf8), "mine")
     }
 
+    /// A dump is not written over, or as, a file agents load as instructions wherever it lies (#151): in
+    /// TDLib mode and from the local cache, with and without an export root, before either is read.
+    // spectra-scenario: telegram-history-export / Dump path names an agent instruction file / which file names are refused
+    func testDumpToAnAgentInstructionFileIsRefused() async throws {
+        let fm = FileManager.default
+        let base = cache.appendingPathComponent("dumps")
+        for directory in ["project", "kept", "notes/CLAUDE.md"] {
+            try fm.createDirectory(at: base.appendingPathComponent(directory), withIntermediateDirectories: true)
+        }
+        try Data("mine".utf8).write(to: base.appendingPathComponent("kept/CLAUDE.md"))
+        try fm.createSymbolicLink(at: base.appendingPathComponent("project/chat.md"),
+                                  withDestinationURL: base.appendingPathComponent("kept/CLAUDE.md"))
+        let rows: [(output: String, refused: Bool)] = [
+            ("project/CLAUDE.md", true), ("project/CLAUDE.local.md", true), ("project/AGENTS.md", true),
+            ("project/GEMINI.md", true), ("project/claude.md", true), ("project/Agents.md", true),
+            // U+017F (long s) is an "s" to a file system that ignores letter case.
+            ("project/AGENT\u{17F}.md", true),
+            ("kept/CLAUDE.md", true), ("project/chat.md", true),
+            ("project/_CLAUDE.md", false), ("project/CLAUDE-notes.md", false), ("project/SKILL.md", false),
+            ("notes/CLAUDE.md/x.md", false),
+        ]
+        try holdTDLib(asPid: 4242)
+        for root in [nil, base.path] {
+            let held = try await makeServer(reader: LocalTDLibReader(directory: "/nonexistent"), exportRoot: root)
+            for (output, refused) in rows {
+                let label = "\(output), root \(root ?? "unset")"
+                let args: [String: Value] = ["chat_id": .int(777), "output_path": .string(base.path + "/" + output)]
+                let before = try XCTUnwrap(fm.subpaths(atPath: base.path))
+                let source = RecordingSource()
+                var tdlibError: String?
+                do {
+                    _ = try await held.dumpInTDLibMode(try parseDumpChatToMarkdownArgs(args), source: source)
+                } catch { tdlibError = texts(errorResultFromParse(error)).joined() }
+                let fromCache = await held.handleToolCall(name: "dump_chat_to_markdown", arguments: args)
+
+                guard refused else {
+                    XCTAssertNil(tdlibError, label)
+                    XCTAssertTrue(fm.fileExists(atPath: base.path + "/" + output), label)
+                    XCTAssertTrue(texts(fromCache).joined().contains("local_reader_unavailable"), "\(label): reaches the cache")
+                    continue
+                }
+                XCTAssertEqual(fromCache.isError, true, label)
+                for shown in [tdlibError ?? "no error", texts(fromCache).joined()] {
+                    for words in ["Output path", "CLAUDE.md, CLAUDE.local.md, AGENTS.md or GEMINI.md", "instructions",
+                                  "nothing was written"] {
+                        XCTAssertTrue(shown.contains(words), "\(label), \(words): \(shown)")
+                    }
+                }
+                XCTAssertEqual(source.calls, 0, "refused before Telegram is asked: \(label)")
+                XCTAssertEqual(try XCTUnwrap(fm.subpaths(atPath: base.path)), before, label)
+            }
+        }
+        XCTAssertEqual(try String(contentsOf: base.appendingPathComponent("kept/CLAUDE.md"), encoding: .utf8), "mine")
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: base.path + "/project/chat.md"),
+                       base.appendingPathComponent("kept/CLAUDE.md").path)
+    }
+
     /// Source pin: the TDLib branch of `dump_chat_to_markdown` needs a live
     /// TDLibClient, so no test reaches it; it must go through
     /// `dumpInTDLibMode`, the only place Server.swift builds a

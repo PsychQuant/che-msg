@@ -26,7 +26,8 @@ public enum ArchiveMedia {
     }
 
     /// The saved file's name: `photo.jpg` for photos, the original name when there is one
-    /// (path separators removed, leading dots stripped), else the type plus the extension of
+    /// (path separators removed, leading dots stripped, an underscore put before a name agents load as
+    /// instructions, #151), else the type plus the extension of
     /// the downloaded file.
     public static func fileName(type: String, name: String?, downloadedPath: String) -> String {
         if type == "photo" { return "photo.jpg" }
@@ -38,7 +39,8 @@ public enum ArchiveMedia {
             })
             while scalars.first == "." { scalars.removeFirst() }
             let cleaned = capped(String(scalars))
-            if !cleaned.isEmpty { return cleaned }
+            // Last, so that nothing removed above can hide the name.
+            if !cleaned.isEmpty { return AgentInstructionFile.harmless(cleaned) }
         }
         let ext = URL(fileURLWithPath: downloadedPath).pathExtension
         return capped(ext.isEmpty ? type : "\(type).\(ext)")
@@ -136,7 +138,8 @@ public enum ArchiveMedia {
         try file.setResourceValues(values)
     }
 
-    /// Makes sure the message's media directory holds its file.
+    /// Makes sure the message's media directory holds its file. Any file there counts, whatever its name:
+    /// one saved by an earlier version under a name `fileName` no longer gives is kept, not fetched again.
     public static func ensure(_ message: [String: Any], chatDir: URL, downloader: ArchiveMediaDownloading,
                               maxBytes: Int64?) async -> Outcome {
         await ensure(message, chatDir: chatDir, downloader: downloader, maxBytes: maxBytes, markQuarantined: markQuarantined)

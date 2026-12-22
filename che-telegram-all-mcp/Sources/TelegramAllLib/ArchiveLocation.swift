@@ -12,7 +12,7 @@ public enum ArchiveLocation {
     /// because it seems similar.
     private static let refusedComponent = ".claude"
 
-    /// How a path is inside a `.claude` directory.
+    /// How a path is inside a `.claude` directory, or names an agent instruction file (`AgentInstructionFile`).
     public enum Inside: Equatable, Sendable {
         /// The path itself goes through one.
         case asGiven
@@ -29,7 +29,7 @@ public enum ArchiveLocation {
 
     /// The same for a path. A relative one, which only the CLI passes, is read from the current directory.
     static func insideClaudeDirectory(path: String) -> Inside? {
-        let absolute = ScalarPath.isAbsolute(path) ? path : FileManager.default.currentDirectoryPath + "/" + path
+        let absolute = ScalarPath.absolute(path)
         if goesThroughClaude(absolute) { return .asGiven }
         if let resolved = resolvedOnLongestExistingPrefix(absolute), goesThroughClaude(resolved) { return .throughLink }
         return nil
