@@ -10,6 +10,7 @@
 
 ### Fixed
 - Answers from TDLib's local cache (while another process holds TDLib) report audio as `type: "audio"`, as TDLib mode does; it was `other`, so a cache dump wrote `[other]` and a cache archive wrote `[other]` without a media link and left it out of `media_pending_local_cache` ([#118](https://github.com/PsychQuant/che-msg/issues/118)). A cached message of `type: "other"` now carries `content_type`, the TDLib constructor name of its content (`messageContact`, `messageStory`, …), read from TDLib 1.8.60's internal content type; the 12 internal types where TDLib picks between constructors (by the content, or for a paid message price by the kind of chat) omit it. An archive block that an earlier version wrote from the cache as `[other]` is not rewritten by this change: a provisional block is upgraded by a later run through TDLib, and one that v0.8.0 or v0.9.0 wrote has no provisional marker and stays as it is.
+- `archive_chat_to_markdown` no longer answers that another archive of the chat is running when the earlier call has already returned ([#159](https://github.com/PsychQuant/che-msg/issues/159)). The archive dropped its lock only by closing it, and a child process the server had just started could keep it a moment longer. The refused call wrote nothing.
 
 ## [0.10.0] - 2026-12-14
 

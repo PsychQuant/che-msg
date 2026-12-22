@@ -19,9 +19,13 @@ import Foundation
 /// - The lock is held only inside `holding`, which releases it however the
 ///   body ends: a result, a thrown error, a cancellation. The kernel drops
 ///   it when the process dies, so a crash leaves no stale lock.
+/// - Releasing is an explicit `LOCK_UN`, then `close`. Closing alone drops
+///   the lock only with the last copy of the descriptor, and a child process
+///   started meanwhile has one until its `exec`, which would refuse the next
+///   call although no archive runs (#159).
 /// - Taking the lock needs the directory, so missing ones are created
 ///   (0700). On release, those still empty, because the run wrote nothing,
-///   are removed, before the descriptor is closed; a call that locked a
+///   are removed, before the lock is dropped; a call that locked a
 ///   directory just removed sees that its path no longer names it and
 ///   takes the lock again.
 /// - A refused call creates nothing: the directory exists while another run
@@ -67,18 +71,23 @@ struct ArchiveLock {
                 throw code == EWOULDBLOCK ? busy(directory) : failure(directory, code)
             }
             if names(descriptor, path) { return ArchiveLock(descriptor: descriptor, created: created) }
-            close(descriptor)   // a directory a run that just ended had removed
+            unlockAndClose(descriptor)   // a directory a run that just ended had removed
         }
         throw ToolFailure("Could not lock \(path): other archive runs kept removing it. Nothing was archived; "
                           + "try again.")
     }
 
     /// Removes the directories `acquire` created that are still empty,
-    /// innermost first (`rmdir` leaves any other), then closes the
-    /// descriptor, which drops the lock. An empty directory that cannot be
-    /// removed is left; it holds nothing.
+    /// innermost first (`rmdir` leaves any other), then drops the lock. An
+    /// empty directory that cannot be removed is left; it holds nothing.
     private func release() {
         for directory in created.reversed() { rmdir(directory.path) }
+        Self.unlockAndClose(descriptor)
+    }
+
+    /// `LOCK_UN` drops the lock whatever other copies of `descriptor` exist.
+    private static func unlockAndClose(_ descriptor: Int32) {
+        flock(descriptor, LOCK_UN)
         close(descriptor)
     }
 

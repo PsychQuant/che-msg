@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- `archive_conversation_to_markdown` no longer answers that another archive of the conversation is running when the earlier call has already returned ([#159](https://github.com/PsychQuant/che-msg/issues/159)). The archive dropped its lock only by closing it, and a child process the server had just started, such as a Keychain read, could keep it a moment longer. The refused call wrote nothing.
+
 ## [0.10.0] - 2026-12-14
 
 ### Distribution

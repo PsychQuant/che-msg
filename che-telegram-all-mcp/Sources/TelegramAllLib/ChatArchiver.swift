@@ -152,6 +152,9 @@ public struct ChatArchiver {
             if errno == EWOULDBLOCK { throw ArchiveError.inProgress(chatId: request.chatId) }
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        // Runs before the close above, which alone would leave the lock with any child process
+        // that still has a copy of the descriptor (#159).
+        defer { flock(lock, LOCK_UN) }
         // Before any page is read: a day file at another offset (or without one) would leave
         // the directory with mixed offsets if the refusal came while writing.
         try ArchiveDayFile.checkOffsets(directory: chatDir, utcOffset: request.utcOffset)
