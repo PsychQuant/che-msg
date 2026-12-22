@@ -33,7 +33,14 @@ In the first step of `slack-all auth import`, the printed line goes into the bro
 
 Both imports verify every workspace first and store afterwards. The user id in the index is the one `auth.test` answers, and so is the domain when Slack's address for the workspace is `<domain>.slack.com`; otherwise (Enterprise Grid) the domain from the browser or the desktop app is kept. A workspace imported with an earlier version keeps the identity it was stored with until it is imported again.
 
-When a workspace's token or cookie cannot be written, its earlier token and cookie are both put back, or both items are deleted when there were none or putting them back fails; its line in the output says which. If the import is killed between the two writes, a new token can be left beside an old cookie: the workspace's session is then reported as invalid, and importing it again repairs it.
+When a workspace's token or cookie cannot be written, its line in the output says what its two Keychain items hold now:
+
+- The earlier session: the earlier token and cookie were put back, or had not changed.
+- Nothing: both items were deleted, because there was no earlier session or it could not be put back.
+- Unknown: undoing the write failed as well, so the two items may not belong together. Import the workspace again.
+- The same as before: an item that was already there could not be read, so nothing was written. If this keeps happening, run `slack-all auth remove <team id>`, or delete the item in Keychain Access when that command does not list the workspace, and import again.
+
+If the import is killed between the two writes, a new token can be left beside an old cookie. A token and cookie that do not belong together are reported as an invalid session; importing the workspace again repairs it.
 
 No command prints a token or cookie. Exit status: `auth import` 0 when at least one workspace was imported; `auth status` 0 when at least one is imported and every one is valid.
 

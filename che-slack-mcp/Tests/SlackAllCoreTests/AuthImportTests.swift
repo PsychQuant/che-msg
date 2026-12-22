@@ -226,12 +226,13 @@ struct AuthImportTests {
         expectNoSecrets(terminal.lines, error)
     }
 
-    @Test("a re-import whose cookie write fails leaves the earlier session in use, says so, and prints neither session")
-    func failedReimportKeepsEarlierSession() async throws {
+    @Test("a re-import whose write fails, once or every time, leaves the earlier session in use, says so, and prints neither session",
+          arguments: ["SLACK_TOKEN_T01", "SLACK_COOKIE_T01"], [1, .max])
+    func failedReimportKeepsEarlierSession(item: String, times: Int) async throws {
         let earlier = ["SLACK_WORKSPACES": try await indexValue([Fake.alpha]),
                        "SLACK_TOKEN_T01": "xoxc-fake-earlier", "SLACK_COOKIE_T01": "xoxd-fake-earlier"]
         for (service, value) in earlier { keychain.writeFromAnotherProcess(service: service, value: value) }
-        keychain.failWrites(to: "SLACK_COOKIE_T01", with: .timedOut(service: "SLACK_COOKIE_T01", after: 10), times: 1)
+        keychain.failWrites(to: item, with: .timedOut(service: item, after: 10), times: times)
         let transport = TokenTransport([Fake.alphaToken: Fake.authTestOK(team: "T01", user: "U01")])
 
         let (results, terminal, error) = await runImport(copies: [Fake.clipboardList, Fake.cookie], transport: transport)
@@ -240,7 +241,7 @@ struct AuthImportTests {
         #expect(keychain.contents == earlier)
         #expect(SlackAuthImport.exitStatus(for: results ?? []) == 1)
         let line = try #require(terminal.lines.first { $0.hasPrefix("Alpha (alpha, T01): not stored") })
-        #expect(line.contains("The earlier session was put back"))
+        #expect(line.contains("The earlier session is still stored"))
         #expect(!terminal.lines.contains { $0.contains("fake-earlier") })
         expectNoSecrets(terminal.lines, error)
     }

@@ -21,11 +21,15 @@ public struct SlackAuthTest: Equatable, Sendable, Decodable {
 
     /// The workspace's domain: `alpha` for `https://alpha.slack.com/`, in
     /// lower case. Nil without a `url`, and for any host that is not exactly
-    /// one label and `.slack.com`, such as an Enterprise Grid organisation's.
+    /// one label of ASCII letters, digits and hyphens and `.slack.com`, such
+    /// as an Enterprise Grid organisation's. The characters are checked
+    /// because `URLComponents` decodes percent escapes: `a%0Ab` would put a
+    /// newline into the index and into the lines printed from it.
     public var domain: String? {
         guard let host = url.flatMap(URLComponents.init(string:))?.host?.lowercased() else { return nil }
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count == 3, labels[1...] == ["slack", "com"], !labels[0].isEmpty else { return nil }
+        guard labels.count == 3, labels[1...] == ["slack", "com"], !labels[0].isEmpty,
+              labels[0].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
         return String(labels[0])
     }
 

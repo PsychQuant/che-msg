@@ -379,6 +379,7 @@ final class FakeKeychain: KeychainItemReader, KeychainItemWriter, @unchecked Sen
     private var writeLog: [Write] = []
     private struct WriteFailure {
         let error: SlackKeychainWriteError
+        var skipping: Int
         var remaining: Int
         let stores: Bool
     }
@@ -396,10 +397,12 @@ final class FakeKeychain: KeychainItemReader, KeychainItemWriter, @unchecked Sen
     func set(_ service: String, _ lookup: KeychainLookup) { lock.withLock { items[service] = lookup } }
 
     /// Makes the next `times` writes to `service` throw `error` (every later
-    /// one unless given). They store nothing, or with `storing` the value: a
-    /// write that timed out may have taken place.
-    func failWrites(to service: String, with error: SlackKeychainWriteError, times: Int = .max, storing: Bool = false) {
-        lock.withLock { failures[service] = WriteFailure(error: error, remaining: times, stores: storing) }
+    /// one unless given), after `skipping` writes that work. They store
+    /// nothing, or with `storing` the value: a write that timed out may have
+    /// taken place.
+    func failWrites(to service: String, with error: SlackKeychainWriteError, skipping: Int = 0, times: Int = .max,
+                    storing: Bool = false) {
+        lock.withLock { failures[service] = WriteFailure(error: error, skipping: skipping, remaining: times, stores: storing) }
     }
 
     /// What `service` holds now, without counting as a read.
@@ -407,7 +410,9 @@ final class FakeKeychain: KeychainItemReader, KeychainItemWriter, @unchecked Sen
 
     func write(service: String, value: String) async throws {
         try lock.withLock {
-            if let failure = failures[service], failure.remaining > 0 {
+            if let failure = failures[service], failure.skipping > 0 {
+                failures[service]?.skipping -= 1
+            } else if let failure = failures[service], failure.remaining > 0 {
                 failures[service]?.remaining -= 1
                 if failure.stores { items[service] = .found(value) }
                 throw failure.error
