@@ -145,6 +145,29 @@ final class ArchiveToolTests: XCTestCase {
         XCTAssertEqual(explicit.retryMediaMessageIds, [7100, 7300])
     }
 
+    /// Without `utc_offset` the call continues at the offset the day files record, here one no server
+    /// is at; a given one that differs is refused (#150).
+    func testAbsentOffsetContinuesAtTheRecordedOne() async throws {
+        let chatDir = out.appendingPathComponent("777")
+        try FileManager.default.createDirectory(at: chatDir, withIntermediateDirectories: true)
+        try Data("---\nchat_id: 777\ndate: 2026-10-01\nutc_offset: \"-17:30\"\n---\n\n".utf8)
+            .write(to: chatDir.appendingPathComponent("2026-10-01.md"))
+        reader.messages = [message(20, at: 1_791_676_800)]   // 2026-10-11 00:00 UTC, 06:30 the day before at -17:30
+        let args: [String: Value] = ["chat_id": .int(777), "output_dir": .string(out.path)]
+
+        let result = try await archive(args)
+        XCTAssertEqual(result.isError, false, "\(texts(result))")
+        let day = try String(contentsOf: chatDir.appendingPathComponent("2026-10-10.md"), encoding: .utf8)
+        XCTAssertTrue(day.contains("utc_offset: \"-17:30\""), day)
+        XCTAssertTrue(day.contains("**06:30 User 1001**"), day)
+
+        let refused = try await archive(args.merging(["utc_offset": .string("+08:00")]) { $1 })
+        XCTAssertEqual(refused.isError, true)
+        for word in ["utc_offset", "+08:00", "-17:30"] {
+            XCTAssertTrue(texts(refused).joined().contains(word), "\(word): \(texts(refused))")
+        }
+    }
+
     // MARK: - Archive from the local cache
 
     // Scenario "Another session holds TDLib".

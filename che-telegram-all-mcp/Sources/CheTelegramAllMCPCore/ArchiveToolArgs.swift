@@ -12,9 +12,10 @@ internal struct DownloadMediaArgs: Equatable {
     let outputDir: URL
 }
 
-/// `archive_chat_to_markdown` arguments as an archive request. Without `utc_offset` the
-/// server's offset at `now` in `timeZone` is used; `since_date` is midnight at that offset,
-/// so "a day" means the same thing as in the day files.
+/// `archive_chat_to_markdown` arguments as an archive request. Without `utc_offset` the request
+/// holds the server's offset at `now` in `timeZone`, for a first archive; the archiver replaces it by
+/// the one the chat's day files record (#150). `since_date` is midnight at the request's offset and
+/// moves with it, so "a day" means the same thing as in the day files.
 internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
                                    timeZone: TimeZone = .current) throws -> ChatArchiver.Request {
     let chatId = try requiredInt64(args, "chat_id")
@@ -24,7 +25,8 @@ internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
         throw HandlerArgError(message: "after_message_id must not be negative; got \(afterMessageId)")
     }
     let utcOffset: String
-    if let given = try optionalStringArg(args, "utc_offset") {
+    let givenOffset = try optionalStringArg(args, "utc_offset")
+    if let given = givenOffset {
         guard ArchiveDayFile.offsetSeconds(given) != nil else {
             throw HandlerArgError(message: "utc_offset must be +HH:MM or -HH:MM, at most 18:00 either way; got \"\(given)\"")
         }
@@ -39,7 +41,8 @@ internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
     }
     return ChatArchiver.Request(chatId: chatId, outputDir: outputDir, afterMessageId: afterMessageId, since: since,
                                 utcOffset: utcOffset, maxMediaBytes: maxMediaBytes,
-                                retryMediaMessageIds: try messageIdListArg(args, "retry_media_message_ids"))
+                                retryMediaMessageIds: try messageIdListArg(args, "retry_media_message_ids"),
+                                prefersRecordedOffset: givenOffset == nil)
 }
 
 internal func parseDownloadMediaArgs(_ args: [String: Value]) throws -> DownloadMediaArgs {

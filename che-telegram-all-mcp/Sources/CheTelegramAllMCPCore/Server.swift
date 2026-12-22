@@ -446,7 +446,7 @@ public final class CheTelegramAllMCPServer {
                     "output_dir": prop("string", "Absolute path of the archive root; <chat_id>/ is created under it"),
                     "after_message_id": prop("integer", "Bookmark: archive only messages with a larger id (takes precedence over since_date)"),
                     "since_date": prop("string", "First day to archive, YYYY-MM-DD at utc_offset (default: the whole history)"),
-                    "utc_offset": prop("string", "Offset that decides each message's day, +HH:MM or -HH:MM, at most 18:00 either way (default: the server's current offset)"),
+                    "utc_offset": prop("string", "Offset that decides each message's day, +HH:MM or -HH:MM, at most 18:00 either way (default: the offset the chat's day files in output_dir were written with, or the server's current offset when there are none). A given offset that differs from the day files' is refused"),
                     "max_media_bytes": prop("integer", "Skip media files larger than this many bytes (default: no limit)"),
                     "retry_media_message_ids": arrayOfIntsProp("Ids of messages whose media download failed before; downloaded again without rewriting day files (ids whose message no longer exists come back in media_gone_ids)"),
                  ],

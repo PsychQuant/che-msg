@@ -31,21 +31,35 @@ public struct ChatArchiver {
         /// Start of `since_date` at the effective offset; ignored when `afterMessageId` is set.
         public var since: Date?
         public var utcOffset: String
+        /// True when the caller gave no offset: `utcOffset` is then the server's, used only for a
+        /// first archive, and the one the chat's day files record replaces it (#150).
+        public var prefersRecordedOffset: Bool
         public var selfLabel: String
         public var maxMediaBytes: Int64?
         public var retryMediaMessageIds: [Int64]?
 
         public init(chatId: Int64, outputDir: URL, afterMessageId: Int64? = nil, since: Date? = nil,
                     utcOffset: String, selfLabel: String = "我", maxMediaBytes: Int64? = nil,
-                    retryMediaMessageIds: [Int64]? = nil) {
+                    retryMediaMessageIds: [Int64]? = nil, prefersRecordedOffset: Bool = false) {
             self.chatId = chatId
             self.outputDir = outputDir
             self.afterMessageId = afterMessageId
             self.since = since
             self.utcOffset = utcOffset
+            self.prefersRecordedOffset = prefersRecordedOffset
             self.selfLabel = selfLabel
             self.maxMediaBytes = maxMediaBytes
             self.retryMediaMessageIds = retryMediaMessageIds
+        }
+
+        /// The same request at the offset `recorded`: `since`, midnight of `since_date` at `utcOffset`,
+        /// becomes midnight of that day at `recorded`, so a day means the same as in the day files.
+        func continued(at recorded: String) -> Request {
+            let seconds = { ArchiveDayFile.offsetSeconds($0) ?? 0 }
+            var request = self
+            request.since = since?.addingTimeInterval(TimeInterval(seconds(utcOffset) - seconds(recorded)))
+            request.utcOffset = recorded
+            return request
         }
     }
 
@@ -135,10 +149,10 @@ public struct ChatArchiver {
         self.media = media
     }
 
-    public func archive(_ request: Request) async throws -> Result {
+    public func archive(_ given: Request) async throws -> Result {
+        var request = given
         var result = Result()
         result.source = sourceKind
-        let offset = ArchiveDayFile.offsetSeconds(request.utcOffset) ?? 0
         let chatDir = request.outputDir.appendingPathComponent(String(request.chatId))
         try FileManager.default.createDirectory(at: chatDir, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -154,7 +168,13 @@ public struct ChatArchiver {
         }
         // Before any page is read: a day file at another offset (or without one) would leave
         // the directory with mixed offsets if the refusal came while writing.
-        try ArchiveDayFile.checkOffsets(directory: chatDir, utcOffset: request.utcOffset)
+        if request.prefersRecordedOffset {
+            // Under the lock, so day files another run has just written count (#150).
+            if let recorded = try ArchiveDayFile.recordedOffset(directory: chatDir) { request = request.continued(at: recorded) }
+        } else {
+            try ArchiveDayFile.checkOffsets(directory: chatDir, utcOffset: request.utcOffset)
+        }
+        let offset = ArchiveDayFile.offsetSeconds(request.utcOffset) ?? 0
         var files: Set<String> = []
         var seen: Set<Int64> = []
         var fromMessageId: Int64 = 0
