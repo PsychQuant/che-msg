@@ -246,6 +246,32 @@ struct ArchiveBudgetTests {
         #expect(archived.count == Set(archived).count && Set(archived) == conversation.allTS, "seed \(seed)")
     }
 
+    /// The price of ending: while a thread is cut, whichever range it is
+    /// in, a call with another bound records its own range over the recorded
+    /// one, whose next call then starts from its top again.
+    @Test("a range that reaches its bound while a thread is cut replaces the range recorded with another bound")
+    func cutThreadReplacesOtherRange() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let parent = ArchiveUnfinishedThreadTests.oldParent
+        let bookmark = #"{"\#(parent)": "\#(ArchiveUnfinishedThreadTests.thousandth)"}"#
+        try ArchiveContinuationTests.preset(output, manifest: ArchiveManifestSafetyTests.manifest([
+            "newest_ts": #""1793390000.000100""#, "range": ArchiveRangeTests.otherRange,
+            "newest_reply_ts": bookmark, "unfinished_threads": #"["\#(parent)"]"#,
+        ]))
+        let conversation = Conversation(posts: [.init(ts: "1793498700.000100")])
+        var archive = BudgetedArchive(budget: 2, arguments: ArchivePartialProgressTests.lookback0)
+        archive.arguments["after_ts"] = .string("1793490000.000100")
+
+        let outcome = try await archive.call(conversation.answer, into: output)
+
+        #expect(!outcome.complete && outcome.stoppedReason == "request_budget", "\(outcome.fields)")
+        #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
+            "newest_ts": "1793390000.000100", "newest_reply_ts": \(bookmark), "unfinished_threads": ["\(parent)"],
+            "range": {"oldest_ts": "1793490000.000100", "newest_ts": "1793498700.000100"}
+            """))
+    }
+
     /// Names are looked up over the budget rather than reading the message
     /// again in every call; the ones already needed count as used, so the
     /// next message waits.
