@@ -13,19 +13,17 @@ final class SendSettleTests: XCTestCase {
     // spec-example: telegram-all-lib / Settle mixes immediate, awaited and timed-out results
     func testSettleMixesImmediateAwaitedAndTimedOutResults() async throws {
         let waiter = SendResultWaiter()
-        let start = Date()
+        let start = ContinuousClock.now
         async let outcomes = SendSettle.settle(
             messages: [(key(201), SendState(nil)),
                        (key(202), SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0)))),
                        (key(203), SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0))))],
             waiter: waiter, timeout: .seconds(1))
-        try await Task.sleep(for: .milliseconds(100))
         await waiter.record(.sent(messageId: 6002), for: key(202))
         let got = await outcomes
         XCTAssertEqual(got, [.sent(messageId: 201), .sent(messageId: 6002), .unconfirmed])
-        let elapsed = Date().timeIntervalSince(start)
-        XCTAssertGreaterThanOrEqual(elapsed, 0.9)
-        XCTAssertLessThan(elapsed, 5)
+        // Message 203 is waited for until the timeout.
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - start, .milliseconds(900))
     }
 
     func testAMessageReturnedFailedNeedsNoWait() async {

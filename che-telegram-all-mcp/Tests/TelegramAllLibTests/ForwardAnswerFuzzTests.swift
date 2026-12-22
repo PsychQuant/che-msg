@@ -23,8 +23,10 @@ final class ForwardAnswerFuzzTests: XCTestCase {
     private enum StateKind { case sent, failed, pending, unreadable }
 
     private static let unreadable = [
-        "7", "-1.5", "true", #""text""#, "[]", "[null]", "{}", #"{"id":5}"#, #"{"chat_id":42}"#, #"{"id":"5","chat_id":42}"#,
-        #"{"id":5,"chat_id":null}"#, #"{"id":5.5,"chat_id":42}"#,
+        "7", "-1.5", "true", "false", #""text""#, "[]", "[null]", "{}", #"{"id":5}"#, #"{"chat_id":42}"#, #"{"id":"5","chat_id":42}"#,
+        #"{"id":5,"chat_id":null}"#, #"{"id":5.5,"chat_id":42}"#, #"{"id":true,"chat_id":42}"#,
+        #"{"@type":"chat","id":5,"chat_id":42}"#, #"{"@type":"error","id":5,"chat_id":42,"code":400,"message":"X"}"#,
+        #"{"@type":null,"id":"5","chat_id":42}"#, #"{"@type":7,"id":5,"chat_id":42}"#,
     ]
     private static let unreadableAnswers = [
         "", "not json", "null", "7", "[]", "{}", #"{"@type":"ok"}"#, #"{"messages":null}"#, #"{"messages":7}"#,
@@ -40,6 +42,8 @@ final class ForwardAnswerFuzzTests: XCTestCase {
         (#"{"@type":"messageSendingStateFailed","error":"x"}"#, .unreadable),
         (#"{"@type":"messageSendingStateFailed","error":{"code":400}}"#, .unreadable),
         (#"{"@type":"messageSendingStateFailed","error":{"message":"X"}}"#, .unreadable),
+        (#"{"@type":"messageSendingStateFailed","error":{"code":true,"message":"X"}}"#, .unreadable),
+        (#"{"@type":"messageSendingStateFailed","error":{"@type":"ok","code":400,"message":"X"}}"#, .unreadable),
     ]
 
     func testAnyAcceptedAnswerIsReportedPerMessage() async throws {
@@ -78,6 +82,11 @@ final class ForwardAnswerFuzzTests: XCTestCase {
             }
             var answer = #"{"@type":"messages","messages":["# + texts.joined(separator: ",") + "]}"
             if Int.random(in: 0..<8, using: &random) == 0 {
+                // A list is only read from an object of type `messages`.
+                let type = [#""@type":"ok","#, #""@type":7,"#, ""].randomElement(using: &random)!
+                answer = "{" + type + #""messages":["# + texts.joined(separator: ",") + "]}"
+                items = []
+            } else if Int.random(in: 0..<8, using: &random) == 0 {
                 answer = Self.unreadableAnswers.randomElement(using: &random)!
                 items = []
             }

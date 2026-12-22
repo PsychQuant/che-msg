@@ -106,7 +106,7 @@ Send a message:
 1. search_chats(query: "recipient") → find chat_id
 2. CONFIRM with user               → show recipient + message preview
 3. send_message(chat_id, text)     → send
-4. Read `status`                    → `sent`: done; `unconfirmed`: ask the user to check the chat before sending again; no `status` (binary 0.10.0): TDLib accepted it, delivery not confirmed; an error: report it as it is
+4. Read `status`                    → `sent`: done; `unconfirmed`: ask the user to check the chat before sending again or editing it; no `status` (binary 0.10.0): TDLib accepted it, delivery not confirmed; an error: report it as it is
 ```
 
 ---

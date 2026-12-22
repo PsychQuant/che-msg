@@ -21,7 +21,12 @@ public enum ForwardResult {
     }
 
     private struct Keys: Decodable {
-        struct TDError: Decodable { let code: Int; let message: String }
+        struct TDError: Decodable {
+            let type: String?
+            let code: Int
+            let message: String
+            enum CodingKeys: String, CodingKey { case type = "@type", code, message }
+        }
         /// Read by its type first: only a failed state has an error to read, and without
         /// TDLib's error it does not decode. Any other state is waited for.
         struct State: Decodable {
@@ -35,13 +40,17 @@ public enum ForwardResult {
                     return
                 }
                 let error = try keys.decode(TDError.self, forKey: .error)
+                guard error.type ?? "error" == "error" else {
+                    throw DecodingError.dataCorruptedError(forKey: .error, in: keys, debugDescription: "not an error object")
+                }
                 state = .failed(code: error.code, message: error.message)
             }
         }
+        let type: String?
         let id: Int64
         let chatId: Int64
         let sendingState: State?
-        enum CodingKeys: String, CodingKey { case id, chatId = "chat_id", sendingState = "sending_state" }
+        enum CodingKeys: String, CodingKey { case type = "@type", id, chatId = "chat_id", sendingState = "sending_state" }
     }
 
     /// The error of a message TDLib could not forward (it answered `null`).
@@ -80,10 +89,12 @@ public enum ForwardResult {
         }
     }
 
-    /// One item per message asked for. Items are matched to messages by position, so a
+    /// One item per message asked for. An object is read only when its type is the expected
+    /// one (an item or error without a type counts as a message or an error). Items are matched to messages by position, so a
     /// missing list, or one of another length, tells nothing about any of them.
     private static func read(_ answer: Data, count: Int) -> [Item] {
         guard let object = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
+              object["@type"] as? String == "messages",
               let list = object["messages"] as? [Any], list.count == count else {
             return [Item](repeating: .unreadable, count: count)
         }
@@ -94,7 +105,8 @@ public enum ForwardResult {
             // for an item that is not an object or array.
             guard JSONSerialization.isValidJSONObject(item),
                   let data = try? JSONSerialization.data(withJSONObject: item),
-                  let keys = try? JSONDecoder().decode(Keys.self, from: data) else { return .unreadable }
+                  let keys = try? JSONDecoder().decode(Keys.self, from: data),
+                  keys.type ?? "message" == "message" else { return .unreadable }
             return .forwarded(key: SendKey(chatId: keys.chatId, messageId: keys.id), state: keys.sendingState?.state ?? .sent,
                               message: try? decoder.decode(Message.self, from: data))
         }

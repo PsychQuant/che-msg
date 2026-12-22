@@ -328,9 +328,9 @@ public final class CheTelegramAllMCPServer {
             tool("forward_messages",
                  description: "Forward messages from one chat to another. Answers once Telegram reports each "
                     + "message's result: one entry per message_ids item, in order, each with source_message_id and "
-                    + "status (\"sent\" with the forwarded message and its final id; \"failed\" with error, also for "
+                    + "status (\"sent\" with the final id and, when they can be read, the forwarded message's fields; \"failed\" with error, also for "
                     + "a message that cannot be forwarded; \"deleted\"; \"unconfirmed\" with the temporary id and a "
-                    + "note when no result arrived within timeout_seconds, or with only a note when TDLib's answer for the "
+                    + "note when no result arrived within timeout_seconds, or with a note but no id when TDLib's answer for the "
                     + "message could not be read: check the chat before forwarding again). "
                     + "Some entries failing does not make the call an error.",
                  properties: [

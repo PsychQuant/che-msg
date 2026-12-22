@@ -101,6 +101,19 @@ final class ForwardResultTests: XCTestCase {
         XCTAssertEqual(got[1]["id"] as? Int64, 302)
     }
 
+    // spec-example: telegram-all-lib / An object of another type is not read
+    func testAnObjectOfAnotherTypeIsNotRead() async {
+        for answer in [#"{"@type":"ok","messages":[null]}"#, #"{"@type":"messages","messages":[{"@type":"chat","id":301,"chat_id":42}]}"#] {
+            let got = await ForwardResult.report(answer: Data(answer.utf8), sourceIds: [11], waiter: SendResultWaiter(),
+                                                 timeout: .milliseconds(50), fields: { _ in [:] })
+            XCTAssertEqual(got.count, 1, answer)
+            assertUnreadable(got[0], answer)
+        }
+        let got = await entries([11], messages: #"[{"@type":"message","id":301,"chat_id":42}]"#)
+        XCTAssertEqual(got[0]["status"] as? String, "sent")
+        XCTAssertEqual(got[0]["id"] as? Int64, 301)
+    }
+
     func testTheUnreadableNoteSaysTheMessageMayHaveBeenForwarded() {
         for phrase in ["could not be read", "may have been forwarded", "Check the chat before forwarding again"] {
             XCTAssertTrue(ForwardResult.unreadableNote.contains(phrase), phrase)

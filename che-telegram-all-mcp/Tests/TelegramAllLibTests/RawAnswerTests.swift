@@ -26,7 +26,8 @@ final class RawAnswerTests: XCTestCase {
     func testAnErrorAnswerIsARefusalWhateverItsFieldsHold() async {
         let rows: [(json: String, code: Int, message: String)] = [
             (#"{"@type":"error","code":400,"message":7}"#, 400, ""),
-            (#"{"@type":"error","code":"x","message":"FLOOD_WAIT"}"#, 0, "FLOOD_WAIT"),
+            (#"{"@type":"error","code":true,"message":"SECRET_REASON"}"#, 0, ""),
+            (#"{"@type":"error","code":"406","message":"SECRET_REASON"}"#, 0, ""),
             (#"{"@type":"error"}"#, 0, ""),
         ]
         for row in rows {
