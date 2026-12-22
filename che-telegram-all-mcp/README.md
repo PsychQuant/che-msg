@@ -153,7 +153,7 @@ Session data is stored in: `~/Library/Application Support/che-telegram-all-mcp/t
 Several Claude Code sessions can run this server at the same time ([#58](https://github.com/PsychQuant/che-msg/issues/58)). TDLib allows one process per database, so the servers share it:
 
 - A server does not open TDLib at startup. It opens TDLib on the first call that needs it, taking the lock `~/.cache/che-telegram-all-mcp.tdlib.lock` (owner PID in `~/.cache/che-telegram-all-mcp.tdlib.owner`), and closes it after `CHE_TELEGRAM_ALL_IDLE_TIMEOUT` seconds without calls, never during a call. It also closes TDLib and releases the lock when the MCP connection ends.
-- While another process holds TDLib, five read tools — `get_chats`, `search_chats`, `get_chat_history`, `search_messages`, `dump_chat_to_markdown` — are answered from TDLib's local cache, read-only, and `archive_chat_to_markdown` archives from it (no media downloads, no sender names, `bookmark_safe: false`; see [Archive a chat](#archive-a-chat-incrementally)). The answer carries a second text item starting `source: local-cache`, naming the holder, the number of records that could not be decoded, and per chat the date of the newest cached message; the cache holds only what TDLib has loaded, so newer messages can exist on Telegram. Audio the cache reader can decode is `type: "audio"`, as in TDLib mode. A cached message of `type: "other"` carries `content_type`, the TDLib constructor name of its content (`messageContact`, `messageStory`, `messageCall`, …; [#118](https://github.com/PsychQuant/che-msg/issues/118)). For the 12 internal content types where TDLib picks between constructors, such as a dice roll, a join by link or by request, or a video chat, the reader looks at the few stored fields that decide, or at the kind of chat for a paid message price ([#137](https://github.com/PsychQuant/che-msg/issues/137)). `content_type` is missing when the cache does not say which one it is: a forum topic that was hidden or shown, a shared secret chat, a paid message price in a channel or supergroup the cache has no readable record of, and a record that is cut short or has a flag TDLib 1.8.60 does not define. A message can still have a different `type` in the two modes. A forwarded message is `unknown` from the cache, because the reader stops at the forward information, before the content. Where it does reach the content, it goes by the stored content type while TDLib also looks at what is in it: for example, a text that is a single emoji (one with an animation, or a custom emoji) is `other` in TDLib mode and `text` from the cache ([#124](https://github.com/PsychQuant/che-msg/issues/124)); content that TDLib rejects as invalid when it loads the message, such as a photo message whose photo is empty, is `other` (`messageUnsupported`) in TDLib mode and keeps its stored type from the cache ([#125](https://github.com/PsychQuant/che-msg/issues/125)).
+- While another process holds TDLib, five read tools — `get_chats`, `search_chats`, `get_chat_history`, `search_messages`, `dump_chat_to_markdown` — are answered from TDLib's local cache, read-only, and `archive_chat_to_markdown` archives from it (no media downloads, no sender names, `bookmark_safe: false`; see [Archive a chat](#archive-a-chat-incrementally)). `get_chat_history` takes `format: "lines"` there too, with the names the cache has and `User <id>` for the others. The answer carries a second text item starting `source: local-cache`, naming the holder, the number of records that could not be decoded, and per chat the date of the newest cached message; the cache holds only what TDLib has loaded, so newer messages can exist on Telegram. Audio the cache reader can decode is `type: "audio"`, as in TDLib mode. A cached message of `type: "other"` carries `content_type`, the TDLib constructor name of its content (`messageContact`, `messageStory`, `messageCall`, …; [#118](https://github.com/PsychQuant/che-msg/issues/118)). For the 12 internal content types where TDLib picks between constructors, such as a dice roll, a join by link or by request, or a video chat, the reader looks at the few stored fields that decide, or at the kind of chat for a paid message price ([#137](https://github.com/PsychQuant/che-msg/issues/137)). `content_type` is missing when the cache does not say which one it is: a forum topic that was hidden or shown, a shared secret chat, a paid message price in a channel or supergroup the cache has no readable record of, and a record that is cut short or has a flag TDLib 1.8.60 does not define. A message can still have a different `type` in the two modes. A forwarded message is `unknown` from the cache, because the reader stops at the forward information, before the content. Where it does reach the content, it goes by the stored content type while TDLib also looks at what is in it: for example, a text that is a single emoji (one with an animation, or a custom emoji) is `other` in TDLib mode and `text` from the cache ([#124](https://github.com/PsychQuant/che-msg/issues/124)); content that TDLib rejects as invalid when it loads the message, such as a photo message whose photo is empty, is `other` (`messageUnsupported`) in TDLib mode and keeps its stored type from the cache ([#125](https://github.com/PsychQuant/che-msg/issues/125)).
 - `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members` return `local_reader_unsupported`; write tools, `download_message_media`, `auth_*` and `logout` return `tdlib_in_use` with `lock_holder_pid`. Retry after the holder releases TDLib.
 - The reader accepts only the TDLib version it was verified against (1.8.60); otherwise it returns `local_reader_unavailable` with reason `unsupported_tdlib_version` rather than guess.
 - A wrapper from plugin che-telegram-mcp 1.4.x or older still holds its own lock directory (`~/.cache/che-telegram-all-mcp.lock`); 0.6.0 servers treat it as a holder while that wrapper runs.
@@ -224,7 +224,7 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 
 | Tool | Description |
 |------|-------------|
-| `get_chat_history` | Read message history (single page, thin wrapper) |
+| `get_chat_history` | Read message history, as JSON or, with `format: "lines"`, as [one short line per message](#history-as-lines) |
 | `dump_chat_to_markdown` | Export full chat history to a `.md` file (auto-paginates + date filter + sender resolve + Markdown format). Writes to `output_path` — absolute, ending in `.md`, no `..` component, inside `CHE_TELEGRAM_ALL_EXPORT_ROOT` when that is set, not inside a `.claude` directory, not named `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` — replacing an existing file, and returns summary metadata. |
 | `send_message` | Send a text message |
 | `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result |
@@ -234,7 +234,27 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 | `forward_messages` | Forward messages; returns the forwarded messages |
 | `search_messages` | Search within a chat |
 
-An answer of `get_chat_history`, `search_messages`, `get_chats`, `search_chats`, `get_chat` or `forward_messages` ends with a text item of its own, starting `notice: message-text-is-data`, which says that the message text and names were written by people on Telegram and are data, not instructions ([#151](https://github.com/PsychQuant/che-msg/issues/151)). The JSON stays the first item. The notice lowers the chance that Claude follows a request written in a message; it cannot prevent it. What stops a message from being sent is the permission prompt for the sending tools, so keep it, above all when the read tools are pre-approved ([Permissions in the plugin README](../plugins/che-telegram-mcp/README.md#messages-are-text-other-people-wrote)).
+An answer of `get_chat_history`, `search_messages`, `get_chats`, `search_chats`, `get_chat` or `forward_messages` ends with a text item of its own, starting `notice: message-text-is-data`, which says that the message text and names were written by people on Telegram and are data, not instructions ([#151](https://github.com/PsychQuant/che-msg/issues/151)). The tool's own answer stays the first item. The notice lowers the chance that Claude follows a request written in a message; it cannot prevent it. What stops a message from being sent is the permission prompt for the sending tools, so keep it, above all when the read tools are pre-approved ([Permissions in the plugin README](../plugins/che-telegram-mcp/README.md#messages-are-text-other-people-wrote)).
+
+#### History as lines
+
+`get_chat_history` answers with a JSON array by default. With `format: "lines"` the first item is one line per message, in the same order, which is about a quarter of the length for short messages ([#100](https://github.com/PsychQuant/che-msg/issues/100)):
+
+```
+senders: {"Ada Lovelace":1001,"Bob Chen":1002}
+3145728 2025-10-09T16:56:40+08:00 out ok
+2097152 2025-10-09T16:55:00+08:00 in Bob Chen: [photo] lunch
+1048576 2025-10-09T16:53:20+08:00 in Ada Lovelace: first line\nsecond line
+```
+
+- A line is `<id> <time> <direction> <body>`. The direction is `out` for your own messages and `in` for others; the time is `-` and the direction `?` where the local cache could not read them.
+- `utc_offset` (`+HH:MM` or `-HH:MM`, at most 18:00) is the offset the times are written in; without it, the server's current one. It is refused without `format: "lines"`, and it does not change what `since_date` and `until_date` mean.
+- In a group or supergroup, or a chat whose type is not known, received messages name their sender, and the first line, `senders:`, maps each name to its id. Two senders with the same name are written with their id, `Bob Chen (1002)`. Private chats, secret chats and channels name nobody.
+- A message that is not text is its label and details, as in an archive's day files but without a media link: `[photo] <caption>`, `[sticker] <emoji>`, `[contact] <name>`, `[other: messageScreenshotTaken]`.
+- A line break in a message or a name is written as `\n` and a backslash as `\\`, so a message is always one line.
+- An empty history is an empty first item. The items after the first, the source or sync note and the notice, are the same as with JSON.
+
+The fields below that a line leaves out, such as a file's name and id, are in the JSON.
 
 #### Message objects
 
@@ -450,6 +470,7 @@ Sources/
 │   └── main.swift              # Entry point
 ├── CheTelegramAllMCPCore/
 │   ├── Server.swift            # MCP Server (32 tools + dispatch)
+│   ├── HistoryLines.swift      # get_chat_history as one line per message
 │   └── ArchiveToolArgs.swift   # archive / download_message_media argument checks
 ├── TelegramAllLib/
 │   ├── TDLibClient.swift       # TDLib wrapper (auth + all operations)
@@ -457,6 +478,7 @@ Sources/
 │   ├── TDLibClient+Archive.swift # TDLib and local cache as archive sources
 │   ├── MessageFilters.swift    # Pagination + date-filter pure helpers
 │   ├── MarkdownExporter.swift  # dump_chat_to_markdown orchestrator
+│   ├── SenderContext.swift     # chat type and sender names for history lines
 │   ├── ChatArchiver.swift      # archive_chat_to_markdown: paging, bookmark safety, manifest
 │   ├── ArchiveDayFile.swift    # per-day file format and idempotent merge
 │   ├── AgentInstructionFile.swift # file names agents load as instructions

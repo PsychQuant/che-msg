@@ -31,6 +31,11 @@ final class ToolRoutingTests: XCTestCase {
         func getChatHistory(chatId: Int64, limit: Int, fromMessageId: Int64, maxMessages: Int?,
                             sinceDate: Date?, untilDate: Date?) throws -> LocalTDLibReader.Result { try answer("get_chat_history") }
         func searchMessages(chatId: Int64, query: String, limit: Int) throws -> LocalTDLibReader.Result { try answer("search_messages") }
+        func senderContext(chatId: Int64, userIds: [Int64], chatIds: [Int64]) throws -> SenderContext {
+            calls.append("senderContext \(chatId) \(userIds) \(chatIds)")
+            if let error { throw error }
+            return SenderContext(chatType: "basic_group", userNames: [1001: "Ada Lovelace"], chatTitles: [:])
+        }
         func dumpChatToMarkdown(chatId: Int64, outputPath: String, maxMessages: Int, sinceDate: Date?,
                                 untilDate: Date?, selfLabel: String, exportRoot: String?) async throws -> LocalTDLibReader.Result {
             dumpExportRoots.append(exportRoot)
@@ -113,6 +118,31 @@ final class ToolRoutingTests: XCTestCase {
         XCTAssertEqual(reader.calls, Self.readerTools)
         let isOpen = await server.isTDLibOpen
         XCTAssertFalse(isOpen, "no TDLib client may be created while another process holds TDLib")
+    }
+
+    /// Scenario "Chat history as lines from the local cache" (telegram-local-reader, #100): only the
+    /// first item changes; the source note stays second and the notice last.
+    func testLinesKeepTheSourceNoteAndTheNotice() async throws {
+        try holdTDLib(asPid: 4242)
+        let server = try await makeServer()
+        reader.result = LocalTDLibReader.Result(
+            json: #"[{"id":1,"date":1760000000,"is_outgoing":false,"type":"text","text":"hi","sender":{"type":"user","user_id":1001}}]"#,
+            undecodableCount: 1, freshness: [.init(chatId: -42, newest: .date(1_760_000_000))])
+        let args: [String: Value] = ["chat_id": .int(-42)]
+        let json = texts(await server.handleToolCall(name: "get_chat_history", arguments: args))
+        XCTAssertEqual(reader.calls, ["get_chat_history"], "json looks nobody up")
+        let lines = texts(await server.handleToolCall(
+            name: "get_chat_history",
+            arguments: args.merging(["format": .string("lines"), "utc_offset": .string("+08:00")]) { $1 }))
+        XCTAssertEqual(reader.calls, ["get_chat_history", "get_chat_history", "senderContext -42 [1001] []"])
+        XCTAssertEqual(lines.first, """
+            senders: {"Ada Lovelace":1001}
+            1 2025-10-09T16:53:20+08:00 in Ada Lovelace: hi
+            """)
+        XCTAssertEqual(json.count, 3)
+        XCTAssertEqual(lines.dropFirst(), json.dropFirst())
+        XCTAssertTrue(lines[1].contains("source: local-cache"), lines[1])
+        XCTAssertEqual(lines.last, MessageNoticeTests.notice)
     }
 
     /// Scenario "Another session holds TDLib" (telegram-chat-archive, #69).
@@ -247,6 +277,9 @@ final class ToolRoutingTests: XCTestCase {
             ("get_chat_history", ["chat_id": .int(777), "since_date": .string("2026/04/17")],
              "Error: Date format invalid: expected YYYY-MM-DD, got \"2026/04/17\""),
             ("search_messages", ["query": .string("a")], "Error: chat_id is required"),
+            ("get_chat_history", ["chat_id": .int(777), "format": .string("csv")], "Error: format must be json or lines; got \"csv\""),
+            ("get_chat_history", ["chat_id": .int(777), "utc_offset": .string("+08:00")],
+             "Error: utc_offset is used only with format lines"),
         ]
         for c in cases {
             let result = await server.handleToolCall(name: c.tool, arguments: c.args)
@@ -272,6 +305,7 @@ final class ToolRoutingTests: XCTestCase {
             ("get_chat_history", [:], "Error: chat_id is required"),
             ("get_chat_history", ["chat_id": .int(777), "until_date": .string("17-04-2026")],
              "Error: Date format invalid: expected YYYY-MM-DD, got \"17-04-2026\""),
+            ("get_chat_history", ["chat_id": .int(777), "format": .string("csv")], "Error: format must be json or lines; got \"csv\""),
             ("dump_chat_to_markdown", ["chat_id": .int(777)], "Error: output_path is required"),
             ("dump_chat_to_markdown", ["output_path": output], "Error: chat_id is required"),
             ("send_document", ["chat_id": .int(777)],

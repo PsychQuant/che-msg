@@ -272,6 +272,12 @@ public final class CheTelegramAllMCPServer {
                     "since_date": prop("string", "Lower bound inclusive, ISO date YYYY-MM-DD (optional)"),
                     "until_date": prop("string", "Upper bound inclusive — includes the whole day, to its last instant in the server's zone. ISO date YYYY-MM-DD (optional)"),
                     "max_messages": prop("integer", "Total message cap — enables auto-pagination. Defaults to limit when from_message_id=0"),
+                    "format": prop("string", "json (default): an array of message objects. lines: one line per message, "
+                        + "`id time in|out body`, much shorter; a line break in a message is written \\n and a backslash \\\\. "
+                        + "In a group the lines name the sender (`Ada Lovelace: hello`) and a first line, `senders: {...}`, "
+                        + "maps each name to its id"),
+                    "utc_offset": prop("string", "Offset the times of format lines are written in, +HH:MM or -HH:MM "
+                        + "(default: the server's current one). Only with format lines; does not affect since_date and until_date"),
                  ],
                  required: ["chat_id"]),
 
@@ -653,7 +659,7 @@ public final class CheTelegramAllMCPServer {
             // Message Operations
             case "get_chat_history":
                 let parsed = try parseGetChatHistoryArgs(args)
-                result = try await tdlib.getChatHistory(
+                let history = try await tdlib.getChatHistory(
                     chatId: parsed.chatId,
                     limit: parsed.limit,
                     fromMessageId: parsed.fromMessageId,
@@ -661,6 +667,9 @@ public final class CheTelegramAllMCPServer {
                     sinceDate: parsed.sinceDate,
                     untilDate: parsed.untilDate
                 )
+                result = try await historyAnswer(history, parsed) {
+                    try await tdlib.senderContext(chatId: parsed.chatId, userIds: $0, chatIds: $1)
+                }
 
             case "send_message":
                 let ids = try parseSendMessageIds(args)
@@ -820,9 +829,14 @@ public final class CheTelegramAllMCPServer {
                 answer = try reader.searchChats(query: query, limit: try parseLimit(args, default: 20))
             case "get_chat_history":
                 let parsed = try parseGetChatHistoryArgs(args)
-                answer = try reader.getChatHistory(chatId: parsed.chatId, limit: parsed.limit,
-                                                   fromMessageId: parsed.fromMessageId, maxMessages: parsed.maxMessages,
-                                                   sinceDate: parsed.sinceDate, untilDate: parsed.untilDate)
+                let history = try reader.getChatHistory(chatId: parsed.chatId, limit: parsed.limit,
+                                                        fromMessageId: parsed.fromMessageId, maxMessages: parsed.maxMessages,
+                                                        sinceDate: parsed.sinceDate, untilDate: parsed.untilDate)
+                let text = try await historyAnswer(history.json, parsed) {
+                    try reader.senderContext(chatId: parsed.chatId, userIds: $0, chatIds: $1)
+                }
+                answer = LocalTDLibReader.Result(json: text, undecodableCount: history.undecodableCount,
+                                                 freshness: history.freshness)
             case "search_messages":
                 let chatId = try requiredInt64(args, "chat_id")
                 guard let query = args["query"]?.stringValue else { return errorResult("query is required") }

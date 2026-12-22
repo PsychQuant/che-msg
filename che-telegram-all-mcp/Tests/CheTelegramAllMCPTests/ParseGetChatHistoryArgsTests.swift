@@ -127,4 +127,49 @@ final class ParseGetChatHistoryArgsTests: XCTestCase {
         ])
         XCTAssertEqual(parsed.chatId, 100)
     }
+
+    // MARK: - format and utc_offset (#100)
+
+    // spectra-scenario: telegram-history-export / Offset given without the line format / format and utc_offset values
+    func testFormatAndOffsetValues() throws {
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 5 * 3600 + 1800))
+        func parse(_ format: Value?, _ offset: Value?) throws -> GetChatHistoryArgs {
+            var args: [String: Value] = ["chat_id": .int(777)]
+            args["format"] = format
+            args["utc_offset"] = offset
+            return try parseGetChatHistoryArgs(args, timeZone: zone)
+        }
+        for offset in [nil, .null] as [Value?] {
+            for format in [nil, .null, .string("json")] as [Value?] {
+                XCTAssertEqual(try parse(format, offset).format, .json)
+            }
+            XCTAssertEqual(try parse(.string("lines"), offset).format, .lines(offsetSeconds: 19_800), "the server's offset")
+        }
+        XCTAssertEqual(try parse(.string("lines"), .string("+08:00")).format, .lines(offsetSeconds: 28_800))
+        XCTAssertEqual(try parse(.string("lines"), .string("-18:00")).format, .lines(offsetSeconds: -64_800))
+
+        let refused: [(format: Value?, offset: Value?, named: String)] = [
+            (.string("csv"), nil, "format"), (.string("Lines"), nil, "format"), (.string(""), nil, "format"), (.int(1), nil, "format"),
+            (nil, .string("+08:00"), "utc_offset"), (.string("json"), .string("+08:00"), "utc_offset"),
+            (.string("lines"), .string("+8"), "utc_offset"), (.string("lines"), .string("+18:01"), "utc_offset"),
+            (.string("lines"), .string("0800"), "utc_offset"), (.string("lines"), .int(8), "utc_offset"),
+        ]
+        for row in refused {
+            XCTAssertThrowsError(try parse(row.format, row.offset), "\(row)") { error in
+                let message = (error as? HandlerArgError)?.description ?? ""
+                XCTAssertTrue(message.hasPrefix(row.named + " "), "\(row): \(message)")
+            }
+        }
+    }
+
+    /// `utc_offset` decides how times are written, not which messages are read.
+    func testOffsetDoesNotMoveTheDateRange() throws {
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let dates: [String: Value] = ["chat_id": .int(777), "since_date": .string("2026-04-17"), "until_date": .string("2026-04-18")]
+        let json = try parseGetChatHistoryArgs(dates, timeZone: zone)
+        let lines = try parseGetChatHistoryArgs(dates.merging(["format": .string("lines"), "utc_offset": .string("+08:00")]) { $1 },
+                                                timeZone: zone)
+        XCTAssertEqual(lines.sinceDate, json.sinceDate)
+        XCTAssertEqual(lines.untilDate, json.untilDate)
+    }
 }

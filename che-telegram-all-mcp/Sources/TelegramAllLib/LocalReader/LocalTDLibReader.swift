@@ -211,6 +211,8 @@ public protocol LocalCacheReading {
     func getChatHistory(chatId: Int64, limit: Int, fromMessageId: Int64, maxMessages: Int?,
                         sinceDate: Date?, untilDate: Date?) throws -> LocalTDLibReader.Result
     func searchMessages(chatId: Int64, query: String, limit: Int) throws -> LocalTDLibReader.Result
+    /// The chat's type and the names of these senders, for `get_chat_history`'s line format (#100).
+    func senderContext(chatId: Int64, userIds: [Int64], chatIds: [Int64]) throws -> SenderContext
     /// `exportRoot`: `CHE_TELEGRAM_ALL_EXPORT_ROOT` as the server read it, or nil (#21).
     func dumpChatToMarkdown(chatId: Int64, outputPath: String, maxMessages: Int, sinceDate: Date?,
                             untilDate: Date?, selfLabel: String, exportRoot: String?) async throws -> LocalTDLibReader.Result

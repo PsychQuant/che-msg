@@ -40,13 +40,13 @@
 
 ### 發言者顯示名稱的規則只有一份
 
-把 `MarkdownExporter.swift` 裡「名與姓以空白相接、兩者皆空或查詢失敗時 `User <id>`」的規則抽成 public 函式 `senderDisplayName(firstName:lastName:userId:)`，`resolveSenderNames` 改用它並改為 public（行為不變，`MarkdownSenderResolveTests` 照常通過）。TDLib 模式的 `lines` 以 `resolveSenderNames` 搭配 `TDLibClient.getUser` 取得使用者名稱（每個 id 一次，只查不是 `out` 的訊息的發言者）；資料來源是既有的 `MarkdownExportSource`，測試可以換成計數的替身；以對話身分發言者用 `TDLibClient.getChat` 的 `title`，每個 chat id 一次，失敗寫 `Chat <id>`。
+把 `MarkdownExporter.swift` 裡「名與姓以空白相接、兩者皆空或查詢失敗時 `User <id>`」的規則抽成函式 `senderDisplayName(firstName:lastName:userId:)`，`resolveSenderNames` 改用它（行為不變，`MarkdownSenderResolveTests` 照常通過）。TDLib 模式的 `lines` 由 `MarkdownExportSource` 的擴充方法 `senderContext(chatId:userIds:chatIds:)` 查詢：先以 `getChat` 取對話類型，需要寫發言者時才以 `getUser` 取使用者名稱（每個 id 一次，只查不是 `out` 的訊息的發言者）；以對話身分發言者用 `getChat` 的 `title`，每個 chat id 一次，發言者就是這個對話本身時沿用已取得的標題，失敗寫 `Chat <id>`。資料來源是既有的 protocol，測試可以換成計數的替身。
 
 ### 本機快取的發言者名稱與對話類型由 `LocalCacheReading.senderContext` 提供
 
 `LocalCacheReading` 新增 `senderContext(chatId:userIds:chatIds:) throws -> SenderContext`（與其他讀取方法一樣是同步的）。`SenderContext` 是兩種模式共用的型別：對話類型（`private`、`basic_group`、`supergroup`、`channel`、`secret`，判斷不出時為 nil）、使用者顯示名稱（以 `senderDisplayName` 產生，快取沒有記錄時為 `User <id>`）、對話標題（沒有時不列），以及唯一一份「哪些對話類型不寫發言者」的規則。這些類型的對話，讀取器不查名稱。函式庫只提供查詢，格式化仍在 MCP 層。不給預設實作：`LocalTDLibReader` 之外的四個測試替身（`ToolRoutingTests.FakeReader`、`ArchiveToolTests.PagingReader`、`RunAnswersBeforeExitTests.ExportReader`、`LocalCacheArchiveTests.StrictReader`）逐一補上，避免真正的實作漏掉時被預設值蓋住。
 
-轉換的入口只有一個：`historyAnswer(json:args:senderContext:)`，`json` 時原樣交回、不呼叫 `senderContext`；`lines` 時先挑出需要名稱的發言者，空歷史也不查詢，再以 `senderContext` 取得資料。兩種模式只差在這個 closure。解析不出 JSON 陣列時丟出錯誤，不回空字串：空字串的意思是「沒有訊息」。
+轉換的入口只有一個：`historyAnswer(_:_:senderContext:)`，`json` 時原樣交回、不呼叫 `senderContext`；`lines` 時先挑出需要名稱的發言者，空歷史也不查詢，再以 `senderContext` 取得資料。兩種模式只差在這個 closure。解析不出 JSON 陣列時丟出錯誤，不回空字串：空字串的意思是「沒有訊息」。
 
 ### `utc_offset` 只決定 `lines` 的時間顯示
 
@@ -88,7 +88,7 @@ Decision comment 要求本機快取模式也比對 username；做法是讓 `TDLi
 
 - `GetChatHistoryArgs` 增加輸出格式（`json`／`lines`）與 `lines` 用的 offset 秒數；`parseGetChatHistoryArgs` 負責驗證並在讀取任何資料前拒絕錯誤參數。
 - `TDLibClient.searchChats(query:limit:)` 簽名不變，內含補比對。
-- 新增 public：`senderDisplayName(firstName:lastName:userId:)`、`resolveSenderNames(in:lookup:)`（由 internal 改 public，MCP 層要呼叫）、`LocalCacheReading.senderContext(chatId:userIds:chatIds:)`、`SenderContext`，以及 `messageLineBody(_:)`（`MessageBody` 以 `[<type>]` 為標籤的入口）。新增 internal：`ChatNameMatch`（只有 `TDLibClient` 與 `LocalTDLibReader` 使用）；測試以 `@testable import TelegramAllLib` 存取，與既有的 `LocalReaderToolTests` 相同。
+- 新增 public：`MarkdownExportSource.senderContext(chatId:userIds:chatIds:)`、`LocalCacheReading.senderContext(chatId:userIds:chatIds:)`、`SenderContext`，以及 `messageLineBody(_:)`（`MessageBody` 以 `[<type>]` 為標籤的入口）。新增 internal：`ChatNameMatch`（只有 `TDLibClient` 與 `LocalTDLibReader` 使用）；測試以 `@testable import TelegramAllLib` 存取，與既有的 `LocalReaderToolTests` 相同。
 - `lines` 範例（私訊）：`5242880 2025-10-09T16:53:20+08:00 in hello`；（群組）首行 `senders: {"Ada Lovelace":1001,"Bob Chen":1002}`。
 
 **失敗模式**
@@ -106,6 +106,7 @@ Decision comment 要求本機快取模式也比對 username；做法是讓 `TDLi
   - `ParseGetChatHistoryArgsTests`：`format`、`utc_offset` 的接受與拒絕。
   - `ServerDumpChatToolTests.testGetChatHistoryProperties`：八個參數、只有 `chat_id` 必填；`CheTelegramAllMCPTests.testToolCount` 仍為 32。
   - `ToolRoutingTests`：本機快取模式的 `format: "lines"` 回三個內容項目，第二個是來源說明、最後一個是 #151 的 notice；參數錯誤在本機快取模式也被拒絕。
+  - `LocalReaderLinesTests`：以快取資料產生的行格式與 `senderContext`。
   - `ChatNameMatchTests`：spec 的比對表逐列成立。
   - `LocalReaderToolTests`：既有的 `testSearchChatsMatchesTitlesCaseInsensitivelyIncludingArchived` 不改斷言照常通過；新增反向姓名、去空白、純空白查詢的案例。
   - `LocalReaderUsernameTests`（tasks 第 5 組）：手工組出的使用者與頻道記錄（無頭像、有 `Remote` 頭像、旗標說沒有 usernames、無法解碼的分支）得到預期的 username 或 `Undecodable`；搜尋的無法解析筆數符合 spec。

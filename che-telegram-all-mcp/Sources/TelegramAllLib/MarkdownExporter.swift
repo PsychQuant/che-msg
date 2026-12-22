@@ -206,24 +206,27 @@ internal func resolveSenderNames(
             unique.insert(uid)
         }
     }
-    var cache: [Int64: String] = [:]
-    for uid in unique {
-        do {
-            let json = try await lookup(uid)
-            if let data = json.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                let first = (obj["first_name"] as? String) ?? ""
-                let last = (obj["last_name"] as? String) ?? ""
-                let full = [first, last].filter { !$0.isEmpty }.joined(separator: " ")
-                cache[uid] = full.isEmpty ? "User \(uid)" : full
-            } else {
-                cache[uid] = "User \(uid)"
-            }
-        } catch {
-            cache[uid] = "User \(uid)"
+    return await resolveUserNames(unique, lookup: lookup)
+}
+
+/// `resolveSenderNames` for user ids already collected: one lookup each, in no particular order.
+internal func resolveUserNames(_ ids: Set<Int64>, lookup: (Int64) async throws -> String) async -> [Int64: String] {
+    var names: [Int64: String] = [:]
+    for id in ids {
+        let user = (try? await lookup(id)).flatMap {
+            try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
         }
+        names[id] = senderDisplayName(firstName: (user?["first_name"] as? String) ?? "",
+                                      lastName: (user?["last_name"] as? String) ?? "", userId: id)
     }
-    return cache
+    return names
+}
+
+/// A user's display name wherever messages are written with one: first and last name joined by a
+/// space, an empty part left out, and `User <id>` when nothing is left.
+internal func senderDisplayName(firstName: String, lastName: String, userId: Int64) -> String {
+    let full = [firstName, lastName].filter { !$0.isEmpty }.joined(separator: " ")
+    return full.isEmpty ? "User \(userId)" : full
 }
 
 internal func userIdFromSender(_ sender: [String: Any]) -> Int64? {
