@@ -18,7 +18,3 @@
 ## 4. 文件
 
 - [x] 4.1 [after: 2.2, 3.3] 兩份 README 與 `send`、`telegram-messaging` 兩個 skill 寫明：送文字與轉傳會等結果、`status` 的意思、`unconfirmed` 時先確認再重送或編輯、`timeout_seconds` 與 CLI `--timeout` 的預設；兩份 CHANGELOG 的 `[Unreleased]` 記下行為變更。驗證：內容審閱；plugin 測試腳本（`tests/che-telegram-mcp/*.sh`）全部通過。
-
-## 5. 維護者驗收
-
-- [ ] 5.1 [after: 4.1] 維護者用真實帳號送一則文字、轉傳一則不能轉傳的訊息與一則可以轉傳的訊息；驗證：文字回 `status` "sent" 且 `id` 是對話裡那則訊息的 id；轉傳回兩項，各自是 `failed` 與 `sent`。此項不在這次 PR 內完成，與 #116 尚未做的真實傳送一起追蹤。

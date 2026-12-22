@@ -387,7 +387,7 @@ code:
 ---
 ### Requirement: CLI send attaches files
 
-`telegram-all send` SHALL accept a repeatable `--file <path>` option. With one or more `--file`, the command SHALL send those files from the user's own account under the rules of the `telegram-file-sending` capability (path checks, groups of at most ten, caption on the first file, waiting for results) and print the same JSON report as the MCP tools; the text argument SHALL become optional and, when given, SHALL be the caption. `--photo` SHALL send the files as `send_photo` does; without it they SHALL be sent as `send_document` does. `--no-compress` SHALL be accepted only with `--photo` and SHALL send the images as files. `--timeout <seconds>` SHALL set the wait, 1 to 1800, default 300. Without `--file`, the text argument SHALL stay required and the command SHALL send a text message as before.
+`telegram-all send` SHALL accept a repeatable `--file <path>` option. With one or more `--file`, the command SHALL send those files from the user's own account under the rules of the `telegram-file-sending` capability (path checks, groups of at most ten, caption on the first file, waiting for results) and print the same JSON report as the MCP tools; the text argument SHALL become optional and, when given, SHALL be the caption. `--photo` SHALL send the files as `send_photo` does; without it they SHALL be sent as `send_document` does. `--no-compress` SHALL be accepted only with `--photo` and SHALL send the images as files. `--timeout <seconds>` SHALL set the wait, 1 to 1800; when it is omitted the wait SHALL be 300 seconds with `--file` and 60 seconds without. Without `--file`, the text argument SHALL stay required and the command SHALL send a text message and wait for its send result as `send_message` does: it SHALL print the message JSON with `status` when the message is sent or unconfirmed, and SHALL exit with a non-zero status and TDLib's error when the send fails or the message is deleted before it is sent. An unconfirmed result SHALL say that the command has exited, that the message may not have been sent, and that the chat is to be checked before sending again.
 
 #### Scenario: Send two files with a caption
 
@@ -413,3 +413,44 @@ code:
 | --------- | ------ |
 | `42` | usage error, nothing sent |
 | `42 --file /tmp/a.pdf --no-compress` | usage error (`--no-compress` needs `--photo`), nothing sent |
+
+#### Scenario: The wait depends on whether files are sent
+
+- **WHEN** user runs `telegram-all send` without `--timeout`
+- **THEN** the CLI SHALL wait at most 60 seconds for a text message and at most 300 seconds for files
+
+##### Example: send resolves the default timeout
+
+| Arguments | Wait |
+| --------- | ---- |
+| `42 hello` | 60 |
+| `42 --file /tmp/a.pdf` | 300 |
+| `42 hello --timeout 5` | 5 |
+| `42 --file /tmp/a.pdf --timeout 900` | 900 |
+
+<!-- @trace
+source: idd-130-send-result-wait
+updated: 2026-12-22
+code:
+  - che-telegram-all-mcp/CHANGELOG.md
+  - che-telegram-all-mcp/README.md
+  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/HandlerArgs.swift
+  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/ForwardResult.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/SendResultWaiter.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/SendSettle.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient+SendFiles.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibRequests.swift
+  - che-telegram-all-mcp/Sources/telegram-all/TelegramAllCLI.swift
+  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/SendResultToolsTests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllCLITests/SendCommandTests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ForwardResultTests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllLibTests/RawAnswerTests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllLibTests/SendFailure406Tests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllLibTests/SendSettleTests.swift
+  - plugins/che-telegram-mcp/CHANGELOG.md
+  - plugins/che-telegram-mcp/README.md
+  - plugins/che-telegram-mcp/skills/send/SKILL.md
+  - plugins/che-telegram-mcp/skills/telegram-messaging/SKILL.md
+-->
