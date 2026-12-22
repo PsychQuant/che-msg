@@ -16,6 +16,7 @@ final class DesktopImportTests {
     let scratch: URL
     let keychain = MemoryKeychain()
     let terminal = RecordingTerminal()
+    let scratchLock = ScratchLock()
 
     init() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("desktop import test \(UUID().uuidString)")
@@ -77,7 +78,7 @@ final class DesktopImportTests {
     }
 
     func command(safeStorage: FakeSafeStorage, transport: TokenTransport) -> SlackDesktopImport {
-        SlackDesktopImport(store: store, client: fakeClient(transport), terminal: terminal,
+        SlackDesktopImport(store: store, indexLock: scratchLock.lock, client: fakeClient(transport), terminal: terminal,
                            data: SlackDesktopData.standard(home: home), safeStorage: safeStorage, temporaryDirectory: scratch)
     }
 

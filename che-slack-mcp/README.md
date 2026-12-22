@@ -29,6 +29,19 @@ Run these in a terminal; the imports wait for you to copy something and press En
 | `slack-all auth status` | Lists the imported workspaces and whether each session is still valid. |
 | `slack-all auth remove <workspace>` | Deletes a workspace's token and cookie from the Keychain and drops it from the index; takes a team id (`T0123ABCD`) or a domain (`myteam`). |
 
+In the first step of `slack-all auth import`, the printed line goes into the browser's JavaScript console, not into the terminal. The error that stops that step says what the clipboard held instead of the workspace list: no text, text that is not JSON (often something copied earlier, since the clipboard stays as it was when the console command fails), JSON that is not a list, an empty list, or a list in which no workspace is complete. A workspace without a string `id`, `domain`, `name`, `token` and `user_id` is skipped, with the number skipped and the missing fields printed; the complete ones are imported.
+
+Both imports verify every workspace first and store afterwards. The user id in the index is the one `auth.test` answers, and so is the domain when Slack's address for the workspace is `<domain>.slack.com`; otherwise (Enterprise Grid) the domain from the browser or the desktop app is kept. A workspace imported with an earlier version keeps the identity it was stored with until it is imported again.
+
+When a workspace's token or cookie cannot be written, its line in the output says what its two Keychain items hold now:
+
+- The earlier session: the earlier token and cookie were put back, or had not changed.
+- Nothing: both items were deleted, because there was no earlier session or it could not be put back.
+- Unknown: undoing the write failed as well, so the two items may not belong together. Import the workspace again.
+- The same as before: an item that was already there could not be read, so nothing was written. If this keeps happening, run `slack-all auth remove <team id>`, or delete the item in Keychain Access when that command does not list the workspace, and import again.
+
+If the import is killed between the two writes, a new token can be left beside an old cookie. A token and cookie that do not belong together are reported as an invalid session; importing the workspace again repairs it.
+
 No command prints a token or cookie. Exit status: `auth import` 0 when at least one workspace was imported; `auth status` 0 when at least one is imported and every one is valid.
 
 ### Keychain layout
@@ -50,7 +63,9 @@ Values are written with `security -i` from stdin, so they never appear in a proc
 | Long: 21-character domain, 50-character name | 21 |
 | 15-character domain, name of 20 Chinese or Japanese characters | 20 |
 
-Before an import calls `auth.test` or writes anything, it checks that the index it could leave (the workspaces already imported plus every one it found in the browser or the desktop app) fits. When it would not, the import writes nothing and says how many workspaces the index would list. `slack-all auth remove` frees room.
+Before an import calls `auth.test` or writes anything, it checks that the index it could leave (the workspaces already imported plus every one it found in the browser or the desktop app) fits, and it checks again with the verified workspaces before the first write. When it would not, the import writes nothing and says how many workspaces the index would list. `slack-all auth remove` frees room.
+
+Only one `slack-all` at a time changes these items: an import (while it stores, not while it waits for you or for Slack) and a removal hold a lock on the empty file `~/Library/Application Support/che-slack-mcp/workspaces.lock`. A command that cannot get it within 30 seconds stops and changes nothing.
 
 ## Installation
 

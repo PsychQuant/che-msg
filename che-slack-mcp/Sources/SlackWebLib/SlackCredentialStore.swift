@@ -42,6 +42,53 @@ public enum SlackCredentialError: Error, Equatable, Sendable, CustomStringConver
     public var errorDescription: String? { description }
 }
 
+/// A token and cookie that `SlackCredentialStore.save` did not store, and
+/// what it left in the Keychain instead (spec: slack-credentials, "A token
+/// and its cookie are stored as a pair"). It holds no value, old or new.
+public struct SlackCredentialSaveError: Error, Equatable, Sendable, CustomStringConvertible, LocalizedError {
+    /// What the workspace's two items hold now. A closed list.
+    public enum Outcome: Equatable, Sendable, CaseIterable {
+        /// Nothing was written: an item that is there could not be read, so
+        /// it could not have been put back.
+        case unchanged
+        /// Both hold the values they held before: put back, or never changed.
+        case restored
+        /// Neither exists; there was no earlier pair.
+        case deleted
+        /// Neither exists; there was an earlier pair, writing it back failed,
+        /// and the items no longer held it or could not be read.
+        case earlierLost
+        /// Undoing the write failed, so they may not belong together.
+        case uncertain
+    }
+
+    public let teamID: String
+    /// The error that stopped the save, naming the item.
+    public let reason: String
+    public let outcome: Outcome
+
+    public var description: String {
+        let items = "\(SlackKeychain.tokenService(teamID: teamID)) and \(SlackKeychain.cookieService(teamID: teamID))"
+        switch outcome {
+        case .unchanged:
+            return "\(reason) Nothing was changed for this workspace, because what is stored could not be put back. "
+                + "If this keeps happening, run slack-all auth remove \(teamID), or delete the item in Keychain Access when "
+                + "that command does not list the workspace; then import the workspace again."
+        case .restored:
+            return "\(reason) The earlier session is still stored, in \(items)."
+        case .deleted:
+            return "\(reason) \(items) were both deleted, so no token is left without its cookie."
+        case .earlierLost:
+            return "\(reason) The earlier session could not be put back, so \(items) were both deleted; "
+                + "import the workspace again."
+        case .uncertain:
+            return "\(reason) Undoing the write failed too, so \(items) may not belong together; import the workspace again."
+        }
+    }
+
+    public var errorDescription: String? { description }
+}
+
 /// Reads and writes the per-workspace credential layout described on
 /// `SlackKeychain`. It holds no value between calls: every call reads the
 /// Keychain again, so a re-import is seen at once and nothing outlives the
@@ -103,16 +150,72 @@ public struct SlackCredentialStore: Sendable {
     }
 
     /// Writes the token to `SLACK_TOKEN_<teamID>`, then the cookie to
-    /// `SLACK_COOKIE_<teamID>`. Both are checked before either is written,
-    /// so a refused cookie never leaves a new token beside an old cookie.
+    /// `SLACK_COOKIE_<teamID>`, or undoes what it wrote: a new token beside
+    /// an old cookie is a pair that `auth.test` never accepted.
     ///
-    /// - Throws: `SlackKeychainWriteError` naming the item: `refused` when
-    ///   either fails its check (nothing is written), or `failed` /
-    ///   `timedOut` for the first write that may not have happened (after a
-    ///   token write fails, the cookie is not attempted).
+    /// Both are checked, and the values there now are read, before either is
+    /// written. When a write fails or may have failed, both earlier values
+    /// are written back, not only the first, because a write that timed out
+    /// may still have happened. When writing one back fails, both items are
+    /// read: a write that keeps failing may have changed nothing, and an
+    /// earlier pair that is still there is kept. Without an earlier pair, or
+    /// when the items do not hold it, both are deleted. The earlier values
+    /// stay inside this call. A process killed between the two writes is not
+    /// covered: the Keychain has no transaction across two items.
+    ///
+    /// - Throws: `SlackKeychainWriteError.refused` naming the item when
+    ///   either value fails its check, with nothing read or written;
+    ///   `SlackCredentialSaveError` otherwise, saying what the two items hold
+    ///   (after a token write fails, the cookie is not attempted).
     public func save(_ credential: SlackCredential) async throws {
         try check(credential)
+        let earlier: SlackCredential?
+        do {
+            earlier = try await storedPair(teamID: credential.teamID)
+        } catch {
+            throw SlackCredentialSaveError(teamID: credential.teamID, reason: "\(error)", outcome: .unchanged)
+        }
+        do {
+            try await write(credential)
+        } catch {
+            throw SlackCredentialSaveError(teamID: credential.teamID, reason: "\(error)",
+                                           outcome: await undo(teamID: credential.teamID, earlier: earlier))
+        }
+    }
+
+    /// The stored token and cookie, or nil when either item does not exist:
+    /// one without the other is no session. Throws when either cannot be
+    /// read.
+    private func storedPair(teamID: String) async throws -> SlackCredential? {
+        let token = try await valueIfPresent(of: SlackKeychain.tokenService(teamID: teamID))
+        let cookie = try await valueIfPresent(of: SlackKeychain.cookieService(teamID: teamID))
+        guard let token, let cookie else { return nil }
+        return SlackCredential(teamID: teamID, token: token, cookie: cookie)
+    }
+
+    private func write(_ credential: SlackCredential) async throws {
         for (service, value) in Self.items(of: credential) { try await writer.write(service: service, value: value) }
+    }
+
+    /// Puts `earlier` back, or deletes both items when there is none or they
+    /// do not hold it afterwards. Both writes, and both deletes, are tried
+    /// even when the first one fails.
+    private func undo(teamID: String, earlier: SlackCredential?) async -> SlackCredentialSaveError.Outcome {
+        if let earlier {
+            var written = true
+            for (service, value) in Self.items(of: earlier) {
+                do { try await writer.write(service: service, value: value) } catch { written = false }
+            }
+            if written { return .restored }
+            // A failed write says nothing about what the item holds.
+            if let stored = try? await storedPair(teamID: teamID), stored == earlier { return .restored }
+        }
+        var allDeleted = true
+        for service in [SlackKeychain.tokenService(teamID: teamID), SlackKeychain.cookieService(teamID: teamID)] {
+            do { try await writer.delete(service: service) } catch { allDeleted = false }
+        }
+        guard allDeleted else { return .uncertain }
+        return earlier == nil ? .deleted : .earlierLost
     }
 
     /// Throws `SlackKeychainWriteError.refused`, naming the item, when
@@ -179,6 +282,16 @@ public struct SlackCredentialStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return encoder
+    }
+
+    /// The value of one item, nil when it does not exist, or the error
+    /// naming it.
+    private func valueIfPresent(of service: String) async throws -> String? {
+        do {
+            return try await value(of: service)
+        } catch SlackCredentialError.absent {
+            return nil
+        }
     }
 
     /// The value of one item, or the error naming it.
