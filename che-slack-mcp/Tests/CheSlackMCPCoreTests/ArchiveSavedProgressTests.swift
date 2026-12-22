@@ -167,6 +167,37 @@ struct ArchiveSavedProgressTests {
             """))
     }
 
+    /// The same when Slack simply has no more pages, so that the walk
+    /// reached its bound only after its last page was saved, and what fails
+    /// comes after the walk: the replies of a cut thread.
+    @Test("a stop after an after_ts range was read to its end leaves the range recorded with another bound",
+          arguments: [true, false])
+    func otherRangeKeptAfterTheWalk(rateLimited: Bool) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let cut = #""newest_reply_ts": {"\#(ArchiveUnfinishedThreadTests.oldParent)": "\#(ArchiveUnfinishedThreadTests.thousandth)"}, "#
+            + #""unfinished_threads": ["\#(ArchiveUnfinishedThreadTests.oldParent)"]"#
+        try ArchiveContinuationTests.preset(output, manifest: ArchiveManifestSafetyTests.manifest([
+            "newest_ts": #""1793390000.000100""#, "range": ArchiveRangeTests.otherRange,
+            "newest_reply_ts": #"{"\#(ArchiveUnfinishedThreadTests.oldParent)": "\#(ArchiveUnfinishedThreadTests.thousandth)"}"#,
+            "unfinished_threads": #"["\#(ArchiveUnfinishedThreadTests.oldParent)"]"#,
+        ]))
+        let conversation = Conversation(posts: [.init(ts: "1793498700.000100")])
+        var archive = BudgetedArchive(arguments: Self.lookback0)
+        archive.arguments["after_ts"] = .string("1793490000.000100")
+
+        let stopped = try await archive.call({ call in
+            guard call.method == "conversations.replies" else { return conversation.answer(call) }
+            return rateLimited ? ArchivePartialProgressTests.rateLimited : Ending.network.answer
+        }, into: output)
+
+        #expect(stopped.result.isError == !rateLimited, "\(text(stopped.result))")
+        #expect(try BudgetedArchive.archived(output) == ["1793498700.000100"])
+        #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
+            "newest_ts": "1793390000.000100", \(cut), "range": \(ArchiveRangeTests.otherRange)
+            """))
+    }
+
     @Test("an error before anything was written leaves the manifest byte-identical and adds nothing to the message")
     func errorOnFirstPage() async throws {
         let output = TemporaryDirectory()
@@ -209,10 +240,11 @@ struct ArchiveSavedProgressTests {
             var archive = BudgetedArchive(budget: Int.random(in: 1...12, using: &random),
                                           maxPages: Int.random(in: 1...4, using: &random))
             // Now and then a range of its own, from a fixed set of bounds. Not
-            // before a first archive ended: a range would set the bookmark
-            // then, and what is older is left out on purpose.
-            let hasBookmark = (try? ArchiveManifestTests.manifest(output))?["newest_ts"] is String
-            if hasBookmark, Int.random(in: 0..<4, using: &random) == 0 {
+            // before a first archive recorded anything: a range would set
+            // the bookmark then, and what is older is left out on purpose.
+            let manifest = try? ArchiveManifestTests.manifest(output)
+            let hasStarted = manifest?["newest_ts"] is String || manifest?["continuation"] != nil
+            if hasStarted, Int.random(in: 0..<4, using: &random) == 0 {
                 archive.arguments["after_ts"] = .string(Conversation.ts(1_793_400_000 + 80 * Int.random(in: 0...2, using: &random)))
             }
             let failAt = Int.random(in: 0...20, using: &random)

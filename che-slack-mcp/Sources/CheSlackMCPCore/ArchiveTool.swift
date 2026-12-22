@@ -49,7 +49,8 @@ extension SlackToolHandler {
              over. At most \(archiveHistoryMaxPages) pages of \(archivePageSize) top-level \
              messages, and \(SlackWebClient.repliesMaxPages) pages of \(SlackWebClient.repliesPageSize) replies per \
              thread, are read per call, and at most \(archiveRequestBudget) Slack requests are made, history pages, \
-             reply pages and name lookups together (the names of the last messages read may go a little over); \
+             reply pages and name lookups together (a call goes a little over rather than end without having moved the archive forward, \
+             or for the names of the last messages read); \
              complete is false when messages were left out, by these limits or because \
              Slack said it had more without giving a cursor to read them, so call again until it is true, unless \
              stopped_reason is no_progress: that call wrote nothing and moved nothing forward, so the same call \
@@ -182,21 +183,23 @@ struct ConversationArchiver {
         var new_messages = 0
         /// Messages not written because their ts is not a Slack timestamp.
         var skipped_messages = 0
-        /// False when the page limit, or Slack's `has_more` without a next
-        /// cursor, stopped the history walk above its lower bound, a rate
-        /// limit stopped the call, a thread had more replies than one walk
+        /// False when the page limit, the request budget, or Slack's
+        /// `has_more` without a next cursor, stopped the history walk above
+        /// its lower bound, a rate limit stopped the call, a thread had more replies than one walk
         /// reads or Slack said so without a cursor (and so is still
         /// unfinished), or the call finished an unfinished walk or range and
         /// so did not look for messages newer than it. A walk that wrote
         /// every message above its bound and was then stopped by the page
-        /// limit while listing the lookback window leaves it true (spec:
-        /// "Incremental archive and manifest"); `lookback_complete` tells.
+        /// limit or the budget inside the lookback window leaves it true
+        /// (spec: "Incremental archive and manifest"); `lookback_complete`
+        /// tells.
         var complete = true
         /// True when the walk listed everything down to the start of the
         /// lookback window, or down to its lower bound when the window
-        /// starts later or is 0 days; false when the page limit or Slack's
-        /// `has_more` without a next cursor stopped it first, above its
-        /// bound or inside the window, or a rate limit stopped it.
+        /// starts later or is 0 days; false when the page limit, the
+        /// request budget or Slack's `has_more` without a next cursor
+        /// stopped it first, above its bound or inside the window, or a rate
+        /// limit stopped it.
         var lookback_complete = false
         /// Why the run stopped early; absent when it did not.
         enum StopReason: String, Encodable {
@@ -450,6 +453,9 @@ struct ConversationArchiver {
         if !more {
             progress.reachedBound = true
             progress.summary.lookback_complete = true
+            // The last page was saved before this was known; a stop after
+            // the walk must not leave it recorded as unfinished.
+            try save(scope: scope, previous: previous, into: directory, progress: &progress)
         } else if !progress.reachedBound {
             progress.summary.complete = false
         }
