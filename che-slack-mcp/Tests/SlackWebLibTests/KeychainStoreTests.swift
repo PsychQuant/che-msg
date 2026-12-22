@@ -222,6 +222,7 @@ struct CredentialStoreTests {
 
     // MARK: - Writing
 
+    // spectra-scenario: slack-credentials / Index lists workspaces without credentials
     @Test("the index is written as base64 of the JSON array, keys sorted, in the given order")
     func savesIndexAsBase64() async throws {
         let keychain = FakeKeychain([:])

@@ -30,7 +30,7 @@ struct AuthRemoveTests {
         }
     }
 
-    /// "Remove by domain".
+    // spectra-scenario: slack-credentials / Remove by domain
     @Test("remove alpha deletes T01's token and cookie, leaves only T02 in the index, and T02's items unchanged")
     func removeByDomain() async throws {
         let error = await remove("alpha")
@@ -98,7 +98,7 @@ struct AuthRemoveTests {
         expectNoSecrets(terminal.lines, error)
     }
 
-    /// "Index changed during removal".
+    // spectra-scenario: slack-credentials / Index changed during removal
     @Test("a workspace another process adds while alpha's items are deleted is kept in the index")
     func indexChangedDuringRemoval() async throws {
         let gamma = SlackWorkspace(teamID: "T03", domain: "gamma", name: "Gamma", userID: "U03")
@@ -147,7 +147,7 @@ struct AuthRemoveTests {
         expectNoSecrets(terminal.lines, error)
     }
 
-    /// spectra-scenario: slack-credentials / Index unreadable after the items are deleted / the index turns invalid during a removal
+    // spectra-scenario: slack-credentials / Index unreadable after the items are deleted / the index turns invalid during a removal
     @Test("an index that cannot be read again after the deletes: the error names its problem, says both items were deleted, and does not say to run the command again")
     func rereadFails() async throws {
         let keychain = self.keychain

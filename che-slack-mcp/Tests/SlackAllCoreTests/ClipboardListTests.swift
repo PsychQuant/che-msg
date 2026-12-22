@@ -45,7 +45,7 @@ struct ClipboardListTests {
 
     // MARK: - The first step
 
-    /// spectra-scenario: slack-credentials / The first step says where the line goes / the first step names the console and the desktop import
+    // spectra-scenario: slack-credentials / The first step says where the line goes / the first step names the console and the desktop import
     @Test("before the console command, the user is told it goes into the browser's console, not this terminal, and about --from-desktop")
     func firstStep() async throws {
         let run = await runImport(copies: [])
@@ -77,7 +77,7 @@ struct ClipboardListTests {
          ["is complete (1 read)", "string: user_id."]),
     ]
 
-    /// spectra-scenario: slack-credentials / Each kind of unusable first read has its own message / what the first read holds decides the message
+    // spectra-scenario: slack-credentials / Each kind of unusable first read has its own message / what the first read holds decides the message
     @Test("each kind of unusable first read stops before the cookie step with its own message, quoting nothing", arguments: unusable)
     func unusableFirstRead(copied: String?, phrases: [String]) async throws {
         let run = await runImport(copies: [copied, Fake.cookie])
@@ -107,7 +107,7 @@ struct ClipboardListTests {
         {"id":"T09","domain":"skipped-nine","name":9,"user_id":"U09"}]
         """
 
-    /// spectra-scenario: slack-credentials / An incomplete workspace is skipped / two of three workspaces are incomplete
+    // spectra-scenario: slack-credentials / An incomplete workspace is skipped / two of three workspaces are incomplete
     @Test("alpha is imported; the two incomplete workspaces are skipped, with their number and the missing fields, and none of their values")
     func skipsIncomplete() async throws {
         let run = await runImport(copies: [Self.withIncomplete, Fake.cookie])

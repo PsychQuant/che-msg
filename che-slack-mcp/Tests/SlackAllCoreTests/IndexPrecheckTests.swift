@@ -40,7 +40,7 @@ struct IndexPrecheckTests {
 
     // MARK: - The spec scenario
 
-    /// "Index that would not fit is refused before any write".
+    // spectra-scenario: slack-credentials / Index that would not fit is refused before any write
     @Test("40 workspaces whose index would not fit: no Keychain write, no auth.test, and the error names 40 and slack-all auth remove")
     func fortyWorkspaces() async throws {
         #expect(try await !IndexLimit.fits(Self.workspaces(1...40)))
@@ -158,7 +158,7 @@ struct IndexPrecheckTests {
 
     // MARK: - After auth.test
 
-    /// spectra-scenario: slack-credentials / Index that fits only before verification / a longer domain from auth.test no longer fits
+    // spectra-scenario: slack-credentials / Index that fits only before verification / a longer domain from auth.test no longer fits
     @Test("an index that fits with the copied domains but not with those from auth.test: every workspace is verified and nothing is written")
     func fitsOnlyBeforeVerification() async throws {
         let capacity = try await IndexLimit.capacity()

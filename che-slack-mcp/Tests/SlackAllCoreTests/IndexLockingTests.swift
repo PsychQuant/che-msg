@@ -37,7 +37,7 @@ struct IndexLockingTests {
                                          terminal: ScriptedTerminal(clipboard: clipboard, copies: [Fake.clipboardList, Fake.cookie])).run()
     }
 
-    /// spectra-scenario: slack-credentials / Two removals at once / a removal that starts during another one
+    // spectra-scenario: slack-credentials / Two removals at once / a removal that starts during another one
     @Test("beta's removal, started after alpha's removal has read the index, does not bring either back")
     func twoRemovals() async throws {
         let other = OtherCommand()
@@ -51,7 +51,7 @@ struct IndexLockingTests {
         #expect(keychain.contents.keys.sorted() == ["SLACK_WORKSPACES"])
     }
 
-    /// spectra-scenario: slack-credentials / Import and removal of the same workspace / a removal that starts between the token and the cookie
+    // spectra-scenario: slack-credentials / Import and removal of the same workspace / a removal that starts between the token and the cookie
     @Test("alpha's removal, started between the token and the cookie of its import, leaves no half of it")
     func importAgainstRemoval() async throws {
         let other = OtherCommand()
@@ -66,7 +66,7 @@ struct IndexLockingTests {
         #expect(keychain.contents.keys.sorted() == ["SLACK_COOKIE_T02", "SLACK_TOKEN_T02", "SLACK_WORKSPACES"])
     }
 
-    /// spectra-scenario: slack-credentials / The lock stays taken / import and removal give up while the lock is held
+    // spectra-scenario: slack-credentials / The lock stays taken / import and removal give up while the lock is held
     @Test("an import and a removal that do not get the lock in time change nothing and say so")
     func lockStaysTaken() async throws {
         let before = keychain.contents

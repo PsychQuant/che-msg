@@ -43,8 +43,7 @@ struct CredentialPairTests {
 
     /// Both values go back, not only the token: the cookie write that timed
     /// out may have taken place, as here.
-    ///
-    /// spectra-scenario: slack-credentials / Cookie write fails for a workspace that was imported before / the earlier pair is put back
+    // spectra-scenario: slack-credentials / Cookie write fails for a workspace that was imported before / the earlier pair is put back
     @Test("a cookie write that times out although it took place: both earlier values are put back")
     func earlierPairIsPutBack() async throws {
         let keychain = Self.withEarlierPair()
@@ -74,7 +73,7 @@ struct CredentialPairTests {
         #expect(!keychain.writes.contains { $0.value == Self.new.cookie })
     }
 
-    /// spectra-scenario: slack-credentials / Cookie write fails for a new workspace / a new pair is deleted
+    // spectra-scenario: slack-credentials / Cookie write fails for a new workspace / a new pair is deleted
     @Test("a cookie write that fails with no earlier pair: the new token is deleted with it")
     func newPairIsDeleted() async throws {
         let keychain = FakeKeychain([:])
@@ -100,7 +99,7 @@ struct CredentialPairTests {
         #expect(keychain.stored(Self.cookieItem) == .absent)
     }
 
-    /// spectra-scenario: slack-credentials / The earlier pair cannot be put back / every cookie write fails
+    // spectra-scenario: slack-credentials / The earlier pair cannot be put back / every cookie write fails
     @Test("when the earlier pair cannot be put back, both items are deleted and the error says that session is lost")
     func earlierPairIsLost() async throws {
         let keychain = Self.withEarlierPair()
@@ -128,7 +127,7 @@ struct CredentialPairTests {
         #expect(keychain.deletes == [Self.cookieItem])
     }
 
-    /// spectra-scenario: slack-credentials / The earlier pair cannot be read / an unreadable cookie stops the save
+    // spectra-scenario: slack-credentials / The earlier pair cannot be read / an unreadable cookie stops the save
     @Test("an earlier item that cannot be read stops the save before any write", arguments: [
         (tokenItem, KeychainLookup.timedOut(after: 10)),
         (cookieItem, .unavailable(reason: "exited with status 51")),

@@ -22,7 +22,7 @@ struct ImportIdentityTests {
         return (results, terminal)
     }
 
-    /// spectra-scenario: slack-credentials / Identity comes from auth.test / a stale user id and domain are replaced
+    // spectra-scenario: slack-credentials / Identity comes from auth.test / a stale user id and domain are replaced
     @Test("a user id and domain that auth.test does not confirm are replaced by its own; the name stays")
     func staleIdentityIsReplaced() async throws {
         let answer = Fake.authTestOK(team: "T01", user: "U99", url: "https://alpha-renamed.slack.com/")
@@ -35,7 +35,7 @@ struct ImportIdentityTests {
         #expect(terminal.lines.contains("Alpha (alpha-renamed, T01): imported"))
     }
 
-    /// spectra-scenario: slack-credentials / Identity comes from auth.test / which url gives a domain
+    // spectra-scenario: slack-credentials / Identity comes from auth.test / which url gives a domain
     @Test("the domain comes from the url only when its host is one label and .slack.com", arguments: [
         ("https://alpha.slack.com/", "alpha"),
         ("https://Alpha.slack.com/", "alpha"),
