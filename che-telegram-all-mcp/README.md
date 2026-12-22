@@ -423,7 +423,7 @@ Sources/
 ├── CheTelegramAllMCP/
 │   └── main.swift              # Entry point
 ├── CheTelegramAllMCPCore/
-│   ├── Server.swift            # MCP Server (30 tools + dispatch)
+│   ├── Server.swift            # MCP Server (32 tools + dispatch)
 │   └── ArchiveToolArgs.swift   # archive / download_message_media argument checks
 ├── TelegramAllLib/
 │   ├── TDLibClient.swift       # TDLib wrapper (auth + all operations)

@@ -11,6 +11,23 @@ final class CheTelegramAllMCPTests: XCTestCase {
         XCTAssertEqual(tools.count, 32)
     }
 
+    /// The READMEs state how many tools the server has; each must say the
+    /// number it registers (the package README said 30 after #116 made it 32).
+    func testREADMEsStateTheNumberOfRegisteredTools() throws {
+        let repository = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let count = CheTelegramAllMCPServer.defineTools().count
+        for (file, statement) in [
+            ("che-telegram-all-mcp/README.md", "# MCP Server (\(count) tools + dispatch)"),
+            ("README.md", "CheTelegramAllMCP/          #   MCP Server (\(count) tools)"),
+            ("plugins/che-telegram-mcp/README.md", "### `telegram-all` (Personal Account, TDLib) — \(count) tools"),
+        ] {
+            let text = try String(contentsOf: repository.appendingPathComponent(file), encoding: .utf8)
+            XCTAssertTrue(text.contains(statement), "\(file) does not say: \(statement)")
+        }
+    }
+
     func testAllExpectedToolsExist() {
         let tools = CheTelegramAllMCPServer.defineTools()
         let names = Set(tools.map(\.name))
