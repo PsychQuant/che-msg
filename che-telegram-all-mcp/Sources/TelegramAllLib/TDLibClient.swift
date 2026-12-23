@@ -186,10 +186,7 @@ public final class TDLibClient {
         client = Self.manager.createClient { data, _ in
             // Before the client check and the full decode, so a result is
             // kept even when the rest of the update does not decode (#116).
-            let results = SendResultUpdate.read(data)
-            if !results.isEmpty {
-                Task { for (key, outcome) in results { await sendResults.record(outcome, for: key) } }
-            }
+            Self.recordSendResults(in: data, to: sendResults)
             guard let strongSelf = weakRef.value else { return }
             do {
                 let update = try decoder.decode(Update.self, from: data)
@@ -200,6 +197,13 @@ public final class TDLibClient {
         }
         auth = AuthCoordinator(credentials: credentials, requests: TDLibKitCredentialRequests(client: client))
         weakRef.value = self
+    }
+
+    /// Records the send results `data` carries before it returns. TDLibKit
+    /// hands a client its updates one at a time and in TDLib's order, so the
+    /// results are recorded in that order too (#146).
+    static func recordSendResults(in data: Data, to waiter: SendResultWaiter) {
+        for (key, outcome) in SendResultUpdate.read(data) { waiter.record(outcome, for: key) }
     }
 
     /// The TDLib database directory (`td.binlog`, `db.sqlite`).
