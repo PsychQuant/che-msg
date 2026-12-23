@@ -105,7 +105,7 @@ final class LocalReaderContentTypeTests: XCTestCase {
                 XCTAssertNil(object["content_type"], "content type \(contentType) has a named type and no content_type")
             } else if Self.payloadDependent.contains(contentType) {
                 XCTAssertEqual(type, "other", "content type \(contentType)")
-                XCTAssertNil(object["content_type"], "content type \(contentType) has more than one constructor")
+                XCTAssertNil(object["content_type"], "content type \(contentType) has more than one constructor, and the record does not say which")
             } else {
                 XCTAssertEqual(type, "other", "content type \(contentType)")
                 XCTAssertEqual(name, Self.expectedNames[contentType], "content type \(contentType)")
@@ -142,13 +142,6 @@ final class LocalReaderContentTypeTests: XCTestCase {
         let result = try reader(contentType: 8).getChatHistory(chatId: 777)
         XCTAssertEqual(try normalized(result.json),
                        #"[{"chat_id":777,"content_type":"messageContact","date":1760000000,"id":5242880,"is_outgoing":false,"sender":{"type":"user","user_id":1001},"type":"other"}]"#)
-    }
-
-    // spec-example: telegram-local-reader / a payload-dependent content type is omitted
-    func testAPayloadDependentContentTypeIsOmitted() {
-        let object = decoded(41)
-        XCTAssertEqual(object["type"] as? String, "other")
-        XCTAssertNil(object["content_type"])
     }
 
     // spec-example: telegram-local-reader / a cached audio message

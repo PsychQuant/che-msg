@@ -32,6 +32,12 @@ public struct MarkdownExporter {
         /// `CHE_TELEGRAM_ALL_EXPORT_ROOT` is not an absolute path to an
         /// existing directory, so no dump is written (#21).
         case exportRootUnusable(root: String)
+        /// `path` is inside a `.claude` directory (`ArchiveLocation`), as
+        /// given or through a symbolic link (#151).
+        case insideClaudeDirectory(path: String, how: ArchiveLocation.Inside)
+        /// `path` names a file agents load as instructions
+        /// (`AgentInstructionFile`), as given or through a symbolic link (#151).
+        case agentInstructionFile(path: String, how: ArchiveLocation.Inside)
 
         public var errorDescription: String? {
             switch self {
@@ -41,6 +47,16 @@ public struct MarkdownExporter {
                 return "Output path is outside \(ExportRoot.environmentVariable) (\(root)) or could not be resolved: \(path)"
             case .exportRootUnusable(let root):
                 return "\(ExportRoot.environmentVariable) is not an absolute path to an existing directory: \(root)"
+            case .insideClaudeDirectory(let path, let how):
+                // The reason first and the path last: a long error is cut off at its end.
+                let leads = how == .asGiven ? "is inside" : "leads through a symbolic link into"
+                return "Output path \(leads) a .claude directory, where Claude Code loads .md files as instructions; "
+                    + "a dump is text other people wrote; nothing was written; choose a path outside .claude; got \"\(path)\""
+            case .agentInstructionFile(let path, let how):
+                let names = AgentInstructionFile.names
+                let list = names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
+                return "Output path \(how == .asGiven ? "is" : "is a symbolic link to") a file AI agents load as instructions "
+                    + "(\(list)); a dump is text other people wrote; nothing was written; choose another file name; got \"\(path)\""
             case .invalidDateFormat(let value):
                 return "Invalid date format: \(value)"
             }
@@ -140,6 +156,10 @@ public struct MarkdownExporter {
 ///   directory (else `ExportError.exportRootUnusable`) and `path`, symlinks
 ///   resolved on its longest existing prefix, lies strictly inside it (else
 ///   `ExportError.outsideExportRoot`);
+/// - it is not inside a `.claude` directory, with or without an `exportRoot`
+///   (#151, else `ExportError.insideClaudeDirectory`);
+/// - it does not name a file agents load as instructions, with or without an
+///   `exportRoot` (#151, else `ExportError.agentInstructionFile`);
 /// - its parent directory exists and is writable (else
 ///   `ExportError.outputPathNotWritable`).
 /// Shared by both dump write paths: `MarkdownExporter` and `LocalTDLibReader`.
@@ -151,6 +171,12 @@ internal func validateOutputPath(_ path: String, exportRoot: String? = nil) thro
         guard let target = resolvedOnLongestExistingPrefix(path), isStrictlyInside(target, root: root) else {
             throw MarkdownExporter.ExportError.outsideExportRoot(path: path, root: exportRoot)
         }
+    }
+    if let how = ArchiveLocation.insideClaudeDirectory(path: path) {
+        throw MarkdownExporter.ExportError.insideClaudeDirectory(path: path, how: how)
+    }
+    if let how = AgentInstructionFile.isNamed(by: path) {
+        throw MarkdownExporter.ExportError.agentInstructionFile(path: path, how: how)
     }
     let url = URL(fileURLWithPath: path)
     let parent = url.deletingLastPathComponent()
@@ -283,7 +309,8 @@ internal func renderSingleMessage(
 /// Produce the rendered body for a message dict: either its text, or a placeholder
 /// such as `[photo]`, `[voice]`, `[video]` for non-text media types, followed by the
 /// message's detail as `MessageBody` defines it: its caption (#70), or a poll's question and
-/// options, a sticker's emoji, a location's coordinates (#82). TDLib writes an empty caption
+/// options, a sticker's emoji, a location's coordinates (#82). `MessageBody` also writes a message
+/// of type `other` whole, by its `content_type` (#122). TDLib writes an empty caption
 /// when there is none, so an empty string counts as no caption.
 internal func messageBody(_ msg: [String: Any]) -> String {
     let placeholder: String

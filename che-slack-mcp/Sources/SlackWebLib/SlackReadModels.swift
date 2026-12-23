@@ -233,11 +233,15 @@ public struct SlackMessagePage: Equatable, Sendable {
     /// The cursor that fetches the next `conversations.history` page; nil
     /// when Slack sent none.
     public let nextCursor: String?
+    /// How many of Slack's pages were read for it, a request each: more
+    /// than one only for `conversationReplies`.
+    public let pagesRead: Int
 
-    init(messages: [SlackMessage], hasMore: Bool, nextCursor: String? = nil) {
+    init(messages: [SlackMessage], hasMore: Bool, nextCursor: String? = nil, pagesRead: Int = 1) {
         self.messages = messages
         self.hasMore = hasMore
         self.nextCursor = nextCursor
+        self.pagesRead = pagesRead
     }
 }
 

@@ -8,12 +8,17 @@ public final class CheTelegramBotMCPServer {
     private let tools: [Tool]
     private let api: TelegramAPI
 
-    public init() async throws {
+    public convenience init() async throws {
         guard let token = ProcessInfo.processInfo.environment["TELEGRAM_BOT_TOKEN"] else {
             throw TelegramError.missingToken
         }
 
-        api = TelegramAPI(token: token)
+        await self.init(api: TelegramAPI(token: token))
+    }
+
+    /// Tests pass an API that answers without the network.
+    init(api: TelegramAPI) async {
+        self.api = api
         tools = Self.defineTools()
 
         server = Server(
@@ -336,7 +341,7 @@ public final class CheTelegramBotMCPServer {
 
     // MARK: - Tool Call Dispatch
 
-    private func handleToolCall(name: String, arguments args: [String: Value]) async -> CallTool.Result {
+    func handleToolCall(name: String, arguments args: [String: Value]) async -> CallTool.Result {
         do {
             let result: [String: Any]
 
@@ -519,7 +524,10 @@ public final class CheTelegramBotMCPServer {
                 )
 
             case "send_location":
-                guard let lat = args["latitude"]?.doubleValue, let lng = args["longitude"]?.doubleValue else {
+                // The SDK reads a whole number as .int, for which doubleValue is nil (#148). Its strict
+                // conversion takes both kinds of number and no text ("nan" is a Double to Swift).
+                guard let lat = args["latitude"].flatMap({ Double($0) }),
+                      let lng = args["longitude"].flatMap({ Double($0) }) else {
                     return errorResult("latitude and longitude are required")
                 }
                 result = try await api.sendLocation(chatId: chatId(args), latitude: lat, longitude: lng)
@@ -581,9 +589,8 @@ public final class CheTelegramBotMCPServer {
                 return errorResult("Unknown tool: \(name)")
             }
 
-            let jsonData = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
-            let jsonString = String(data: jsonData, encoding: .utf8) ?? "{}"
-            return CallTool.Result(content: [.text(text: jsonString, annotations: nil, _meta: nil)], isError: false)
+            let text = try TelegramJSON.answerText(result)
+            return CallTool.Result(content: [.text(text: text, annotations: nil, _meta: nil)], isError: false)
 
         } catch {
             return errorResult(error.localizedDescription)

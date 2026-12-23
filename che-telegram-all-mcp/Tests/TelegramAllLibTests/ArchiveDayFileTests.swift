@@ -67,6 +67,7 @@ final class ArchiveDayFileTests: XCTestCase {
     }
 
     // Example "day file" in the spec, byte for byte.
+    // spectra-scenario: telegram-chat-archive / One text message / day file
     func testDayFileExample() {
         let messages = [
             ArchiveMessage(id: 5_242_880, date: utc(2026, 10, 11, 1, 5), sender: "Alex", body: "hello"),
@@ -533,6 +534,7 @@ final class ArchiveDayFileTests: XCTestCase {
     private let head = "---\nchat_id: 7\ndate: 2026-10-11\nutc_offset: \"+08:00\"\n---\n\n"
 
     // Example "block written from the local cache": the marker is the line after the anchor.
+    // spectra-scenario: telegram-chat-archive / Block written before details were kept / block written from the local cache
     func testACacheBlockHasTheMarkerAsItsSecondLine() {
         XCTAssertEqual(ArchiveDayFile.provisionalMarker, marker)
         let m = ArchiveMessage(id: 30, date: utc(2026, 10, 11, 0, 3), sender: "User 1001", body: "hi")

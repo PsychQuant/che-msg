@@ -234,7 +234,8 @@ struct ToolListTests {
     }
 
     @Test("limit and count declare the integer ranges and defaults the tools enforce",
-          arguments: [("get_conversation_history", "limit", 1, 200, 50), ("search_messages", "count", 1, 100, 20)]
+          arguments: [("get_conversation_history", "limit", 1, 200, 50), ("get_thread_replies", "limit", 1, 200, 200),
+                      ("search_messages", "count", 1, 100, 20)]
               as [(String, String, Int, Int, Int)])
     func integerRanges(tool: String, argument: String, minimum: Int, maximum: Int, defaultValue: Int) throws {
         let property = try #require(try schema(tool)["properties"]?.objectValue?[argument]?.objectValue)
@@ -259,6 +260,15 @@ struct ToolListTests {
         for argument in ["oldest", "latest"] {
             #expect(properties[argument]?.objectValue?["type"] == .string("string"), "\(argument)")
         }
+    }
+
+    @Test("oldest is an optional string timestamp on get_thread_replies, whose description says how to read on")
+    func threadOldest() throws {
+        let schema = try schema("get_thread_replies")
+        let properties = try #require(schema["properties"]?.objectValue)
+        #expect(properties.keys.sorted() == ["conversation_id", "limit", "oldest", "thread_ts", "workspace"])
+        #expect(properties["oldest"]?.objectValue?["type"] == .string("string"))
+        #expect(properties["oldest"]?.objectValue?["description"]?.stringValue?.contains("last reply") == true)
     }
 
     @Test("auth_status takes an optional string workspace; list_workspaces takes none")

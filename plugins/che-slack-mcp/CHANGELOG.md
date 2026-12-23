@@ -7,12 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- A session that still runs an older plugin no longer replaces a newer `CheSlackMCP` in `~/bin` with the older one it pins. The wrapper downloads only when the installed version is older than the pin, or its record is missing or not a plain `x.y.z`; before, it downloaded whenever the two differed. Sessions started with plugin 0.1.1 or before keep the old behavior until they are restarted ([#149](https://github.com/PsychQuant/che-msg/issues/149)).
-
-### Security
-- The wrapper installs a downloaded `CheSlackMCP` only when its sha256 equals the one the plugin pins for that version (`SHA256_PIN`, `SHA256_PIN_VERSION`). Before, any file the server sent was installed, recorded as the pinned version and started ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
-
 ### Changed
 - **Behavior change:** the download runs in the background. An installed binary starts at once and a new version is used from the next start after its download. With nothing installed, the start answers after 3 seconds that the download is still running, instead of blocking until it ends; reconnect with `/mcp`, or set `CHE_SLACK_MCP_INSTALL_WAIT` ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
 - Stopping the wrapper takes effect at once: SIGTERM no longer waits for the transfer. A transfer that was cut off is resumed by the next start, and one process at a time downloads.
@@ -22,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With nothing to start, the wrapper answers a first request other than `initialize` with "method not found", and says when the plugin's own files are incomplete.
 - What earlier wrappers left in `~/bin` when they were killed (`.CheSlackMCP.lock`, `CheSlackMCP.` plus six letters or digits) is removed once it is an hour old.
 - README: how the download works, the reasons a start can fail and where to read them, and a manual install that checks the sha256 before moving the file into place.
+- README: what pre-approving the read tools means. Text that anyone in those conversations can write reaches Claude without a prompt, so the ask rules for `send_message` and `archive_conversation_to_markdown` matter most then; the Risks section and the pre-approval table say so, and the Archiving section says to keep `output_dir` out of every `.claude` directory ([#111](https://github.com/PsychQuant/che-msg/issues/111)).
+
+### Fixed
+- A session that still runs an older plugin no longer replaces a newer `CheSlackMCP` in `~/bin` with the older one it pins. The wrapper downloads only when the installed version is older than the pin, or its record is missing or not a plain `x.y.z`; before, it downloaded whenever the two differed. Sessions started with plugin 0.1.1 or before keep the old behavior until they are restarted ([#149](https://github.com/PsychQuant/che-msg/issues/149)).
+
+### Security
+- The wrapper installs a downloaded `CheSlackMCP` only when its sha256 equals the one the plugin pins for that version (`SHA256_PIN`, `SHA256_PIN_VERSION`). Before, any file the server sent was installed, recorded as the pinned version and started ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
 
 ### Internal
 - `lib/download.sh` and `lib/startup-error.sh` are byte-identical copies of che-telegram-mcp's; the layout test compares them. `check-versions.sh` requires the wrapper's sha256 pin as it does the Telegram wrappers'.
@@ -29,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.1.1] - 2026-12-14
 
 ### Changed
-- The wrapper pins `CheSlackMCP` 0.10.0 (`DESIRED_VERSION`), which ships with the che-msg release v0.10.0 ([#133](https://github.com/PsychQuant/che-msg/issues/133)). The binary runs on macOS 26 or later ([#91](https://github.com/PsychQuant/che-msg/issues/91)).
+- The wrapper pins `CheSlackMCP` 0.10.0 (`DESIRED_VERSION`), which ships with the che-msg release v0.10.0 ([#133](https://github.com/PsychQuant/che-msg/issues/133)). The README gives the macOS version the binary needs; this entry first said macOS 26 or later, which is the minimum of the two Telegram binaries only ([#91](https://github.com/PsychQuant/che-msg/issues/91), [#152](https://github.com/PsychQuant/che-msg/issues/152)).
 
 ## [0.1.0] - 2026-11-01
 

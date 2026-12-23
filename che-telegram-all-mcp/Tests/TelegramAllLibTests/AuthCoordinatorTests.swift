@@ -127,6 +127,7 @@ final class AuthCoordinatorTests: XCTestCase {
 
     // MARK: - A state change and the automatic value (#98 window 1)
 
+    // spectra-scenario: telegram-auth-coordination / an explicit call after the claim joins the automatic request / order of events for one state
     /// Scenario: a state change right after the claim finds the request
     /// already handed over.
     func testAStateChangeRightAfterTheClaimFindsTheRequestAlreadyHandedOver() async {
@@ -193,6 +194,7 @@ final class AuthCoordinatorTests: XCTestCase {
         }
     }
 
+    // spectra-scenario: telegram-auth-coordination / an explicit call after the claim joins the automatic request / order of events for one state
     /// Scenario: a state change before the claim sends nothing.
     func testAStateChangeBeforeTheClaimSendsNothing() async {
         let fake = FakeRequests(answer: .success(()))
@@ -208,6 +210,7 @@ final class AuthCoordinatorTests: XCTestCase {
 
     // MARK: - An explicit call and the automatic value (#98 window 2)
 
+    // spectra-scenario: telegram-auth-coordination / an explicit call after the claim joins the automatic request / order of events for one state
     /// Scenario: an explicit call after the claim joins the automatic request.
     /// TDLib receives only the automatic request; the explicit caller gets its
     /// answer.
@@ -334,6 +337,7 @@ final class AuthCoordinatorTests: XCTestCase {
 
     // MARK: - Explicit values before the claim (#96)
 
+    // spectra-scenario: telegram-auth-coordination / an explicit call after the claim joins the automatic request / order of events for one state
     func testAnExplicitValueBeforeTheClaimSendsNoAutomaticOne() async throws {
         let cases: [(TDLibClient.AuthState, KeychainCredential, explicit: String)] = [
             (.waitingForPassword, .password, "typed-secret"),

@@ -163,16 +163,21 @@ code:
 ---
 ### Requirement: Auto-fire failure surfacing via auth_status
 
-When an auto-fire authentication path (`autoSetParametersIfAvailable`, `autoSendPhoneIfAvailable`, `autoSendPasswordIfAvailable`) catches a `TDError.tdlibError(code:message:)` thrown by the underlying TDLib request, the client SHALL retain the most recent such error in a lock-protected `lastAutoFireError` field, and the MCP `auth_status` tool SHALL serialize that error in its `last_error` response field as a structured payload with the same `{type, code, message}` shape used elsewhere in this capability.
+When an auto-fire authentication path (setting the TDLib parameters from the environment, or sending the phone number or the 2FA password from the environment or the Keychain) catches a `TDError.tdlibError(code:message:)` thrown by the underlying TDLib request, the client SHALL retain the most recent such error in a lock-protected `lastAutoFireError` field, and the MCP `auth_status` tool SHALL serialize that error in its `last_error` response field as a structured payload with the same `{type, code, message}` shape used elsewhere in this capability. The error SHALL NOT contain the value that was sent.
 
-When a new auto-fire attempt begins (the next TDLib state-machine event triggers a fresh auto-fire path), the client MUST clear `lastAutoFireError` before invoking the new TDLib request, so that callers do not observe stale errors from prior attempts.
+When a new auto-fire attempt begins (the next TDLib state-machine event triggers a fresh auto-fire path, including one that first looks the value up in the Keychain), the client MUST clear `lastAutoFireError` before invoking the new TDLib request, so that callers do not observe stale errors from prior attempts.
 
 When `authState` advances to `ready`, `lastAutoFireError` MUST be cleared.
 
 #### Scenario: FLOOD_WAIT during auto-fire surfaces in auth_status
 
-- **WHEN** `autoSendPhoneIfAvailable` catches `TDError.tdlibError(code: 420, message: "FLOOD_WAIT_30")` AND a caller subsequently invokes `auth_status`
+- **WHEN** the auto-fire of the phone number catches `TDError.tdlibError(code: 420, message: "FLOOD_WAIT_30")` AND a caller subsequently invokes `auth_status`
 - **THEN** the `auth_status` response includes `"last_error": {"type": "tdlib_error", "code": 420, "message": "FLOOD_WAIT_30"}`
+
+#### Scenario: a wrong 2FA password from the Keychain surfaces in auth_status
+
+- **WHEN** the auto-fire sends the 2FA password read from the Keychain and TDLib rejects it with `TDError.tdlibError(code: 400, message: "PASSWORD_HASH_INVALID")`
+- **THEN** `auth_status` reports that error in `last_error`, the response does not contain the password, and authorization counts as settled (nothing more is on its way)
 
 #### Scenario: last_error clears when fresh auto-fire begins
 
@@ -183,43 +188,6 @@ When `authState` advances to `ready`, `lastAutoFireError` MUST be cleared.
 
 - **WHEN** an auto-fire path catches `TDLibKit.Error{code: 406, ...}` and applies the protocol-mandated silent-ignore rule (defined in this capability's existing requirements)
 - **THEN** `lastAutoFireError` remains unchanged — code 406 is not a user-surfaceable error
-
-<!-- @trace
-source: improve-auth-coordination-and-auto-flow
-updated: 2026-04-26
--->
-
-
-<!-- @trace
-source: improve-auth-coordination-and-auto-flow
-updated: 2026-04-26
-code:
-  - che-telegram-all-mcp/Sources/TelegramAllLib/AutoFire.swift
-  - .agents/skills/spectra-debug/SKILL.md
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CheTelegramAllMCPTests.swift
-  - .agents/skills/spectra-archive/SKILL.md
-  - che-telegram-all-mcp/Tests/E2ETests/TelegramE2ETests.swift
-  - .agents/skills/spectra-ask/SKILL.md
-  - .agents/skills/spectra-apply/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
-  - .agents/skills/spectra-discuss/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/AutoFireChainTests.swift
-  - .agents/skills/spectra-propose/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/AuthCoalescingTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/AuthStatusNextStepTests.swift
-  - che-telegram-all-mcp/CHANGELOG.md
-  - .agents/skills/spectra-audit/SKILL.md
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/AuthRunHandlerTests.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/AuthResponses.swift
-  - che-telegram-all-mcp/Sources/telegram-all/TelegramAllCLI.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/AuthCoalescing.swift
-  - che-telegram-all-mcp/README.md
-  - che-msg.code-workspace
-  - che-telegram-all-mcp/Tests/E2ETests/DumpChatToMarkdownE2ETests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/AuthStateLockingTests.swift
-  - .agents/skills/spectra-ingest/SKILL.md
--->
 
 ---
 ### Requirement: Authentication scope of structured error contract
@@ -266,3 +234,39 @@ The MCP server SHALL report such an error from any tool as a JSON content block 
 | `getChatHistory` page | `code: 429, message: "Too Many Requests: retry after 30"` | `tdlibError(code: 429, message: "Too Many Requests: retry after 30")` |
 | `sendMessage` | `code: 406, message: "internal"` | `tdlibError(code: 406, message: "")` |
 | `setAuthenticationPhoneNumber` | `code: 406, message: "internal"` | nothing (authentication rule) |
+
+---
+### Requirement: Keychain lookup outcome is reported without the value
+
+When TDLib waits for the phone number or the 2FA password and the last Keychain lookup for that state produced no value, the MCP `auth_status` and `auth_run` responses SHALL include a `keychain_lookup` object `{"credential": "phone" | "password", "outcome": "not_stored" | "timed_out" | "unavailable"}`: `not_stored` when the item does not exist or is empty, `timed_out` when the lookup ran out of time (for example a locked Keychain), and `unavailable` when the lookup failed or its output could not be read. In every other case `keychain_lookup` SHALL be null. The outcome of a lookup SHALL apply only to the state it was started for: a state change SHALL clear it, and a later lookup for the same state, by the background auto-fire or by `auth_run`, SHALL replace it (a lookup that finds a value clears it). The object SHALL NOT contain the value, the output of `security`, or its exit status.
+
+While TDLib waits for the 2FA password, the `next_step.hint` SHALL first tell the caller how to store the password in the Keychain or unlock it and then call `auth_run` again, and SHALL say that passing `password` as an argument sends it through the conversation. When `keychain_lookup` is not null, the hint for that credential SHALL begin with the outcome in words.
+
+#### Scenario: a locked Keychain is reported as timed out
+
+- **WHEN** TDLib waits for the 2FA password, no environment value is set, and the Keychain lookup runs out of time
+- **THEN** `auth_status` returns `"keychain_lookup": {"credential": "password", "outcome": "timed_out"}` and a `next_step.hint` that begins by saying the Keychain did not answer in time and names a locked Keychain as the likely cause
+
+#### Scenario: a state change clears the outcome
+
+- **WHEN** a phone-number lookup reported `not_stored` and the caller then sends the phone number, so TDLib moves to waiting for the code
+- **THEN** `auth_status` returns `"keychain_lookup": null`
+
+#### Scenario: auth_run's own lookup replaces the outcome
+
+- **WHEN** the background lookup for the 2FA password reported `timed_out`, the user unlocks the Keychain, and `auth_run` without arguments finds the password
+- **THEN** `auth_run` sends the password and its response does not report `timed_out`
+
+#### Scenario: the hint puts the Keychain first
+
+- **WHEN** TDLib waits for the 2FA password and no lookup outcome is recorded
+- **THEN** `next_step.required_args` is `["password"]` and `next_step.hint` names the Keychain item before it mentions the `password` argument, and says that the argument passes through the conversation
+
+##### Example: outcome per lookup result
+
+| Lookup result | `keychain_lookup.outcome` |
+| ------------- | ------------------------- |
+| item missing or empty | `not_stored` |
+| no answer within the limit | `timed_out` |
+| `security` failed or unreadable output | `unavailable` |
+| value found | (field is null) |

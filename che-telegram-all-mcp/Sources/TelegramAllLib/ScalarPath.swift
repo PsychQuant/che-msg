@@ -12,6 +12,11 @@ public enum ScalarPath {
         path.unicodeScalars.first == "/"
     }
 
+    /// `path`, or for a relative one, which only the CLI passes, the path it means from the current directory.
+    static func absolute(_ path: String) -> String {
+        isAbsolute(path) ? path : FileManager.default.currentDirectoryPath + "/" + path
+    }
+
     /// The components of `path`, split at every "/" scalar. Empty components
     /// (the leading "/", "//") are dropped; each keeps its exact scalars.
     public static func components(of path: String) -> [String] {

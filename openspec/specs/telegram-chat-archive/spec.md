@@ -8,7 +8,7 @@ Defines the incremental Telegram chat archive: the `archive_chat_to_markdown` MC
 
 ### Requirement: Archive tool parameters
 
-The server SHALL expose an MCP tool `archive_chat_to_markdown` with a required integer `chat_id`, a required string `output_dir`, an optional integer `after_message_id`, an optional string `since_date` in the form `YYYY-MM-DD`, an optional string `utc_offset` in the form `+HH:MM` or `-HH:MM` and at most 18:00 either way, an optional integer `max_media_bytes`, and an optional list of integers `retry_media_message_ids`. `output_dir` SHALL be an absolute path; the tool SHALL create `<output_dir>/<chat_id>/` when it does not exist. When both `after_message_id` and `since_date` are given, `after_message_id` SHALL take precedence. When `utc_offset` is absent, the server's local offset at the time of the call SHALL be used. An invalid argument SHALL produce an MCP tool result with `isError: true` and a message naming the argument, and SHALL NOT write any file. Two calls archiving the same `chat_id` into the same `output_dir` SHALL NOT run at the same time: while one runs, another SHALL fail with an error saying so and SHALL NOT write any file.
+The server SHALL expose an MCP tool `archive_chat_to_markdown` with a required integer `chat_id`, a required string `output_dir`, an optional integer `after_message_id`, an optional string `since_date` in the form `YYYY-MM-DD`, an optional string `utc_offset` in the form `+HH:MM` or `-HH:MM` and at most 18:00 either way, an optional integer `max_media_bytes`, and an optional list of integers `retry_media_message_ids`. `output_dir` SHALL be an absolute path, and SHALL be refused, before any message is read and before anything is created, when any component of `<output_dir>/<chat_id>` is `.claude`, compared without regard to letter case, in the path as given or in the path its existing part leads to with symbolic links resolved; no other directory name is refused. When `<output_dir>/<chat_id>` is inside a git work tree, which means that it or a directory above it, symbolic links resolved, holds a directory or file named `.git`, the archive SHALL be written as usual and every result that is not an error SHALL have a `warning` naming the nearest such directory and asking to make sure that git ignores the archive; otherwise the result SHALL have no `warning`. The tool SHALL create `<output_dir>/<chat_id>/` when it does not exist. When both `after_message_id` and `since_date` are given, `after_message_id` SHALL take precedence. When `utc_offset` is absent, the offset recorded in the existing day files of `<output_dir>/<chat_id>/` SHALL be used, and the server's local offset at the time of the call only when there is no day file; `since_date` SHALL start at midnight at the offset used. A given `utc_offset` that differs from the recorded one SHALL be refused with a message naming both. Without `utc_offset`, a day file that is not a regular file, a day file without a readable offset, or day files recording different offsets (compared as offsets, so `-00:00` equals `+00:00`) SHALL be refused with a message naming the file, or two files that differ and their offsets. These refusals SHALL come before any message is read. An invalid argument SHALL produce an MCP tool result with `isError: true` and a message naming the argument, and SHALL NOT write any file. Two calls archiving the same `chat_id` into the same `output_dir` SHALL NOT run at the same time: while one runs, another SHALL fail with an error saying so and SHALL NOT write any file.
 
 #### Scenario: Relative output directory is refused
 
@@ -25,67 +25,83 @@ The server SHALL expose an MCP tool `archive_chat_to_markdown` with a required i
 - **WHEN** the tool is called with `after_message_id` 9000 and `since_date` `2026-01-01`
 - **THEN** only messages with an id greater than 9000 are archived, regardless of their date
 
+#### Scenario: The clock changes after the first archive
 
-<!-- @trace
-source: archive-telegram
-updated: 2026-10-14
-code:
-  - README.md
-  - CLAUDE.md
-  - .agents/skills/spectra-verify/SKILL.md
-  - .agents/skills/spectra-drift/SKILL.md
-  - .agents/skills/spectra-debug/SKILL.md
-  - che-msg.code-workspace
-  - .agents/skills/spectra-apply/SKILL.md
-  - che-telegram-bot-mcp/README.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient+Archive.swift
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ArchiveToolTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MessageMediaFileTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalCacheArchiveTests.swift
-  - plugins/che-telegram-mcp/bin/che-telegram-bot-mcp-wrapper.sh
-  - .agents/skills/spectra-archive/SKILL.md
-  - .agents/skills/spectra-commit/SKILL.md
-  - .agents/skills/spectra-audit/SKILL.md
-  - che-telegram-all-mcp/CHANGELOG.md
-  - .claude-plugin/marketplace.json
-  - AGENTS.md
-  - che-telegram-all-mcp/README.md
-  - plugins/che-telegram-mcp/CHANGELOG.md
-  - plugins/che-telegram-mcp/skills/telegram-messaging/SKILL.md
-  - tests/che-telegram-mcp/test-plugin-layout.sh
-  - .agents/skills/spectra-analyze/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/ArchiveToolArgs.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ChatArchiver.swift
-  - plugins/che-telegram-mcp/README.md
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ToolRoutingTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ArchiveDayFile.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/CLIBootstrap.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveDayFileTests.swift
-  - che-telegram-bot-mcp/CHANGELOG.md
-  - plugins/che-telegram-mcp/skills/archive-telegram/SKILL.md
-  - plugins/che-telegram-mcp/bin/che-telegram-all-mcp-wrapper.sh
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CheTelegramAllMCPTests.swift
-  - .agents/skills/spectra-ingest/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ArchiveMedia.swift
-  - che-telegram-bot-mcp/mcpb/manifest.json
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveTDLibErrorTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveMediaTests.swift
-  - .agents/skills/spectra-discuss/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ChatArchiverTests.swift
-  - .agents/skills/spectra-propose/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
-  - che-telegram-bot-mcp/Sources/CheTelegramBotMCPCore/Server.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/LocalReaderResponses.swift
-  - plugins/che-telegram-mcp/.claude-plugin/plugin.json
-  - che-telegram-all-mcp/mcpb/manifest.json
-  - .agents/skills/spectra-review/SKILL.md
--->
+- **WHEN** a chat was archived without `utc_offset` while the server was at one offset, and the tool is called without `utc_offset` while the server is at another
+- **THEN** the call succeeds at the offset the day files record
+
+##### Example: archived in summer, called again in winter
+
+- **GIVEN** a first call without `utc_offset` while the server is at `+02:00`, which wrote `777/2026-10-20.md`
+- **WHEN** the tool is called without `utc_offset` while the server is at `+01:00`, and the chat has a new message sent at Unix 1793658600 (00:30 on 2026-11-03 at `+02:00`)
+- **THEN** the message is written to `777/2026-11-03.md` with the time `00:30` and `utc_offset` `+02:00`, and `777/2026-10-20.md` is byte-identical to before
+
+##### Example: which offset a call uses
+
+| `utc_offset` given | Recorded in the day files | Server | Outcome |
+| --- | --- | --- | --- |
+| absent | `+08:00` | `+01:00` | archives at `+08:00` |
+| absent | no day file | `+01:00` | archives at `+01:00` |
+| `+08:00` | `+08:00` | `+01:00` | archives at `+08:00` |
+| `+05:30` | no day file | `+01:00` | archives at `+05:30` |
+| `+01:00` | `+08:00` | `+01:00` | refused, naming `utc_offset`, `+01:00` and `+08:00` |
+
+##### Example: since_date starts at the recorded offset
+
+- **GIVEN** day files at `+02:00`, the server at `+01:00`, and messages sent at Unix 1793656799 (23:59:59 on 2026-11-02 at `+02:00`) and 1793658600 (00:30 on 2026-11-03 at `+02:00`)
+- **WHEN** the tool is called with `since_date` `2026-11-03` and no `utc_offset`
+- **THEN** only the second message is archived, in `777/2026-11-03.md`
+
+#### Scenario: Day files whose offset cannot be used
+
+- **WHEN** the tool is called without `utc_offset` and the existing day files do not all record one same readable offset
+- **THEN** the result has `isError: true`, names the day file, no message is read, and no day file is written
+
+##### Example: day files refused without utc_offset
+
+| Day files | Refused naming |
+| --- | --- |
+| `2026-10-20.md` without `utc_offset` | `2026-10-20.md`, no readable `utc_offset` |
+| `2026-10-20.md` at `+02:00`, `2026-10-21.md` without `utc_offset` | `2026-10-21.md`, no readable `utc_offset` |
+| `2026-10-20.md` at `+02:00`, `2026-10-30.md` at `+01:00` | both files and both offsets |
+
+#### Scenario: Output directory inside a .claude directory
+
+- **WHEN** the tool is called with an `output_dir` that is, is inside or leads into a directory named `.claude`
+- **THEN** the result has `isError: true`, the message names `output_dir` and `.claude`, no message is read, and nothing is created
+
+##### Example: which output directories are refused
+
+Chat 777, `output_dir` under a scratch directory:
+
+| `output_dir` | Outcome |
+| --- | --- |
+| `project/.claude` | refused |
+| `project/.claude/rules/telegram` | refused |
+| `project/.Claude/telegram` | refused |
+| `link/telegram`, where `link` is a symbolic link to `project/.claude/rules` | refused |
+| `chats`, where `chats/777` is a symbolic link to `project/.claude/rules` | refused |
+| `project/.claude-archive/telegram` | archived |
+| `project/claude/telegram` | archived |
+
+#### Scenario: Output directory inside a git work tree
+
+- **WHEN** the tool is called with an `output_dir` inside a git work tree
+- **THEN** the day files are written, and the result has a `warning` that names the work tree
+
+##### Example: which archives get a warning
+
+| Under a scratch directory | `output_dir` | `warning` |
+| --- | --- | --- |
+| `project/.git` is a directory | `project/notes/a` | names `project` |
+| `project/.git` is a file, as in a linked work tree | `project/notes/b` | names `project` |
+| `project/.git` is a directory, `link` is a symbolic link to `project/notes` | `link/c` | names `project` |
+| there is no `.git` | `project/notes/d` | absent |
 
 ---
 ### Requirement: Day file format
 
-The tool SHALL write each archived message into the file `<output_dir>/<chat_id>/<YYYY-MM-DD>.md`, where the date is the message's local date at the effective `utc_offset`. Each file SHALL begin with a YAML frontmatter block holding `chat_id`, `date` and `utc_offset`. Each message SHALL be written as a line `<!-- msg:<message_id> -->`, then a line `**<HH:mm> <sender>**：`, then the message body and a blank line. A block written from TDLib's local cache SHALL have one more line between the anchor line and the header line: the provisional marker, which is exactly `<!-- provisional: local-cache -->` (no leading or trailing space). The marker SHALL appear in no other position, the anchor line SHALL be the same with or without it, and every block SHALL still start at its anchor line, so a reader that splits a day file at anchor lines finds the same blocks with or without markers and can tell a provisional block by its second line. The sender SHALL be `我` for outgoing messages, the resolved display name when one is known, and `User <user_id>` otherwise. A text message's body SHALL be its text. For a message whose type carries a file (`photo`, `video`, `document`, `audio`, `voice_note`, `video_note`, `animation`, `sticker`) the label SHALL be `[<type>](media/<message_id>/)`, a link to the message's media directory relative to the day file; for any other non-text type the label SHALL be `[<type>]`. The body of a non-text message SHALL be its label, followed by a space and the message's inline detail when it has one, and, for a poll, by its option lines. The detail of a non-text message is determined by its type: for `poll`, the inline detail is the poll's `question` (its own line breaks kept), followed by one line `- <option>` for each non-empty entry of `options`, in order, with line breaks inside an option (a CR, an LF or a CR LF, found by Unicode scalar whatever follows it) written as spaces; for `sticker`, the inline detail is its `emoji`; for `location`, the inline detail is `<latitude>,<longitude>` when both are finite numbers, each written in plain decimal notation with the fewest digits that reproduce TDLib's value exactly (no rounding and no exponent); for any other non-text type, the inline detail is its `caption`. An absent or empty inline detail SHALL be treated as none. A message read from TDLib's local cache has no caption and no poll, sticker or location detail, so its body is its label alone. The link SHALL be written whether or not the file has been downloaded yet. A body line that begins with `<!--`, or that begins like a block header (`**` followed by a time such as `9:00` or `09:00`), SHALL be written with a leading backslash, and a line break in a sender name SHALL be written as a space, so that neither can pass for the start of another block and message text cannot pass for the provisional marker. Lines and their prefixes SHALL be compared by Unicode scalar, as a reader that compares code points compares them: a CR, an LF or a CR LF is a line break whatever follows it, and nothing else is: VT (U+000B), FF (U+000C), FS, GS and RS (U+001C to U+001E), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029) are written as they are and stay inside their line, and since the tool writes every line break as an LF, a reader SHALL split a day file into lines at LF only; a line begins with `<!--` when its first four scalars are `<!--`, and like a block header when its first scalars are `**`, one or two ASCII digits, `:` and two ASCII digits, whatever follows them (a combining mark, zero width joiner, variation selector or combining grapheme joiner right after them does not change that); and an anchor line or the provisional marker is recognised only when the line is exactly its scalars. Blocks already in a day file are kept under the merge rule, so a block written before details were kept keeps its bare label. Directories the tool creates SHALL be accessible by the owner only (0700) and day files SHALL be readable and writable by the owner only (0600).
+The tool SHALL write each archived message into the file `<output_dir>/<chat_id>/<YYYY-MM-DD>.md`, where the date is the message's local date at the effective `utc_offset`. Each file SHALL begin with a YAML frontmatter block holding `chat_id`, `date` and `utc_offset`. Each message SHALL be written as a line `<!-- msg:<message_id> -->`, then a line `**<HH:mm> <sender>**：`, then the message body and a blank line. A block written from TDLib's local cache SHALL have one more line between the anchor line and the header line: the provisional marker, which is exactly `<!-- provisional: local-cache -->` (no leading or trailing space). The marker SHALL appear in no other position, the anchor line SHALL be the same with or without it, and every block SHALL still start at its anchor line, so a reader that splits a day file at anchor lines finds the same blocks with or without markers and can tell a provisional block by its second line. The sender SHALL be `我` for outgoing messages, the resolved display name when one is known, and `User <user_id>` otherwise. A text message's body SHALL be its text. For a message whose type carries a file (`photo`, `video`, `document`, `audio`, `voice_note`, `video_note`, `animation`, `sticker`) the label SHALL be `[<type>](media/<message_id>/)`, a link to the message's media directory relative to the day file; for any other non-text type the label SHALL be `[<type>]`, except that the body of a message of type `other` SHALL be the one "Labels of messages of type other" of the `telegram-history-export` capability defines. The body of any other non-text message SHALL be its label, followed by a space and the message's inline detail when it has one, and, for a poll, by its option lines. That detail is determined by the message's type: for `poll`, the inline detail is the poll's `question` (its own line breaks kept), followed by one line `- <option>` for each non-empty entry of `options`, in order, with line breaks inside an option (a CR, an LF or a CR LF, found by Unicode scalar whatever follows it) written as spaces; for `sticker`, the inline detail is its `emoji`; for `location`, the inline detail is `<latitude>,<longitude>` when both are finite numbers, each written in plain decimal notation with the fewest digits that reproduce TDLib's value exactly (no rounding and no exponent); for any other non-text type, the inline detail is its `caption`. An absent or empty inline detail SHALL be treated as none. A message read from TDLib's local cache has no caption and no detail, so its body is its label alone. The link SHALL be written whether or not the file has been downloaded yet. A body line that begins with `<!--`, or that begins like a block header (`**` followed by a time such as `9:00` or `09:00`), SHALL be written with a leading backslash, and a line break in a sender name SHALL be written as a space, so that neither can pass for the start of another block and message text cannot pass for the provisional marker. Lines and their prefixes SHALL be compared by Unicode scalar, as a reader that compares code points compares them: a CR, an LF or a CR LF is a line break whatever follows it, and nothing else is: VT (U+000B), FF (U+000C), FS, GS and RS (U+001C to U+001E), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029) are written as they are and stay inside their line, and since the tool writes every line break as an LF, a reader SHALL split a day file into lines at LF only; a line begins with `<!--` when its first four scalars are `<!--`, and like a block header when its first scalars are `**`, one or two ASCII digits, `:` and two ASCII digits, whatever follows them (a combining mark, zero width joiner, variation selector or combining grapheme joiner right after them does not change that); and an anchor line or the provisional marker is recognised only when the line is exactly its scalars. Blocks already in a day file are kept under the merge rule, so a block written before details were kept, or before messages of type `other` had labels of their own, keeps its bare label. Directories the tool creates SHALL be accessible by the owner only (0700) and day files SHALL be readable and writable by the owner only (0600).
 
 #### Scenario: One text message
 
@@ -193,6 +209,28 @@ hi
 
 - **WHEN** message 40, read through TDLib, has a body line `<!-- provisional: local-cache -->`
 - **THEN** that line is written as `\<!-- provisional: local-cache -->`, and the block of message 40 is not provisional
+
+#### Scenario: Message of type other
+
+- **WHEN** archived message 7300 has the type `other` and the `content_type` `messageContact` for `Ann Lee`, and message 7301 is a one-emoji message, which TDLib reports as `messageAnimatedEmoji`
+- **THEN** their bodies are `[contact] Ann Lee` and the emoji
+
+##### Example: the same emoji from TDLib and from the cache
+
+- **GIVEN** message 7301, `👍`, read through TDLib as type `other` with `content_type` `messageAnimatedEmoji` and `emoji` `👍`, and read from the local cache as type `text` with the text `👍`
+- **WHEN** its body is written from each
+- **THEN** both bodies are `👍`
+
+#### Scenario: Block written before type other had labels
+
+- **WHEN** a day file holds blocks of messages of type `other` written by an earlier version, and a call through TDLib archives those messages again
+- **THEN** a block that is not provisional keeps its bare `[other]`, and a provisional one is upgraded once
+
+##### Example: an archive made by an earlier version
+
+- **GIVEN** the day file `777/2026-10-11.md` of an earlier version, holding message 40 with the body `[other]`, and the same file with message 40's block provisional
+- **WHEN** a call through TDLib archives message 40, a `messageContact` for `Ann Lee`, twice into each
+- **THEN** the first file is byte-identical after both calls; in the second, the first call writes `[contact] Ann Lee` without the marker and the second call leaves the file byte-identical
 
 ---
 ### Requirement: Merge and idempotent rewrite
@@ -498,7 +536,7 @@ code:
 ---
 ### Requirement: Archive from the local cache
 
-While another process holds TDLib, the tool SHALL read messages through the local reader, write day files under the same rules, download no media, count the media messages it archived in `media_pending_local_cache`, and return `source: "local-cache"` and `bookmark_safe: false` with `bookmark_unsafe_reason: "local-cache"`. Incoming senders SHALL be labelled `User <user_id>` because the local reader does not resolve names. Every block this call adds SHALL carry the provisional marker, because it lacks what the local reader cannot give (sender names, captions, poll, sticker and location details). A later call through TDLib that archives the same messages SHALL upgrade those blocks under the merge rule; such a call reaches them without a new argument because a local-cache call never advances the bookmark, and a call with an older `after_message_id` reaches blocks below a bookmark. Blocks written from the local cache by a version of the tool without the marker SHALL be kept unchanged, like any block that is not provisional. The tool's description and the README SHALL say that blocks written from the local cache are provisional until a call through TDLib replaces them. A message the local reader returns without a date SHALL NOT be written, because its day is unknown, and SHALL be counted in `undated_messages_skipped`; it is not lost, because such a run never advances the bookmark and a later TDLib run of the same range adds it.
+While another process holds TDLib, the tool SHALL read messages through the local reader, write day files under the same rules, download no media, count the media messages it archived in `media_pending_local_cache`, and return `source: "local-cache"` and `bookmark_safe: false` with `bookmark_unsafe_reason: "local-cache"`. Incoming senders SHALL be labelled `User <user_id>` because the local reader does not resolve names. Every block this call adds SHALL carry the provisional marker, because it lacks what the local reader cannot give (sender names, captions, the details of polls, stickers and locations, and those of messages of type `other`, such as a contact's name). A later call through TDLib that archives the same messages SHALL upgrade those blocks under the merge rule; such a call reaches them without a new argument because a local-cache call never advances the bookmark, and a call with an older `after_message_id` reaches blocks below a bookmark. Blocks written from the local cache by a version of the tool without the marker SHALL be kept unchanged, like any block that is not provisional. The tool's description and the README SHALL say that blocks written from the local cache are provisional until a call through TDLib replaces them. A message the local reader returns without a date SHALL NOT be written, because its day is unknown, and SHALL be counted in `undated_messages_skipped`; it is not lost, because such a run never advances the bookmark and a later TDLib run of the same range adds it.
 
 #### Scenario: Another session holds TDLib
 
@@ -524,7 +562,7 @@ While another process holds TDLib, the tool SHALL read messages through the loca
 ---
 ### Requirement: Media download into the archive
 
-On the TDLib path, for each archived message whose type carries a file, the tool SHALL ensure the directory `<output_dir>/<chat_id>/media/<message_id>/` holds the file: when the directory already holds a regular file it SHALL do nothing; otherwise it SHALL download the file through TDLib, wait for the download to finish, and copy it into that directory. The file name SHALL be `photo.jpg` for photos, the original file name for files that have one (with path separators removed and a leading dot stripped), and otherwise the message type followed by the extension of TDLib's downloaded file. When `max_media_bytes` is given and the file's size exceeds it, the tool SHALL not download it and SHALL list it in `media_skipped`. A failed download SHALL add the message id to `media_failed_ids`, SHALL NOT fail the call, and SHALL NOT change `bookmark_safe`. The original file name SHALL be filtered by Unicode scalar (removing `/`, `\`, control and format characters — Unicode categories Cc and Cf, which include the bidirectional formatting characters such as U+202E, U+2066 and U+061C — and line and paragraph separators) and, like any saved name, kept within 255 bytes, preserving a short extension. A symbolic link in the media directory SHALL NOT count as a downloaded file; replacing it SHALL remove only the link. A download SHALL be copied through a hidden temporary file that is removed when saving fails. Before the temporary file is renamed into place, the tool SHALL give it the macOS quarantine attribute (`com.apple.quarantine`, set through Foundation's quarantine properties with the type `LSQuarantineTypeInstantMessageAttachment`), so that the file is treated as received from someone else when it is opened from Finder; when the attribute cannot be set, the file SHALL NOT be saved and the download SHALL count as failed. A file already in the media directory SHALL be left as it is, so files saved before this rule have no quarantine attribute. Media directories SHALL be accessible by the owner only (0700) and media files SHALL be readable and writable by the owner only (0600).
+On the TDLib path, for each archived message whose type carries a file, the tool SHALL ensure the directory `<output_dir>/<chat_id>/media/<message_id>/` holds the file: when the directory already holds a regular file it SHALL do nothing; otherwise it SHALL download the file through TDLib, wait for the download to finish, and copy it into that directory. The file name SHALL be `photo.jpg` for photos, the original file name for files that have one (with path separators removed and a leading dot stripped), and otherwise the message type followed by the extension of TDLib's downloaded file. When `max_media_bytes` is given and the file's size exceeds it, the tool SHALL not download it and SHALL list it in `media_skipped`. A failed download SHALL add the message id to `media_failed_ids`, SHALL NOT fail the call, and SHALL NOT change `bookmark_safe`. The original file name SHALL be filtered by Unicode scalar (removing `/`, `\`, control and format characters — Unicode categories Cc and Cf, which include the bidirectional formatting characters such as U+202E, U+2066 and U+061C — and line and paragraph separators) and, like any saved name, kept within 255 bytes, preserving a short extension. When the name left after these rules is `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md`, compared as in "A dump is not written to an agent instruction file" of the `telegram-history-export` capability, the file SHALL be saved with an underscore in front of that name, because AI agents load a file with such a name as instructions when they read its directory; the four names are a closed list, and no other name is changed. A symbolic link in the media directory SHALL NOT count as a downloaded file; replacing it SHALL remove only the link. A download SHALL be copied through a hidden temporary file that is removed when saving fails. Before the temporary file is renamed into place, the tool SHALL give it the macOS quarantine attribute (`com.apple.quarantine`, set through Foundation's quarantine properties with the type `LSQuarantineTypeInstantMessageAttachment`), so that the file is treated as received from someone else when it is opened from Finder; when the attribute cannot be set, the file SHALL NOT be saved and the download SHALL count as failed. A file already in the media directory SHALL be left as it is, so files saved before this rule have no quarantine attribute, and a file an earlier version saved under one of the four names keeps it: whatever its name, it counts as the message's file, is not downloaded again, and is what the day file's link to the directory leads to. Media directories SHALL be accessible by the owner only (0700) and media files SHALL be readable and writable by the owner only (0600).
 
 #### Scenario: Photo downloaded once
 
@@ -550,6 +588,40 @@ On the TDLib path, for each archived message whose type carries a file, the tool
 
 - **WHEN** archived message 7000 is a document whose original name is `invoice` U+202E `fdp.exe`
 - **THEN** the saved file is `777/media/7000/invoicefdp.exe`
+
+#### Scenario: Media named like an agent instruction file
+
+- **WHEN** archived message 7000 is a document whose original name is one that AI agents load as instructions
+- **THEN** the file is saved in `777/media/7000/` under that name with an underscore in front, and the day file's link `media/7000/` leads to it
+
+##### Example: saved names
+
+| Original name | Saved as |
+| --- | --- |
+| `CLAUDE.md` | `_CLAUDE.md` |
+| `CLAUDE.local.md` | `_CLAUDE.local.md` |
+| `AGENTS.md` | `_AGENTS.md` |
+| `GEMINI.md` | `_GEMINI.md` |
+| `claude.MD` | `_claude.MD` |
+| `AGENT` U+017F `.md` | `_AGENT` U+017F `.md` |
+| `.CLAUDE.md` | `_CLAUDE.md` |
+| `CLAUDE` U+200D `.md` | `_CLAUDE.md` |
+| `/AGENTS.md` | `_AGENTS.md` |
+| `_CLAUDE.md` | `_CLAUDE.md` |
+| `CLAUDE.md.pdf` | `CLAUDE.md.pdf` |
+| `README.md` | `README.md` |
+
+##### Example: a new download
+
+- **GIVEN** message 7000 of chat 777, a document named `CLAUDE.md`, and no `777/media/7000/`
+- **WHEN** the chat is archived twice, and then `download_message_media` is called for the message
+- **THEN** the file is downloaded once, `777/media/7000/` holds only `_CLAUDE.md`, and the last result's `path` ends in `_CLAUDE.md`
+
+##### Example: an earlier archive
+
+- **GIVEN** the same message, and `777/media/7000/CLAUDE.md` saved by an earlier version
+- **WHEN** the chat is archived twice with `retry_media_message_ids` `[7000]`, and then `download_message_media` is called for the message
+- **THEN** nothing is downloaded, `777/media/7000/` holds only `CLAUDE.md` with its content unchanged, `media_retried_ids` is `[7000]`, and the last result's `path` ends in `/CLAUDE.md`
 
 ---
 ### Requirement: Media retry by message id
@@ -581,7 +653,7 @@ When `retry_media_message_ids` is given, the tool SHALL, on the TDLib path, fetc
 ---
 ### Requirement: Single message media download tool
 
-The server SHALL expose an MCP tool `download_message_media` with a required integer `chat_id`, a required integer `message_id` and a required absolute path `output_dir`. It SHALL save the message's media under `<output_dir>/<chat_id>/media/<message_id>/` using the media download rule and return a JSON object with `message_id`, `type`, `path` (the absolute path of the saved file) and `size`, without message text or caption. When the file already exists it SHALL return its path without downloading again. A message without a file SHALL produce `isError: true` with a message saying so. While another process holds TDLib the tool SHALL return the `tdlib_in_use` error.
+The server SHALL expose an MCP tool `download_message_media` with a required integer `chat_id`, a required integer `message_id` and a required absolute path `output_dir`. It SHALL save the message's media under `<output_dir>/<chat_id>/media/<message_id>/` using the media download rule and return a JSON object with `message_id`, `type`, `path` (the absolute path of the saved file) and `size`, without message text or caption. `output_dir` SHALL be refused, and the result SHALL have a `warning`, under the same conditions as for `archive_chat_to_markdown`. When the file already exists it SHALL return its path without downloading again. A message without a file this tool downloads (a file of one of the types `photo`, `video`, `document`, `audio`, `voice_note`, `video_note`, `animation` and `sticker`) SHALL produce `isError: true` and an error saying `message <message_id> is <name>, which has no media file this tool downloads`, where `<name>` is the message's `content_type` when it has one and its `type` otherwise, or `message <message_id> has no media file this tool downloads` when it has neither. The text SHALL NOT claim that the message has no file at all, because some contents of type `other` carry one (a game or a chat photo, for example). While another process holds TDLib the tool SHALL return the `tdlib_in_use` error.
 
 #### Scenario: Viewing one photo
 
@@ -593,62 +665,22 @@ The server SHALL expose an MCP tool `download_message_media` with a required int
 - **WHEN** `download_message_media` is called for a text message
 - **THEN** the result has `isError: true` and no file is written
 
+##### Example: a text message and a shared contact
 
-<!-- @trace
-source: archive-telegram
-updated: 2026-10-14
-code:
-  - README.md
-  - CLAUDE.md
-  - .agents/skills/spectra-verify/SKILL.md
-  - .agents/skills/spectra-drift/SKILL.md
-  - .agents/skills/spectra-debug/SKILL.md
-  - che-msg.code-workspace
-  - .agents/skills/spectra-apply/SKILL.md
-  - che-telegram-bot-mcp/README.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient+Archive.swift
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ArchiveToolTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MessageMediaFileTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/LocalCacheArchiveTests.swift
-  - plugins/che-telegram-mcp/bin/che-telegram-bot-mcp-wrapper.sh
-  - .agents/skills/spectra-archive/SKILL.md
-  - .agents/skills/spectra-commit/SKILL.md
-  - .agents/skills/spectra-audit/SKILL.md
-  - che-telegram-all-mcp/CHANGELOG.md
-  - .claude-plugin/marketplace.json
-  - AGENTS.md
-  - che-telegram-all-mcp/README.md
-  - plugins/che-telegram-mcp/CHANGELOG.md
-  - plugins/che-telegram-mcp/skills/telegram-messaging/SKILL.md
-  - tests/che-telegram-mcp/test-plugin-layout.sh
-  - .agents/skills/spectra-analyze/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/ArchiveToolArgs.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ChatArchiver.swift
-  - plugins/che-telegram-mcp/README.md
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ToolRoutingTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ArchiveDayFile.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/CLIBootstrap.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveDayFileTests.swift
-  - che-telegram-bot-mcp/CHANGELOG.md
-  - plugins/che-telegram-mcp/skills/archive-telegram/SKILL.md
-  - plugins/che-telegram-mcp/bin/che-telegram-all-mcp-wrapper.sh
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CheTelegramAllMCPTests.swift
-  - .agents/skills/spectra-ingest/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/ArchiveMedia.swift
-  - che-telegram-bot-mcp/mcpb/manifest.json
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveTDLibErrorTests.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ArchiveMediaTests.swift
-  - .agents/skills/spectra-discuss/SKILL.md
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ChatArchiverTests.swift
-  - .agents/skills/spectra-propose/SKILL.md
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
-  - che-telegram-bot-mcp/Sources/CheTelegramBotMCPCore/Server.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/LocalReaderResponses.swift
-  - plugins/che-telegram-mcp/.claude-plugin/plugin.json
-  - che-telegram-all-mcp/mcpb/manifest.json
-  - .agents/skills/spectra-review/SKILL.md
--->
+- **GIVEN** message 1, a text message, and message 2, whose `type` is `other` and `content_type` is `messageContact`
+- **WHEN** `download_message_media` is called for each
+- **THEN** the errors are `message 1 is text, which has no media file this tool downloads` and `message 2 is messageContact, which has no media file this tool downloads`, and nothing is downloaded
+
+#### Scenario: Media saved inside a git work tree
+
+- **WHEN** `download_message_media` is called with an `output_dir` inside a git work tree
+- **THEN** the file is saved, and the result has a `warning` that names the work tree
+
+##### Example: a photo saved in a project
+
+- **GIVEN** message 5, a photo, in chat 777, and `output_dir` `project/notes` under a scratch directory
+- **WHEN** `download_message_media` is called while there is no `.git`, and again after `project/.git` was made
+- **THEN** the first result has no `warning`, the second has one that names `project`, and both have the same `path`
 
 ---
 ### Requirement: archive-telegram skill configuration and index
@@ -683,7 +715,7 @@ The plugin `che-telegram-mcp` SHALL provide a skill `archive-telegram`. It SHALL
 ---
 ### Requirement: archive-telegram end-of-run check and report
 
-After all calls, the skill SHALL check, for each manifest, for the files in `files` together with `newest_message_file`, that each exists and its leading frontmatter `chat_id` equals the chat's id, and that when `newest_message_id` is not null the line `<!-- msg:<newest_message_id> -->` is present in `newest_message_file` — using searches that report only which files match, never the matching text; a failed check SHALL be reported for that chat and SHALL keep its bookmark unchanged. The skill SHALL report per chat the label or `chat_id`, the new message count, the media count, the number of blocks written earlier from the local cache that this call upgraded (`upgraded_messages`, when it is greater than zero), the media downloaded, skipped (with sizes), failed, and no longer retried because the message no longer exists (the length of `media_gone_ids`, when the manifest has it), the number of messages skipped for lack of a date (`undated_messages_skipped`, when it is greater than zero), whether the bookmark advanced and why not, and any stop reason. When the source was `local-cache`, the report SHALL say that the blocks written are provisional and a later run through TDLib replaces them. The report SHALL NOT quote message text, captions or sender names.
+After all calls, the skill SHALL check, for each manifest, for the files in `files` together with `newest_message_file`, that each exists and its leading frontmatter `chat_id` equals the chat's id, and that when `newest_message_id` is not null the line `<!-- msg:<newest_message_id> -->` is present in `newest_message_file` — using searches that report only which files match, never the matching text; a failed check SHALL be reported for that chat and SHALL keep its bookmark unchanged. The skill SHALL report per chat the label or `chat_id`, the new message count, the media count, the number of blocks written earlier from the local cache that this call upgraded (`upgraded_messages`, when it is greater than zero), the media downloaded, skipped (with sizes), failed, and no longer retried because the message no longer exists (the length of `media_gone_ids`, when the manifest has it), the number of messages skipped for lack of a date (`undated_messages_skipped`, when it is greater than zero), whether the bookmark advanced and why not, and any stop reason. When a manifest's `warning` names a git work tree, the skill SHALL report that work tree for the chat, saying that whether git ignores its files there was not checked and that they could be committed, unless the skill's own check before the run found `output_dir` inside that same work tree and git ignoring files under it; only then SHALL it leave the warning out. When the source was `local-cache`, the report SHALL say that the blocks written are provisional and a later run through TDLib replaces them. The report SHALL NOT quote message text, captions or sender names.
 
 #### Scenario: Report after a rate-limited chat
 
@@ -709,6 +741,24 @@ After all calls, the skill SHALL check, for each manifest, for the files in `fil
 
 - **WHEN** a chat's call through TDLib returns `upgraded_messages: 12` and `new_messages: 0`
 - **THEN** the report for that chat says 12 blocks written earlier from the local cache were replaced, and the files in `files` pass the end-of-run check like any other written file
+
+#### Scenario: Archive in a work tree the git check did not cover
+
+- **WHEN** a manifest's `warning` names a work tree other than the one the skill's git check found around `output_dir`, or the check found none
+- **THEN** the report for that chat names the work tree and says that its files could be committed there, and the end-of-run check and the bookmark follow the same rules as without the warning
+
+##### Example: which git warnings are reported
+
+- **GIVEN** chat 777 and `out` as `output_dir`, with the layouts below
+- **WHEN** `/archive-telegram` runs and the tool writes `out/777/2026-10-11.md`
+- **THEN** the warning names the work tree below, and is reported exactly where git would commit that file
+
+| Layout | The git check finds | The warning names | Reported |
+| --- | --- | --- | --- |
+| `out` in no repository, `out/777` a link to `project/notes`, `project` a repository without an ignore rule | no repository | `project` | yes |
+| `out` in no repository, `out/777` a repository | no repository | `out/777` | yes |
+| `out` ignored by the repository it is in, `out/777` a repository | the outer repository | `out/777` | yes |
+| `out` ignored by the repository it is in | that repository | that repository | no |
 
 ---
 ### Requirement: The archive lock ends with the call

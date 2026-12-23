@@ -68,20 +68,17 @@ final class ParseDateInArgsTests: XCTestCase {
 
     // MARK: - #4: date parsing
 
+    /// Literal epochs, as in `testUntilDateUsesEndOfDay`; `Calendar.current` as
+    /// the oracle fails under a Japanese-calendar Region (#121).
     func testSinceDateValidParsed() throws {
-        let parsed = try parseGetChatHistoryArgs([
-            "chat_id": .int(100),
-            "since_date": .string("2026-04-17"),
-        ])
-        XCTAssertNotNil(parsed.sinceDate)
-        let components = Calendar.current.dateComponents(
-            [.year, .month, .day, .hour],
-            from: parsed.sinceDate!
-        )
-        XCTAssertEqual(components.year, 2026)
-        XCTAssertEqual(components.month, 4)
-        XCTAssertEqual(components.day, 17)
-        XCTAssertEqual(components.hour, 0, "since_date = start of day")
+        for (zone, start) in [("Asia/Taipei", 1_776_355_200.0), ("UTC", 1_776_384_000.0)] {
+            let parsed = try parseGetChatHistoryArgs(["chat_id": .int(100), "since_date": .string("2026-04-17")],
+                                                     timeZone: XCTUnwrap(TimeZone(identifier: zone)))
+            XCTAssertEqual(parsed.sinceDate?.timeIntervalSince1970, start, zone)
+        }
+        // Without a zone, the server's.
+        let parsed = try parseGetChatHistoryArgs(["chat_id": .int(100), "since_date": .string("2026-04-17")])
+        XCTAssertEqual(try XCTUnwrap(parsed.sinceDate), try parseISODate("2026-04-17", timeZone: .current))
     }
 
     func testUntilDateUsesEndOfDay() throws {

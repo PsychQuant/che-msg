@@ -56,6 +56,7 @@ struct RateLimitRetryTests {
         #expect(await transport.requests.count == 4)
     }
 
+    // spectra-scenario: slack-web-client / Revoked session is classified / classification table
     @Test("spec classification table: HTTP 429 with Retry-After 5 is rateLimited")
     func tableRow429() async {
         let clock = VirtualClock()
@@ -83,6 +84,39 @@ struct RateLimitRetryTests {
         _ = try await client.call("auth.test", parameters: [:], credential: credential)
 
         #expect(await transport.starts == [.zero, .seconds(1)])
+    }
+
+    // spectra-scenario: slack-web-client / A wait over the longest one is not waited / 300 is waited, 301 is thrown
+    @Test("Retry-After 300 is waited; 301 and more are thrown at once with the seconds Slack sent, without a wait or retry",
+          arguments: [("300", nil), ("301", 301), ("86400", 86400), ("9223372036854775807", Int.max),
+                      ("99999999999999999999", Int.max)] as [(String, Int?)])
+    func longestWait(header: String, thrown: Int?) async throws {
+        let clock = VirtualClock()
+        let transport = RecordingTransport([Self.tooMany(header), .ok], clock: clock)
+        let client = SlackWebClient(transport: transport, clock: clock)
+
+        guard let thrown else {
+            _ = try await client.call("auth.test", parameters: [:], credential: credential)
+            #expect(await transport.starts == [.zero, .seconds(300)])
+            return
+        }
+        await #expect(throws: SlackError.rateLimited(retryAfterSeconds: thrown)) {
+            try await client.call("auth.test", parameters: [:], credential: credential)
+        }
+        #expect(await transport.requests.count == 1)
+        #expect(clock.sleeps.isEmpty)
+    }
+
+    @Test("a wait over the longest one after a shorter one ends the retries there")
+    func longWaitOnARetry() async {
+        let clock = VirtualClock()
+        let transport = RecordingTransport([Self.tooMany("2"), Self.tooMany("301"), .ok], clock: clock)
+        let client = SlackWebClient(transport: transport, clock: clock)
+
+        await #expect(throws: SlackError.rateLimited(retryAfterSeconds: 301)) {
+            try await client.call("auth.test", parameters: [:], credential: credential)
+        }
+        #expect(await transport.starts == [.zero, .seconds(2)])
     }
 
     @Test("other failures are not retried", arguments: [

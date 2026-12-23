@@ -20,7 +20,7 @@ struct ConversationHistoryToolTests {
         ],"has_more":true,"pin_count":0,"response_metadata":{"next_cursor":"bmV4dA=="}}
         """#
 
-    static let expected = #"{"conversation_id":"C01","has_more":true,"messages":["#
+    static let expected = "{" + noticeField + #","conversation_id":"C01","has_more":true,"messages":["#
         + #"{"reply_count":2,"sender_name":"Alice","text":"see thread","thread_ts":"1730000300.000300","ts":"1730000300.000300","user_id":"U02"},"#
         + #"{"bot_id":"B01","sender_name":"deploybot","subtype":"bot_message","text":"deployed","ts":"1730000200.000200"},"#
         + #"{"sender_name":"Bob Lin","text":"hi","ts":"1730000100.000100","user_id":"U03"},"#
@@ -49,7 +49,7 @@ struct ConversationHistoryToolTests {
             "oldest": .string("1730000000.000100"), "latest": .string("1730000400"),
         ])
 
-        expectJSON(result, #"{"conversation_id":"C01","has_more":false,"messages":[]}"#)
+        expectJSON(result, "{" + noticeField + #","conversation_id":"C01","has_more":false,"messages":[]}"#)
         #expect(transport.calls.map(\.parameters) == [
             ["channel": "C01", "limit": "200", "oldest": "1730000000.000100", "latest": "1730000400"],
         ])

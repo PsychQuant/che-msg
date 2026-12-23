@@ -21,6 +21,8 @@ public enum ArchiveDayFile {
     public enum WriteError: Error, LocalizedError, Equatable {
         /// The day file was written at another UTC offset; its times and day would disagree.
         case offsetMismatch(existing: String, requested: String)
+        /// Day files of one chat record different offsets, and the call gave none to continue with (#150).
+        case mixedOffsets(day: String, offset: String, otherDay: String, otherOffset: String)
         /// A day file in the chat directory has no readable `utc_offset`.
         case unreadableOffset(day: String)
         /// A day file in the chat directory is a symbolic link, FIFO, socket, device or directory (#76).
@@ -39,6 +41,10 @@ public enum ArchiveDayFile {
             case .carriageReturn(let day):
                 return "day file \(day).md contains a carriage return (CRLF or CR line endings, as another editor may "
                     + "write them); this archive cannot be merged into safely (convert it to LF line endings or move it aside)"
+            case .mixedOffsets(let day, let offset, let otherDay, let otherOffset):
+                return "day files of this archive were written with different offsets, such as \(offset) in \(day).md and "
+                    + "\(otherOffset) in \(otherDay).md, so the utc_offset to continue with is unknown; move the files "
+                    + "written with one of them aside"
             case .offsetMismatch(let existing, let requested):
                 return "utc_offset \(requested) differs from \(existing), the offset this archive's day files were "
                     + "written with; archive this chat with utc_offset \(existing)"
@@ -76,7 +82,8 @@ public enum ArchiveDayFile {
     /// The body line(s) of `message` (its JSON object): its text; for a type that carries a file,
     /// `[type](media/<id>/)`; otherwise `[type]` — each followed by the message's detail, as
     /// `MessageBody` defines it (a caption, a poll's question and options, a sticker's emoji, a
-    /// location's coordinates; #82). The link does not depend on whether the file has been downloaded.
+    /// location's coordinates; #82). `MessageBody` writes a message of type `other` whole, by its
+    /// `content_type` (#122). The link does not depend on whether the file has been downloaded.
     public static func body(of message: [String: Any], messageId: Int64) -> String {
         let type = (message["type"] as? String) ?? "other"
         let label = fileTypes.contains(type) ? "[\(type)](\(mediaLink(messageId)))" : "[\(type)]"
@@ -126,6 +133,28 @@ public enum ArchiveDayFile {
 
     /// Refuses when a day file in `directory` was written at another offset, or has no readable one.
     public static func checkOffsets(directory: URL, utcOffset: String) throws {
+        try forEachDayFile(in: directory) { day, start in
+            try checkOffset(recordedIn: start, day: day, utcOffset: utcOffset)
+        }
+    }
+
+    /// The offset the day files in `directory` record, as the first of them in name order writes it, or
+    /// nil when there is none. Refuses a day file without a readable one, and day files that disagree
+    /// (compared in seconds): there is then no one offset to continue with (#150).
+    public static func recordedOffset(directory: URL) throws -> String? {
+        var first: (day: String, offset: String)?
+        try forEachDayFile(in: directory) { day, start in
+            let offset = try readableOffset(recordedIn: start, day: day)
+            guard let known = first else { first = (day, offset); return }
+            guard offsetSeconds(offset) == offsetSeconds(known.offset) else {
+                throw WriteError.mixedOffsets(day: known.day, offset: known.offset, otherDay: day, otherOffset: offset)
+            }
+        }
+        return first?.offset
+    }
+
+    /// Calls `body` with the day and the first 512 bytes of each day file in `directory`, in name order.
+    private static func forEachDayFile(in directory: URL, _ body: (_ day: String, _ start: String) throws -> Void) throws {
         let fm = FileManager.default
         guard fm.fileExists(atPath: directory.path) else { return }   // first run: nothing written yet
         let names = try fm.contentsOfDirectory(atPath: directory.path)
@@ -136,7 +165,7 @@ public enum ArchiveDayFile {
             guard let data = try readDayFile(directory.appendingPathComponent(name), day: day, limit: 512) else {
                 throw WriteError.unreadableOffset(day: day)
             }
-            try checkOffset(recordedIn: String(decoding: data, as: UTF8.self), day: day, utcOffset: utcOffset)
+            try body(day, String(decoding: data, as: UTF8.self))
         }
     }
 
@@ -173,12 +202,16 @@ public enum ArchiveDayFile {
     /// Refuses `utcOffset` for a day file whose frontmatter (`text`) records another offset or none.
     /// Offsets are compared in seconds, so `-00:00` equals `+00:00`.
     static func checkOffset(recordedIn text: String, day: String, utcOffset: String) throws {
-        guard let recorded = recordedOffset(text), let seconds = offsetSeconds(recorded) else {
-            throw WriteError.unreadableOffset(day: day)
-        }
-        if seconds != offsetSeconds(utcOffset) {
+        let recorded = try readableOffset(recordedIn: text, day: day)
+        if offsetSeconds(recorded) != offsetSeconds(utcOffset) {
             throw WriteError.offsetMismatch(existing: recorded, requested: utcOffset)
         }
+    }
+
+    /// The offset in a day file's frontmatter (`text`); refuses a file without a readable one.
+    private static func readableOffset(recordedIn text: String, day: String) throws -> String {
+        guard let recorded = recordedOffset(text) else { throw WriteError.unreadableOffset(day: day) }
+        return recorded
     }
 
     /// The `utc_offset` recorded in a day file's frontmatter, or nil.

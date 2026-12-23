@@ -94,16 +94,18 @@ public struct SlackDesktopImportError: Error, Equatable, Sendable, CustomStringC
 ///   clipboard import's own path.
 public struct SlackDesktopImport: Sendable {
     let store: SlackCredentialStore
+    let indexLock: SlackIndexLock
     let client: SlackWebClient
     let terminal: any SlackAuthTerminal
     let data: SlackDesktopData
     let safeStorage: any SlackSafeStorageReader
     let temporaryDirectory: URL
 
-    public init(store: SlackCredentialStore, client: SlackWebClient, terminal: any SlackAuthTerminal,
+    public init(store: SlackCredentialStore, indexLock: SlackIndexLock, client: SlackWebClient, terminal: any SlackAuthTerminal,
                 data: SlackDesktopData, safeStorage: any SlackSafeStorageReader,
                 temporaryDirectory: URL = FileManager.default.temporaryDirectory) {
         self.store = store
+        self.indexLock = indexLock
         self.client = client
         self.terminal = terminal
         self.data = data
@@ -126,6 +128,7 @@ public struct SlackDesktopImport: Sendable {
     ///
     /// - Throws: `SlackDesktopImportError` naming the step that failed;
     ///   `SlackCredentialError` when the index cannot be read;
+    ///   `SlackIndexLockError` when another `slack-all` keeps the lock;
     ///   `SlackAuthCommandError` when the index would not fit one Keychain
     ///   write, or cannot be written after an import.
     public func run() async throws -> [SlackImportResult] {
@@ -144,7 +147,7 @@ public struct SlackDesktopImport: Sendable {
             let entries = read.skipped == 1 ? "1 team entry" : "\(read.skipped) team entries"
             terminal.say("Skipped \(entries) in localConfig_v2 without a string id, domain, name, token and user_id.")
         }
-        let verifier = ImportVerifier(store: store, client: client, terminal: terminal)
+        let verifier = ImportVerifier(store: store, indexLock: indexLock, client: client, terminal: terminal)
         try verifier.checkIndexFits(read.candidates, existing: existing)
         let cookie = try await decrypt(read.cookie)
         redact = Redaction(secrets: redact.secrets + [cookie])

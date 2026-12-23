@@ -10,10 +10,14 @@ extension TDLibCacheDatabase {
                         _ body: (LocalMessage) throws -> Bool) throws {
         let sql = "SELECT message_id, sender_user_id, data FROM messages "
             + "WHERE dialog_id = ?1 AND message_id < ?2 ORDER BY message_id DESC"
+        var lookupError: Error?
         try forEachRow(sql, [.int(chatId), .int(belowMessageId)], until: { row in
             let message = TDLibMessageDecoder.message(chatId: chatId, messageId: row.int64(0),
                                                       senderColumn: row.isNull(1) ? nil : row.int64(1),
-                                                      data: row.blob(2))
+                                                      data: row.blob(2), isBroadcastChannel: {
+                do { return try isBroadcastChannel(chatId: chatId) } catch { lookupError = error; return nil }
+            })
+            if let lookupError { throw lookupError }
             return try body(message)
         })
     }

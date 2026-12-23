@@ -127,18 +127,22 @@ extension SlackWebClient {
     /// `oldest`, sent only when given, asks for the replies after it
     /// (exclusive, Slack's default), so a thread longer than `maxPages`
     /// continues after the newest reply already read; the parent may still
-    /// come first. `hasMore` is true when the page limit stopped the walk
-    /// while Slack still offered a cursor, and when the last page says
-    /// `has_more` without a cursor to follow, so that a caller does not
-    /// take the thread as read to its end. A failure on any page fails the
-    /// whole call.
+    /// come first. With `enough`, no page is read after that many messages
+    /// were, the parent included; the last page may bring more than that.
+    /// `hasMore` is true when `maxPages` or `enough` stopped the walk while
+    /// Slack still offered a cursor, and when the last page says `has_more`
+    /// without a cursor to follow, so that a caller does not take the
+    /// thread as read to its end. A failure on any page fails the whole
+    /// call.
     public func conversationReplies(channel: String, ts: String, oldest: String? = nil,
                                     pageSize: Int = repliesPageSize, maxPages: Int = repliesMaxPages,
+                                    enough: Int = .max,
                                     credential: SlackCredential) async throws -> SlackMessagePage {
         var messages: [SlackMessage] = []
         var seen: Set<String> = []
         var cursor: String?
         var more = false
+        var pagesRead = 0
         for _ in 0..<max(1, maxPages) {
             var parameters = ["channel": channel, "ts": ts, "limit": String(pageSize)]
             parameters["oldest"] = oldest
@@ -146,13 +150,14 @@ extension SlackWebClient {
             let answer = try Self.decode(MessagesAnswer.self,
                                          try await call("conversations.replies", parameters: parameters,
                                                         credential: credential))
+            pagesRead += 1
             for message in answer.messages where seen.insert(message.ts).inserted {
                 messages.append(message)
             }
             cursor = SlackResponseMetadata.cursor(answer.responseMetadata)
             more = answer.more
-            if cursor == nil { break }
+            if cursor == nil || messages.count >= enough { break }
         }
-        return SlackMessagePage(messages: messages, hasMore: cursor != nil || more)
+        return SlackMessagePage(messages: messages, hasMore: cursor != nil || more, pagesRead: pagesRead)
     }
 }

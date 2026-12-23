@@ -337,7 +337,7 @@ The Markdown file produced by `dump_chat_to_markdown` SHALL conform to the follo
 - Level-2 headings per calendar day in local timezone, formatted `## YYYY-MM-DD`, in chronological order (oldest day first within the exported range).
 - Each message rendered as `**HH:mm <sender>**：` followed by a newline and the message body on the next line(s).
 - Outgoing messages MUST use the configured `self_label` value as `<sender>`.
-- Non-text message types MUST render as bracketed placeholders: `[photo]`, `[voice]`, `[video]`, `[video_note]`, `[sticker]`, `[document]`, `[location]`, `[animation]`, `[poll]`, `[audio]`, `[other]`. The placeholder MUST be followed by a space and the message's inline detail when it has one, and, for a poll, by its option lines. The detail of a non-text message is determined by its type: for `poll`, the inline detail is the poll's `question` (its own line breaks kept), followed by one line `- <option>` for each non-empty entry of `options`, in order, with line breaks inside an option (a CR, an LF or a CR LF, found by Unicode scalar whatever follows it) written as spaces; for `sticker`, the inline detail is its `emoji`; for `location`, the inline detail is `<latitude>,<longitude>` when both are finite numbers, each written in plain decimal notation with the fewest digits that reproduce TDLib's value exactly (no rounding and no exponent); for any other non-text type, the inline detail is its `caption` (photo, video, voice note, document, animation, audio), with the caption's own line breaks kept. An absent or empty inline detail MUST be treated as none. A dump answered from TDLib's local cache has no captions and no poll, sticker or location details, because that reader does not decode them (the `telegram-local-reader` capability omits a field it cannot determine).
+- Non-text message types MUST render as bracketed placeholders: `[photo]`, `[voice]`, `[video]`, `[video_note]`, `[sticker]`, `[document]`, `[location]`, `[animation]`, `[poll]`, `[audio]`; a message of type `other` MUST render as "Labels of messages of type other" defines, and a message whose type is none of these, such as `unknown` from the local cache, as `[other]`. The placeholder MUST be followed by a space and the message's inline detail when it has one, and, for a poll, by its option lines. The detail of a non-text message is determined by its type (for `other`, by "Labels of messages of type other"): for `poll`, the inline detail is the poll's `question` (its own line breaks kept), followed by one line `- <option>` for each non-empty entry of `options`, in order, with line breaks inside an option (a CR, an LF or a CR LF, found by Unicode scalar whatever follows it) written as spaces; for `sticker`, the inline detail is its `emoji`; for `location`, the inline detail is `<latitude>,<longitude>` when both are finite numbers, each written in plain decimal notation with the fewest digits that reproduce TDLib's value exactly (no rounding and no exponent); for any other non-text type, the inline detail is its `caption` (photo, video, voice note, document, animation, audio), with the caption's own line breaks kept. An absent or empty inline detail MUST be treated as none. A dump answered from TDLib's local cache has no captions, no poll, sticker or location details and no details of a message of type `other`, because that reader does not decode them (the `telegram-local-reader` capability omits a field it cannot determine).
 - Consecutive messages from the same sender MUST each retain their own timestamp line; the implementation MUST NOT merge them into a single block.
 
 #### Scenario: Text message formatting
@@ -375,6 +375,28 @@ The Markdown file produced by `dump_chat_to_markdown` SHALL conform to the follo
 
 - **WHEN** `dump_chat_to_markdown` is answered from TDLib's local cache and the chat holds a poll message
 - **THEN** the Markdown body for that message is exactly `[poll]`
+
+#### Scenario: Message of type other
+
+- **WHEN** the exported range holds messages of type `other`
+- **THEN** each says what it is wherever its `content_type` is known
+
+##### Example: a dump with a contact and a one-emoji message
+
+- **GIVEN** three messages from `Alex` sent at 09:05, 09:06 and 09:07 local time: a `messageContact` for `Ann Lee`, a `messageAnimatedEmoji` with the emoji `👍`, and one of type `unknown`
+- **WHEN** they are written as Markdown
+- **THEN** the day section holds, in order, `**09:05 Alex**：\n[contact] Ann Lee`, `**09:06 Alex**：\n👍` and `**09:07 Alex**：\n[other]`
+
+#### Scenario: Message of type other from the local cache
+
+- **WHEN** `dump_chat_to_markdown` is answered from TDLib's local cache and the chat holds messages of type `other`
+- **THEN** each gets the label its `content_type` gives, without a detail, and `[other]` when the reader gives no `content_type`
+
+##### Example: a cached contact, a cached dice and a hidden topic
+
+- **GIVEN** the cache holds, each in a chat of its own, a `Contact` message, a `Dice` message whose flag word is 0, and a `TopicEdit` message whose flag word is 0
+- **WHEN** each chat is dumped from the local cache
+- **THEN** the bodies are exactly `[contact]`, `[dice]` and `[other]`
 
 #### Scenario: Day heading chronological order
 
@@ -539,3 +561,221 @@ In TDLib mode, every message object the server returns (from `get_chat_history`,
 
 - **WHEN** `get_chat_history` returns a location message at latitude 25.0478 and longitude 121.5319
 - **THEN** its message object has `"type":"location"`, `"latitude":25.0478` and `"longitude":121.5319`
+
+---
+### Requirement: Message objects of type other name their TDLib content
+
+In TDLib mode, a message object whose `type` is `other` SHALL carry `content_type`, the TDLib constructor name of the message's content (for example `messageContact`). For these seven kinds, and no other, it SHALL also carry the fields listed: `messageContact` — `contact_name` and `contact_user_id`; `messageDice` — `emoji` and `value`; `messageCall` — `duration`, `is_video` and `discard_reason`; `messageStory` — `story_poster_chat_id`, `story_id` and `via_mention`; `messageVenue` — `title`, `address`, `latitude` and `longitude`; `messageAnimatedEmoji` — `emoji`; `messagePinMessage` — `pinned_message_id`. A contact's phone number and vCard SHALL NOT be included. TDLib writes 0 for a `contact_user_id` or `pinned_message_id` it does not know and for the `value` of a dice that has no final state yet; each of these three fields SHALL be left out when it is 0.
+
+`content_type` and `discard_reason` SHALL be a constructor name only: an ASCII lower-case letter followed by nothing but ASCII letters and digits. When the server cannot read such a name, the field SHALL be `unknown`; text printed from the content itself SHALL NOT appear in it.
+
+A field that comes from the content, of any `type`, SHALL NOT replace the message's own `id`, `chat_id`, `date`, `sender` or `is_outgoing`, or its `file`.
+
+The descriptions of the tools `get_chat_history` and `search_messages` SHALL say that a message of type `other` carries `content_type`, because an MCP client reads the tool list and not the README.
+
+#### Scenario: Contact in the message JSON
+
+- **WHEN** `get_chat_history` returns a message that shares a contact
+- **THEN** its message object says that it is a contact and whose, without the phone number or the vCard
+
+##### Example: a shared contact
+
+- **GIVEN** a message whose content is `messageContact` for `Ann` `Lee`, user id 42, with a phone number and a vCard
+- **WHEN** its content fields are read
+- **THEN** they are `type` `other`, `content_type` `messageContact`, `contact_name` `Ann Lee` and `contact_user_id` 42, and nothing else
+
+#### Scenario: Name that cannot be read
+
+- **WHEN** a content value gives no constructor name, as it could after a change in the TDLib binding
+- **THEN** the name is reported as `unknown`
+
+##### Example: a printed payload is never a name
+
+- **GIVEN** a value that is not an enum case and prints as `Contact(phoneNumber: "+15550100")`, one that prints as the single word `ann`, and enum cases that print as `messageContact` followed by a line break and as `messageÉcole`
+- **WHEN** their constructor names are read
+- **THEN** each is `unknown`
+
+#### Scenario: Dice without a final state
+
+- **WHEN** a dice message is returned while TDLib gives its value as 0
+- **THEN** its message object has no `value`
+
+##### Example: a dice before and after it settles
+
+- **GIVEN** two `messageDice` contents with the emoji `🎲`, one with the value 0 and one with the value 5
+- **WHEN** their content fields are read
+- **THEN** the first has `emoji` `🎲` and no `value`, and the second has `emoji` `🎲` and `value` 5
+
+#### Scenario: Content field named like a message field
+
+- **WHEN** a content field has the same name as one of the message's own fields
+- **THEN** the message's own value stays
+
+##### Example: the message's own id stays
+
+- **GIVEN** a message with `id` 5 and `chat_id` 777, and content fields `id` 9 and `title` `Cafe`
+- **WHEN** the message object is built
+- **THEN** it has `id` 5, `chat_id` 777 and `title` `Cafe`
+
+#### Scenario: Tool list names the field
+
+- **WHEN** an MCP client lists the tools
+- **THEN** it can learn of `content_type` without the README
+
+##### Example: both reading tools describe content_type
+
+- **GIVEN** the server's tool list
+- **WHEN** the descriptions of `get_chat_history` and `search_messages` are read
+- **THEN** each contains `content_type` and `other`
+
+---
+### Requirement: Labels of messages of type other
+
+In every Markdown file the server writes — the dump of `dump_chat_to_markdown` and the day files of `archive_chat_to_markdown` — the body of a message whose `type` is `other` SHALL be determined by its `content_type` as in this table, and by nothing else:
+
+| `content_type` | Body |
+| --- | --- |
+| `messageAnimatedEmoji` | its `emoji` alone, without a label, so that it reads like the text message it is in the local cache |
+| `messageContact` | `[contact]`, with the detail `contact_name` |
+| `messageVenue` | `[venue]`, with the detail `title` and `address`, joined by `, ` |
+| `messageDice` | `[dice]`, with the detail `emoji` and `value`, joined by a space |
+| `messageCall` | `[call]` |
+| `messageStory` | `[story]` |
+| `messagePinMessage` | `[pin]` |
+| any other constructor name | `[other: <content_type>]` |
+| none, or a value that is not an ASCII lower-case letter followed by nothing but ASCII letters and digits | `[other]` |
+
+The table is closed: a new short label needs a change of this requirement. A detail SHALL follow its label after one space. A field that is missing or empty, or a `value` that is not a whole number, SHALL be left out together with its separator, and when no field is left the body SHALL be the label alone; a `messageAnimatedEmoji` without an emoji SHALL be `[other: messageAnimatedEmoji]`, so that no body is empty. A CR, an LF or a CR LF in a contact's name, a venue's title or address, or a dice's emoji SHALL be written as a space, found by Unicode scalar whatever follows it. The two files SHALL write the same body for the same message; the day file's own rule for body lines that look like an anchor or a block header applies on top.
+
+#### Scenario: Unmapped content in Markdown
+
+- **WHEN** a message of type `other` is written to a dump or a day file
+- **THEN** its body says what the message is as far as its `content_type` tells
+
+##### Example: the body of each kind
+
+- **GIVEN** messages of type `other` with the fields in this table
+
+| Fields | Body |
+| --- | --- |
+| `messageAnimatedEmoji`, `emoji` `👍` | `👍` |
+| `messageContact`, `contact_name` `Ann Lee` | `[contact] Ann Lee` |
+| `messageVenue`, `title` `Cafe`, `address` `1 Main St` | `[venue] Cafe, 1 Main St` |
+| `messageDice`, `emoji` `🎲`, `value` 5 | `[dice] 🎲 5` |
+| `messageCall`, `duration` 60 | `[call]` |
+| `messageStory`, `story_id` 7 | `[story]` |
+| `messagePinMessage`, `pinned_message_id` 5242880 | `[pin]` |
+| `messageScreenshotTaken` | `[other: messageScreenshotTaken]` |
+| no `content_type` | `[other]` |
+
+- **WHEN** each is written to a dump and to a day file
+- **THEN** both bodies are the one in the table
+
+#### Scenario: Fields that are missing
+
+- **WHEN** a message of type `other` lacks a field of its detail, as one from the local cache lacks all of them
+- **THEN** what is there is written, and no separator is left over
+
+##### Example: missing and empty fields
+
+- **GIVEN** a `messageContact` without a name and one with an empty name, a `messageVenue` with only the title `Cafe` and one with only the address `1 Main St`, a `messageDice` with the emoji `🎲` and no `value`, one with `value` 5 and no emoji, and a `messageAnimatedEmoji` without an emoji
+- **WHEN** their bodies are written
+- **THEN** they are `[contact]`, `[contact]`, `[venue] Cafe`, `[venue] 1 Main St`, `[dice] 🎲`, `[dice] 5` and `[other: messageAnimatedEmoji]`
+
+#### Scenario: Line break in a detail
+
+- **WHEN** a contact's name or a venue's title or address contains a line break
+- **THEN** the body stays on one line
+
+##### Example: a name that would start a block
+
+- **GIVEN** a `messageContact` named `Ann`, an LF, U+0301 and `<!-- msg:9 -->`
+- **WHEN** it is written to a day file as message 10
+- **THEN** its body is one line, and parsing the day file finds only the block of message 10
+
+#### Scenario: Value that is not a constructor name
+
+- **WHEN** `content_type` holds text that is not shaped like a constructor name
+- **THEN** that text is not written
+
+##### Example: a printed payload is not a label
+
+- **GIVEN** a message of type `other` whose `content_type` is `Contact(phoneNumber: "+15550100")`
+- **WHEN** its body is written
+- **THEN** it is `[other]`
+
+---
+### Requirement: A dump is not written inside a .claude directory
+
+`dump_chat_to_markdown` SHALL refuse an `output_path` when any of its components is `.claude`, compared without regard to letter case, in the path as given or in the path its existing part leads to with symbolic links resolved; no other directory name is refused. The refusal SHALL apply in TDLib mode and in the local-cache reader alike, and whether or not `CHE_TELEGRAM_ALL_EXPORT_ROOT` is set. When the root is set, its own checks SHALL come first. The refusal SHALL come before any TDLib call or local-cache read for the dump, and SHALL NOT write, change or create any file. The error SHALL say that the path is inside, or leads through a symbolic link into, a `.claude` directory, that Claude Code loads `.md` files there as instructions, and that nothing was written, before it quotes the path. The `telegram-all history --dump-markdown` CLI flag SHALL refuse the same paths, reading a relative path from the current directory.
+
+#### Scenario: Dump path inside a .claude directory
+
+- **WHEN** `dump_chat_to_markdown` is called with an `output_path` that is inside or leads into a directory named `.claude`
+- **THEN** the result has `isError: true` and names the `.claude` directory and the reason, no message is read, and nothing is written
+
+##### Example: which dump paths are refused
+
+Paths under a scratch directory in which every parent directory exists, `link` is a symbolic link to `project/.claude/rules`, and `project/.claude/rules/kept.md` is an existing file. The outcome is the same in TDLib mode and from the local cache, and with `CHE_TELEGRAM_ALL_EXPORT_ROOT` unset or set to the scratch directory:
+
+| `output_path` | Outcome |
+| --- | --- |
+| `project/.claude/x.md` | refused |
+| `project/.claude/rules/x.md` | refused |
+| `project/.claude/rules/kept.md` | refused, the file is unchanged |
+| `other/.Claude/rules/x.md` | refused |
+| `link/x.md` | refused |
+| `project/x.md` | not refused |
+| `project/.claude-notes/x.md` | not refused |
+| `project/claude/x.md` | not refused |
+
+#### Scenario: Dump from the command line inside a .claude directory
+
+- **WHEN** `telegram-all history --dump-markdown` is given a path that is inside a directory named `.claude`
+- **THEN** the command fails with the same error and writes no file
+
+##### Example: a relative path
+
+- **GIVEN** a directory `project/.claude/rules`
+- **WHEN** the dump path is `x.md` and the current directory is `project/.claude/rules`, and then `project`
+- **THEN** the path is refused in the first and accepted in the second
+
+---
+### Requirement: A dump is not written to an agent instruction file
+
+`dump_chat_to_markdown` SHALL refuse an `output_path` whose final component is `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md`, compared by Unicode case folding, so without regard to letter case, in the path as given or in the path its existing part leads to with symbolic links resolved. The four names are a closed list: no other file name is refused by this rule. The refusal SHALL apply in every directory, in TDLib mode and in the local-cache reader alike, and whether or not `CHE_TELEGRAM_ALL_EXPORT_ROOT` is set, after the checks of the root and of `.claude` directories. It SHALL come before any TDLib call or local-cache read for the dump, and SHALL NOT write, change or create any file. The error SHALL name the four file names, say that AI agents load them as instructions, and say that nothing was written, before it quotes the path. The `telegram-all history --dump-markdown` CLI flag SHALL refuse the same paths, reading a relative path from the current directory.
+
+#### Scenario: Dump path names an agent instruction file
+
+- **WHEN** `dump_chat_to_markdown` is called with an `output_path` whose file name is one of the four, or that is a symbolic link to such a file
+- **THEN** the result has `isError: true` and names the reason, no message is read, and nothing is written
+
+##### Example: which file names are refused
+
+Paths under a scratch directory in which every parent directory exists, `kept/CLAUDE.md` is an existing file, `project/chat.md` is a symbolic link to it, and `notes/CLAUDE.md` is a directory. The outcome is the same in TDLib mode and from the local cache, and with `CHE_TELEGRAM_ALL_EXPORT_ROOT` unset or set to the scratch directory:
+
+| `output_path` | Outcome |
+| --- | --- |
+| `project/CLAUDE.md` | refused |
+| `project/CLAUDE.local.md` | refused |
+| `project/AGENTS.md` | refused |
+| `project/GEMINI.md` | refused |
+| `project/claude.md` | refused |
+| `project/Agents.md` | refused |
+| `project/AGENT` U+017F `.md` | refused |
+| `kept/CLAUDE.md` | refused, the file is unchanged |
+| `project/chat.md` | refused, the link and its target are unchanged |
+| `project/_CLAUDE.md` | not refused |
+| `project/CLAUDE-notes.md` | not refused |
+| `project/SKILL.md` | not refused |
+| `notes/CLAUDE.md/x.md` | not refused |
+
+#### Scenario: Dump from the command line to an agent instruction file
+
+- **WHEN** `telegram-all history --dump-markdown` is given a path whose file name is one of the four
+- **THEN** the command fails with the same error and writes no file
+
+##### Example: bare and relative names
+
+- **WHEN** the dump path is `CLAUDE.md`, `./agents.md` or `CLAUDE.md/`
+- **THEN** it is refused

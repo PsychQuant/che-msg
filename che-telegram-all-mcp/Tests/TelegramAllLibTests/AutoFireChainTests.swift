@@ -94,6 +94,7 @@ final class AutoFireChainTests: XCTestCase {
 
     // MARK: - WaitCode (CRITICAL: env var MUST NOT trigger auto-fire)
 
+    // spectra-scenario: telegram-auth-coordination / TELEGRAM_AUTH_CODE env var is intentionally not honored
     func testCode_neverFiresFromEnv_evenWhenAuthCodePresent() {
         // Spec: "SMS verification code is never auto-fired from environment"
         // This guards against a future regression where someone "helpfully"
@@ -210,6 +211,7 @@ final class AutoFireChainTests: XCTestCase {
                        .lookUp(.password))
     }
 
+    // spectra-scenario: telegram-auth-coordination / the Keychain is never consulted for the SMS code
     /// Spec: the Keychain is never consulted for the SMS code.
     func testPlan_codeNeverLooksUpTheKeychain() {
         XCTAssertEqual(credentialPlan(state: .waitingForCode, envPhone: nil, envPassword: nil), .nothing)
