@@ -121,11 +121,15 @@ public final class SendResultWaiter: @unchecked Sendable {
 
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async -> Void
-    /// Protects the three collections below.
+    /// Protects everything below.
     private let lock = NSLock()
-    private var stored: [SendKey: (outcome: SendOutcome, at: Date)] = [:]
+    /// How many results have been stored: what is newer than a send is told by
+    /// this and not by the clock, which can be set back.
+    private var storedCount = 0
+    private var stored: [SendKey: (outcome: SendOutcome, at: Date, number: Int)] = [:]
     private var waits: [UUID: Wait] = [:]
-    private var sends: [SendInProgress: Date] = [:]
+    /// The sends in progress, each with `storedCount` when it began.
+    private var sends: [SendInProgress: Int] = [:]
 
     public convenience init(now: @escaping @Sendable () -> Date = { Date() }) {
         self.init(now: now, sleep: { try? await Task.sleep(for: $0) })
@@ -140,20 +144,35 @@ public final class SendResultWaiter: @unchecked Sendable {
     /// Records `outcome` for `key`, unless `key` already has a result, and
     /// answers the calls it completes.
     public func record(_ outcome: SendOutcome, for key: SendKey) {
+        record([(key, outcome)])
+    }
+
+    /// Records the results of one update. Old results are looked for once and
+    /// not once per message: a deletion can name thousands, and TDLib's other
+    /// answers wait until this returns.
+    func record(_ results: [(SendKey, SendOutcome)]) {
+        guard !results.isEmpty else { return }
         let completed = lock.withLock { () -> [Wait] in
             let time = now()
             dropOldResults(at: time)
-            guard stored[key] == nil else { return [] }
-            stored[key] = (outcome, time)
-            var completed: [Wait] = []
-            for (id, var wait) in waits where wait.missing.remove(key) != nil {
-                wait.results[key] = outcome
-                waits[id] = wait.missing.isEmpty ? nil : wait
-                if wait.missing.isEmpty { completed.append(wait) }
-            }
-            return completed
+            return results.flatMap { store($0.1, for: $0.0, at: time) }
         }
         completed.forEach { $0.finish() }
+    }
+
+    /// Stores a first result and returns the calls it completes. Call with the
+    /// lock held.
+    private func store(_ outcome: SendOutcome, for key: SendKey, at time: Date) -> [Wait] {
+        guard stored[key] == nil else { return [] }
+        storedCount += 1
+        stored[key] = (outcome, time, storedCount)
+        var completed: [Wait] = []
+        for (id, var wait) in waits where wait.missing.remove(key) != nil {
+            wait.results[key] = outcome
+            waits[id] = wait.missing.isEmpty ? nil : wait
+            if wait.missing.isEmpty { completed.append(wait) }
+        }
+        return completed
     }
 
     /// The outcome of every key in `keys`, waiting at most `timeout` in all.
@@ -187,7 +206,7 @@ public final class SendResultWaiter: @unchecked Sendable {
     /// now on is dropped for its age.
     public func beginSend() -> SendInProgress {
         let send = SendInProgress()
-        lock.withLock { sends[send] = now() }
+        lock.withLock { sends[send] = storedCount }
         return send
     }
 
@@ -198,8 +217,8 @@ public final class SendResultWaiter: @unchecked Sendable {
     /// Call with the lock held.
     private func dropOldResults(at time: Date) {
         let anHourAgo = time.addingTimeInterval(-Self.unclaimedLifetime)
-        let oldestKept = min(anHourAgo, sends.values.min() ?? anHourAgo)
-        stored = stored.filter { $0.value.at >= oldestKept }
+        let beforeEverySend = sends.values.min() ?? .max
+        stored = stored.filter { $0.value.at >= anHourAgo || $0.value.number > beforeEverySend }
     }
 
     var unclaimedCount: Int { lock.withLock { stored.count } }

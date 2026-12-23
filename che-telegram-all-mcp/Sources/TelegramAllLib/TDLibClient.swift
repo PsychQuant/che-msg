@@ -203,7 +203,7 @@ public final class TDLibClient {
     /// hands a client its updates one at a time and in TDLib's order, so the
     /// results are recorded in that order too (#146).
     static func recordSendResults(in data: Data, to waiter: SendResultWaiter) {
-        for (key, outcome) in SendResultUpdate.read(data) { waiter.record(outcome, for: key) }
+        waiter.record(SendResultUpdate.read(data))
     }
 
     /// The TDLib database directory (`td.binlog`, `db.sqlite`).

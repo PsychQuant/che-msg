@@ -108,15 +108,55 @@ final class SendResultOrderTests: XCTestCase {
         }
     }
 
+    /// What a send in progress keeps does not depend on the clock, which can be
+    /// set back while files upload.
+    func testAClockSetBackDuringASendLosesNoResult() async {
+        let clock = TestClock()
+        let waiter = SendResultWaiter(now: { clock.now })
+        let send = waiter.beginSend()
+        clock.now -= 5
+        waiter.record(.sent(messageId: 5112), for: key(112))
+        clock.now += 3700
+        waiter.record(.sent(messageId: 5113), for: key(113))
+        let results = await waiter.results(for: [key(112)], timeout: .milliseconds(100))
+        XCTAssertEqual(results, [key(112): .sent(messageId: 5112)])
+        waiter.endSend(send)
+    }
+
+    /// One deletion can name thousands of messages, and TDLib's other answers
+    /// wait until it is recorded: the old results are looked for once.
+    func testALargeDeletionLooksForOldResultsOnce() {
+        let clock = TestClock()
+        let waiter = SendResultWaiter(now: { clock.reads += 1; return clock.now })
+        let ids = (1...3000).map(String.init).joined(separator: ",")
+        update(#"{"@type":"updateDeleteMessages","chat_id":42,"message_ids":[\#(ids)],"is_permanent":true,"from_cache":false}"#, to: waiter)
+        XCTAssertEqual(waiter.unclaimedCount, 3000)
+        XCTAssertEqual(clock.reads, 1)
+    }
+
+    /// TDLib's update handler records before it returns; a task there would
+    /// lose the order (#146). Without TDLib that can only be read in the source.
+    func testTheUpdateHandlerRecordsWithoutATask() throws {
+        let client = try source("TDLibClient.swift")
+        let handler = try XCTUnwrap(client.range(of: "createClient {"))
+        let call = try XCTUnwrap(client.range(of: "\n            Self.recordSendResults(in: data, to: sendResults)\n"))
+        XCTAssertLessThan(handler.lowerBound, call.lowerBound)
+        XCTAssertFalse(client[handler.lowerBound..<call.lowerBound].contains("Task"))
+    }
+
     /// `sendFiles` is a send in progress from before its first request until it
     /// has read its results; without TDLib that can only be read in the source.
     func testSendFilesIsASendInProgressUntilItHasReadItsResults() throws {
-        let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/TelegramAllLib/TDLibClient+SendFiles.swift"), encoding: .utf8)
+        let source = try source("TDLibClient+SendFiles.swift")
         let begin = try XCTUnwrap(source.range(of: "let sending = sendResults.beginSend()\n        defer { sendResults.endSend(sending) }"))
         let firstGroup = try XCTUnwrap(source.range(of: "messages = try await send(group)"))
         XCTAssertLessThan(begin.lowerBound, firstGroup.lowerBound)
+    }
+
+    private func source(_ file: String) throws -> String {
+        try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/TelegramAllLib/\(file)"), encoding: .utf8)
     }
 }
 

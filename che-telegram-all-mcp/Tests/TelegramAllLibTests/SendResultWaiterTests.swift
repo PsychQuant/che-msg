@@ -99,4 +99,6 @@ final class SendResultWaiterTests: XCTestCase {
 
 final class TestClock: @unchecked Sendable {
     var now = Date(timeIntervalSince1970: 1_000_000)
+    /// How often a test asked for the time, if it counts.
+    var reads = 0
 }
