@@ -17,7 +17,7 @@ This plugin ships **two MCP servers** — pick the right one before invoking any
 
 **If both servers are configured and the request is ambiguous, ask the user which one.** Don't silently pick.
 
-If a tool call fails with "server not connected" or similar, the corresponding server is likely disabled via the user's `disabledMcpjsonServers` setting — explain this and offer to fall back to the other server if it makes sense.
+If a tool call fails with "server not connected" or similar, the user may have switched the corresponding server off, in the `/mcp` panel (for this project) or with `deniedMcpServers` in `~/.claude/settings.json` (for every project; `/mcp` then does not list it) — explain this and offer to fall back to the other server if it makes sense.
 
 ---
 
@@ -177,5 +177,5 @@ Tool names: `mcp__plugin_che-telegram-mcp_telegram-bot__<tool>`
 |---------------|--------------|-----|
 | `Not authenticated` (telegram-all) | Auth not completed | Walk through `auth_run` flow above |
 | `FLOOD_WAIT_X` | Rate limited by Telegram | Surface the wait time to the user; retry after X seconds |
-| `Server not connected` | Server disabled in settings, or binary missing | Check `disabledMcpjsonServers` and the SessionStart hook output |
+| `Server not connected` | Server switched off, or binary missing | Check the `/mcp` panel, `deniedMcpServers` in `~/.claude/settings.json` and the SessionStart hook output |
 | Bot 401 / `Unauthorized` | Bot token wrong or revoked | Re-issue token via @BotFather and update Keychain |
