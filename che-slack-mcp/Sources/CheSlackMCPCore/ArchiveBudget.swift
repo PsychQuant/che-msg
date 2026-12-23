@@ -18,13 +18,12 @@ extension SlackToolHandler {
 /// would read and each message that needs a name not looked up yet, never
 /// inside one, and then stops the call; a message that costs no request is
 /// still written. Two things may take a call past the limit:
-/// - the names of messages already read, which are looked up all the same:
-///   a message is written only with its sender's name, so stopping before
-///   the lookup would discard the messages, and the next call would spend
-///   its budget on them again. They count as used from the moment the
-///   message is read, so only the last message or thread read goes over:
-///   by the senders of at most one thread read, and by mentioned users only
-///   up to `namesPastLimit`, because one message can mention thousands;
+/// - the names of a message or thread already read, which are looked up all
+///   the same: a message is written only with its sender's name, so stopping
+///   before the lookup would discard what was read, and the next call would
+///   spend its budget on it again. Only the last message or thread read goes
+///   over: by the senders of at most one thread read, and by mentioned users
+///   only up to `namesPastLimit`, because one message can mention thousands;
 /// - whatever comes before the call has moved the archive forward, one cut
 ///   thread included when the walk wrote no new message. Calling again with
 ///   the same arguments thus ends.
@@ -36,22 +35,24 @@ struct ArchiveRequestBudget {
 
     let limit: Int
     private(set) var used = 0
-    /// Users whose names the messages read but not yet written still need.
-    private var awaitingNames: Set<String> = []
+    /// The senders of the thread just read who are not looked up yet: kept
+    /// free of the requests mentions may use, so that a mention in an early
+    /// reply does not add to how far past the limit the call goes.
+    private var awaitingSenders: Set<String> = []
     /// Whether the call has read a message to write, or moved a thread's
     /// record in the manifest, so that the next call starts further on.
     private(set) var hasMovedForward = false
 
     init(limit: Int) { self.limit = limit }
 
-    private var left: Int { limit - used - awaitingNames.count }
+    private var left: Int { limit - used }
 
     /// Whether the call stops before what it would do next.
     var isUsedUp: Bool { hasMovedForward && left <= 0 }
 
     /// Whether another mentioned user may be looked up; if not, the mention
     /// is written as the id, as for a user Slack does not know.
-    var takesMentions: Bool { used < limit + Self.namesPastLimit }
+    var takesMentions: Bool { used + awaitingSenders.count < limit + Self.namesPastLimit }
 
     /// How many pages of a thread may be read: what is left, at least one.
     var replyPages: Int { min(SlackWebClient.repliesMaxPages, max(1, left)) }
@@ -61,12 +62,14 @@ struct ArchiveRequestBudget {
     /// Takes `movedForward` back: what was read had all been archived.
     mutating func movedNothing() { hasMovedForward = false }
 
-    /// Whether `users` holds one whose lookup is not counted yet.
-    func hasUncounted(_ users: [String]) -> Bool { !awaitingNames.isSuperset(of: users) }
+    mutating func awaitSenders(_ users: some Sequence<String>) { awaitingSenders = Set(users) }
+    func awaits(_ user: String) -> Bool { awaitingSenders.contains(user) }
 
-    /// Counts the lookup of `users` as used until `namesResolved`.
-    mutating func awaitNames(of users: [String]) { awaitingNames.formUnion(users) }
-    mutating func namesResolved() { awaitingNames = [] }
+    /// Counts the lookup of `user`'s name.
+    mutating func spendName(of user: String) {
+        awaitingSenders.remove(user)
+        spend(1)
+    }
 }
 
 extension ConversationArchiver.Summary {

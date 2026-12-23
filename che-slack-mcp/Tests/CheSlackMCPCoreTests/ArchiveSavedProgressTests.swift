@@ -122,10 +122,10 @@ struct ArchiveSavedProgressTests {
                                                 + "reads the same range again and leaves it as it is."])
     }
 
-    /// Replies fetched for the lookback window are not recorded when an
-    /// error stops the call, so the message must not promise that the next
-    /// call goes on, and neither may the description.
-    @Test("an error inside the lookback window says the range is read again; the description promises no more")
+    /// Replies fetched for the lookback window are recorded once written,
+    /// so an error on the next page leaves only the threads not read yet to
+    /// the next call.
+    @Test("an error inside the lookback window keeps the replies written before it recorded; the next call reads only the rest")
     func errorInsideWindow() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
@@ -139,8 +139,11 @@ struct ArchiveSavedProgressTests {
             call.parameters["cursor"] == nil ? current.answer(call) : Ending.otherSlackError.answer
         }, into: output)
 
-        expectError(failed.result, containing: ["(2 messages written) is kept, and calling the tool again reads the "
-                                                + "same range again and leaves it as it is."])
+        expectError(failed.result, containing: ["(2 messages written) is kept, and calling the tool again continues "
+                                                + "from there."])
+        let next = try await BudgetedArchive().call(current.answer, into: output)
+        #expect(next.complete && next.lookbackComplete && next.count("conversations.replies") == 1)
+        #expect(try BudgetedArchive.archived(output).count == 9)
         let tool = try #require(SlackToolHandler.tools.first { $0.name == ArchiveToolTests.tool })
         #expect(tool.description?.contains("the message says how many messages were written and whether the next call "
                                            + "continues from there or reads the same range again") == true)
@@ -178,11 +181,9 @@ struct ArchiveSavedProgressTests {
     }
 
     /// The messages listed before the failing thread are written, and the
-    /// parent waits for the next call; so do messages whose names cannot be
-    /// looked up any more, and the first error is the one reported.
-    @Test("an error on a thread's replies writes the messages before it when their names can be looked up",
-          arguments: [true, false])
-    func errorOnReplies(namesAnswer: Bool) async throws {
+    /// parent's replies wait for the next call.
+    @Test("an error on a thread's replies writes the messages before it")
+    func errorOnReplies() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
         let conversation = Conversation(posts: [
@@ -191,23 +192,14 @@ struct ArchiveSavedProgressTests {
         ])
 
         let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
-            switch call.method {
-            case "conversations.replies": return Ending.network.answer
-            case "users.info" where !namesAnswer: return ArchivePartialProgressTests.rateLimited
-            default: return conversation.answer(call)
-            }
+            call.method == "conversations.replies" ? Ending.network.answer : conversation.answer(call)
         }, into: output)
 
         expectError(failed.result, containing: [Ending.network.phrase])
-        if namesAnswer {
-            #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
-                "newest_ts": null, "newest_reply_ts": {},
-                "continuation": {"top_ts": "1793498700.000100", "below_ts": "1793498700.000100"}
-                """))
-        } else {
-            #expect(!text(failed.result).contains("What this call archived"))
-            #expect(!FileManager.default.fileExists(atPath: output.path), "created: \(output.listing())")
-        }
+        #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
+            "newest_ts": null, "newest_reply_ts": {},
+            "continuation": {"top_ts": "1793498700.000100", "below_ts": "1793498700.000100"}
+            """))
         let rest = try await BudgetedArchive(arguments: Self.lookback0).untilComplete(conversation.answer, into: output)
         #expect(rest.last?.complete == true)
         #expect(try Set(BudgetedArchive.archived(output)) == conversation.allTS)

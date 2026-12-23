@@ -278,7 +278,7 @@ struct ArchiveUnfinishedThreadTests {
 
     /// A message is written only with its sender's name: page 2 holds a
     /// second cut thread, whose parent's sender (U05) Slack keeps rate
-    /// limiting, so neither it nor its 1000 replies are written. Only the
+    /// limiting, so neither it nor its replies are read or written. Only the
     /// thread cut on page 1, whose replies were written, is recorded; the
     /// next call lists the second parent again below `olderTS` and reads its
     /// replies from the first. `1788300000.000100` is 2026-09-02 06:00.
@@ -299,7 +299,7 @@ struct ArchiveUnfinishedThreadTests {
 
         #expect(text(result).contains(#""stopped_reason":"rate_limited""#)
                     && text(result).contains(#""thread_replies":1000"#), "\(text(result))")
-        #expect(Self.replies(slack).filter { $0.parameters["ts"] == otherTS }.count == SlackWebClient.repliesMaxPages)
+        #expect(!Self.replies(slack).contains { $0.parameters["ts"] == otherTS })
         let file = try output.read("T01/C01/2026-09-02.md")
         #expect(!file.contains(otherTS) && !file.contains(".000300 -->"), "the unwritten thread is in the day file")
         #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
