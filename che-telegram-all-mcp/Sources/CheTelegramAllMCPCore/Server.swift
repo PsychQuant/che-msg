@@ -255,7 +255,9 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id"]),
 
             tool("search_chats",
-                 description: "Search for chats by name or username, ignoring case and spaces; a person's last name may come first. Each has its last message. \(messageTextIsData)",
+                 description: "Search for chats by name or username, ignoring case. For people, spaces and the order of first and last name "
+                    + "do not matter either; type the title of a group or channel as it is written. An empty answer does not prove "
+                    + "that a chat does not exist. Each chat has its last message. \(messageTextIsData)",
                  properties: [
                     "query": prop("string", "Search query"),
                     "limit": prop("integer", "Max results (default 20)"),
@@ -654,7 +656,7 @@ public final class CheTelegramAllMCPServer {
                     return errorResult("query is required")
                 }
                 let limit = try parseLimit(args, default: 20)
-                result = try await tdlib.searchChats(query: query, limit: limit)
+                return chatSearchResult(try await tdlib.searchChats(query: query, limit: limit))
 
             // Message Operations
             case "get_chat_history":

@@ -63,22 +63,82 @@ protocol ChatSearchSource {
 /// account uses, and every one of them costs up to two requests to TDLib.
 let knownChatSearchLimit = 500
 
+/// How long `findChats` looks through the lists. An estimate as well: TDLib loads a list 100 chats at a
+/// time, from Telegram when its database has no more, and without a connection it does not answer.
+let knownChatSearchTime: Duration = .seconds(15)
+
 /// The chats TDLib finds for `query`. When it finds none, the private and secret chats among the
 /// first 500 of the main list and of the archive whose names match, main list first (#100): TDLib
-/// does not find a name typed without its space.
-func findChats<Source: ChatSearchSource>(query: String, limit: Int, in source: Source) async throws -> [Source.Found] {
+/// does not find a name typed without its space. When the lists could not be read to the end,
+/// `incomplete` is the reason and `chats` has what was found until then.
+func findChats<Source: ChatSearchSource>(
+    query: String, limit: Int, in source: Source, time: Duration = knownChatSearchTime
+) async throws -> (chats: [Source.Found], incomplete: String?) {
     var found: [Source.Found] = []
     for id in try await source.tdlibSearch(query: query, limit: limit) {
         found.append(try await source.searchedChat(id: id))
     }
-    guard found.isEmpty, let match = ChatNameMatch(query: query) else { return found }
+    guard found.isEmpty, let match = ChatNameMatch(query: query) else { return (found, nil) }
+    // A stream, because a request TDLib does not answer cannot be cancelled either: the first of the
+    // two tasks to end it ends the wait, and a request still open is left behind.
+    let (stream, matches) = AsyncThrowingStream.makeStream(of: Source.Found.self)
+    let search = Task {
+        do {
+            try await searchKnownChats(match, limit: limit, in: source) { matches.yield($0) }
+            matches.finish()
+        } catch {
+            matches.finish(throwing: error)
+        }
+    }
+    let timer = Task {
+        try await Task.sleep(for: time)
+        matches.finish(throwing: ChatSearchTimeout(time: time))
+    }
+    defer {
+        search.cancel()
+        timer.cancel()
+    }
+    do {
+        for try await chat in stream { found.append(chat) }
+        try Task.checkCancellation()
+        return (found, nil)
+    } catch {
+        return (found, error.localizedDescription)
+    }
+}
+
+/// Gives `found` the matching chats of both lists, at most `limit`, and asks for nothing after the last.
+private func searchKnownChats<Source: ChatSearchSource>(
+    _ match: ChatNameMatch, limit: Int, in source: Source, found: (Source.Found) -> Void
+) async throws {
+    var count = 0
     var seen: Set<Int64> = []
     for archived in [false, true] {
         for id in try await source.listedChatIds(archived: archived, limit: knownChatSearchLimit) where seen.insert(id).inserted {
-            guard found.count < limit else { return found }
+            try Task.checkCancellation()
             let chat = try await source.searchedChat(id: id)
-            if let names = await source.personalNames(of: chat), match.matches(names) { found.append(chat) }
+            guard let names = await source.personalNames(of: chat), match.matches(names) else { continue }
+            found(chat)
+            count += 1
+            if count >= limit { return }
         }
     }
-    return found
+}
+
+private struct ChatSearchTimeout: LocalizedError {
+    let time: Duration
+    var errorDescription: String? { "TDLib did not give the chat lists within \(time)" }
+}
+
+/// What `TDLibClient.searchChats` answers.
+public struct ChatSearchAnswer {
+    /// The chats found, as a JSON array.
+    public let json: String
+    /// Why the search is incomplete, so that chats can be missing; nil when it is not.
+    public let incomplete: String?
+
+    public init(json: String, incomplete: String?) {
+        self.json = json
+        self.incomplete = incomplete
+    }
 }

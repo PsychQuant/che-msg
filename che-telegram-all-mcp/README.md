@@ -224,7 +224,7 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 
 A chat matches when its title, or an active username of the chat or of the person in it, contains the query. Case and spaces do not matter, and a person can be typed with the last name first: `Chen Bob`, `chenbob` and `BOBCHEN` all find a private chat with Bob Chen ([#100](https://github.com/PsychQuant/che-msg/issues/100)). One leading `@` of the query is left out when it is compared with usernames. A group's title has only the order it is written in.
 
-- **In TDLib mode** TDLib searches first, by its own rules. Only when it finds nothing does the server apply the rule above, to the private and secret chats among the first 500 chats of the main list and of the archive; groups and channels are not added there. It asks TDLib for each of those chats and its user, so a search that finds nothing takes longer. A query of only spaces gets TDLib's own answer.
+- **In TDLib mode** TDLib searches first, by its own rules. Only when it finds nothing does the server apply the rule above, to the private and secret chats among the first 500 chats of the main list and of the archive; groups and channels are not added there, so type their titles as they are written. It asks TDLib for each of those chats and its user, so a search that finds nothing takes longer, and TDLib loads a list it does not have yet from Telegram. This part therefore ends after 15 seconds; when it could not finish, because of the time or an error, the answer has the chats found until then and an extra text item starting `search: incomplete` with the reason. A query of only spaces gets TDLib's own answer.
 - **From the local cache** the rule applies to every chat the cache knows, groups and channels included, and a query that is empty or only spaces lists the main chat list. A record whose username part the reader cannot decode is still compared by title and name, and is counted under `undecodable records` in the `source: local-cache` item: when that number is not 0, a search by username can miss a chat.
 
 ### Messages (7)
@@ -245,7 +245,7 @@ An answer of `get_chat_history`, `search_messages`, `get_chats`, `search_chats`,
 
 #### History as lines
 
-`get_chat_history` answers with a JSON array by default. With `format: "lines"` the first item is one line per message, in the same order, which is about a quarter of the length for short messages ([#100](https://github.com/PsychQuant/che-msg/issues/100)):
+`get_chat_history` answers with a JSON array by default. With `format: "lines"` the first item is one line per message, in the same order, which is about a third to a half of the length for short messages ([#100](https://github.com/PsychQuant/che-msg/issues/100)):
 
 ```
 senders: {"Ada Lovelace":1001,"Bob Chen":1002}
@@ -256,7 +256,7 @@ senders: {"Ada Lovelace":1001,"Bob Chen":1002}
 
 - A line is `<id> <time> <direction> <body>`. The direction is `out` for your own messages and `in` for others; the time is `-` and the direction `?` where the local cache could not read them.
 - `utc_offset` (`+HH:MM` or `-HH:MM`, at most 18:00) is the offset the times are written in; without it, the server's current one. It is refused without `format: "lines"`, and it does not change what `since_date` and `until_date` mean.
-- In a group or supergroup, or a chat whose type is not known, received messages name their sender, and the first line, `senders:`, maps each name to its id. Two senders with the same name are written with their id, `Bob Chen (1002)`. Private chats, secret chats and channels name nobody.
+- In a group or supergroup, or a chat whose type is not known, received messages name their sender, and the first line, `senders:`, maps each name to its id. The name ends at the first `:` after the direction that no backslash escapes: people choose their own names, so a colon in one is written `\:`. The id follows a name that could be taken for another one, `Bob Chen (1002)`: two senders with the same name, and a name that holds a parenthesis or an invisible character. Letters that only look alike are not detected; the `senders:` line has the ids. Private chats, secret chats and channels name nobody.
 - A message that is not text is its label and details, as in an archive's day files but without a media link: `[photo] <caption>`, `[sticker] <emoji>`, `[contact] <name>`, `[other: messageScreenshotTaken]`.
 - A line break in a message or a name is written as `\n` and a backslash as `\\`, so a message is always one line.
 - An empty history is an empty first item. The items after the first, the source or sync note and the notice, are the same as with JSON.
