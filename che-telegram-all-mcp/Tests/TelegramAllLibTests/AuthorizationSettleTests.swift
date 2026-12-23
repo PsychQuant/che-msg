@@ -48,20 +48,25 @@ final class AuthorizationSettleTests: XCTestCase {
 
     // MARK: - Keychain lookup (PsychQuant/che-msg#49; spec example "settled by lookup status")
 
+    // spectra-scenario: telegram-auth-coordination / authorization is not settled while the Keychain lookup runs / settled by lookup status
+    // spectra-scenario: telegram-tdlib-lifecycle / First call waits for the 2FA password from the Keychain
     func testALookupInProgressIsNotSettled() {
         XCTAssertFalse(settled(.waitingForPassword, keychain: .pending))
         XCTAssertFalse(settled(.waitingForPhoneNumber, keychain: .pending))
     }
 
+    // spectra-scenario: telegram-auth-coordination / authorization is not settled while the Keychain lookup runs / settled by lookup status
     func testAFoundValueBeingSubmittedIsNotSettled() {
         XCTAssertFalse(settled(.waitingForPassword, keychain: .found))
     }
 
+    // spectra-scenario: telegram-auth-coordination / authorization is not settled while the Keychain lookup runs / settled by lookup status
     func testNoValueInTheKeychainIsSettled() {
         XCTAssertTrue(settled(.waitingForPassword, keychain: .absent))
         XCTAssertTrue(settled(.waitingForPhoneNumber, keychain: .absent))
     }
 
+    // spectra-scenario: telegram-auth-coordination / authorization is not settled while the Keychain lookup runs / settled by lookup status
     func testAFailedSubmissionOfAKeychainValueIsSettled() {
         XCTAssertTrue(settled(.waitingForPassword, error: true, keychain: .found))
     }
@@ -70,6 +75,7 @@ final class AuthorizationSettleTests: XCTestCase {
         XCTAssertFalse(settled(.waitingForPhoneNumber, phone: "+886900000000", keychain: .notNeeded))
     }
 
+    // spectra-scenario: telegram-auth-coordination / authorization is not settled while the Keychain lookup runs / settled by lookup status
     func testCodeIsSettledWhateverTheLookupSays() {
         XCTAssertTrue(settled(.waitingForCode, keychain: .notNeeded))
     }

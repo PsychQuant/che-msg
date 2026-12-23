@@ -200,24 +200,29 @@ final class AuthRunHandlerTests: XCTestCase {
                             keychainPhone: nil, keychainPassword: keychain)
     }
 
+    // spectra-scenario: telegram-auth-coordination / auth_run uses the Keychain when neither argument nor environment has the value / source precedence
     func testPhonePrecedence_callerArgumentWins() {
         XCTAssertEqual(phoneAction(arg: "+886911111111", env: "+886922222222", keychain: "+886933333333"),
                        .callSendPhone("+886911111111"))
     }
 
+    // spectra-scenario: telegram-auth-coordination / auth_run uses the Keychain when neither argument nor environment has the value / source precedence
     func testPhonePrecedence_environmentBeatsKeychain() {
         XCTAssertEqual(phoneAction(arg: nil, env: "+886922222222", keychain: "+886933333333"),
                        .callSendPhone("+886922222222"))
     }
 
+    // spectra-scenario: telegram-auth-coordination / auth_run uses the Keychain when neither argument nor environment has the value / source precedence
     func testPhonePrecedence_keychainWhenNothingElse() {
         XCTAssertEqual(phoneAction(arg: nil, env: nil, keychain: "+886933333333"), .callSendPhone("+886933333333"))
     }
 
+    // spectra-scenario: telegram-auth-coordination / auth_run uses the Keychain when neither argument nor environment has the value / source precedence
     func testPhonePrecedence_nothingAnywhereNeedsTheArgument() {
         XCTAssertEqual(phoneAction(arg: nil, env: nil, keychain: nil), .needsArgs(["phone"]))
     }
 
+    // spectra-scenario: telegram-auth-coordination / auth_run uses the Keychain when neither argument nor environment has the value / source precedence
     func testPasswordPrecedence() {
         XCTAssertEqual(passwordAction(arg: "from-arg", env: "from-env", keychain: "from-keychain"), .callSendPassword("from-arg"))
         XCTAssertEqual(passwordAction(arg: nil, env: "from-env", keychain: "from-keychain"), .callSendPassword("from-env"))

@@ -186,10 +186,7 @@ public final class TDLibClient {
         client = Self.manager.createClient { data, _ in
             // Before the client check and the full decode, so a result is
             // kept even when the rest of the update does not decode (#116).
-            let results = SendResultUpdate.read(data)
-            if !results.isEmpty {
-                Task { for (key, outcome) in results { await sendResults.record(outcome, for: key) } }
-            }
+            Self.recordSendResults(in: data, to: sendResults)
             guard let strongSelf = weakRef.value else { return }
             do {
                 let update = try decoder.decode(Update.self, from: data)
@@ -200,6 +197,13 @@ public final class TDLibClient {
         }
         auth = AuthCoordinator(credentials: credentials, requests: TDLibKitCredentialRequests(client: client))
         weakRef.value = self
+    }
+
+    /// Records the send results `data` carries before it returns. TDLibKit
+    /// hands a client its updates one at a time and in TDLib's order, so the
+    /// results are recorded in that order too (#146).
+    static func recordSendResults(in data: Data, to waiter: SendResultWaiter) {
+        waiter.record(SendResultUpdate.read(data))
     }
 
     /// The TDLib database directory (`td.binlog`, `db.sqlite`).
@@ -659,15 +663,10 @@ public final class TDLibClient {
         return toJSON(accumulated)
     }
 
-    public func searchChats(query: String, limit: Int = 20) async throws -> String {
+    public func searchChats(query: String, limit: Int = 20) async throws -> ChatSearchAnswer {
         try requireOpen(authorized: true)
-        let result = try await tdlibCall { try await openClient.searchChats(limit: limit, query: query) }
-        var chats: [[String: Any]] = []
-        for chatId in result.chatIds {
-            let chat = try await tdlibCall { try await openClient.getChat(chatId: chatId) }
-            chats.append(chatToDict(chat))
-        }
-        return toJSON(chats)
+        let found = try await findChats(query: query, limit: limit, in: self)
+        return ChatSearchAnswer(json: toJSON(found.chats.map(chatToDict)), incomplete: found.incomplete)
     }
 
     // MARK: - Message Operations
@@ -917,7 +916,7 @@ public final class TDLibClient {
             "sender": senderToDict(msg.senderId),
             "is_outgoing": msg.isOutgoing,
         ]
-        dict.merge(messageContentFields(msg.content)) { _, fromContent in fromContent }
+        dict = messageObject(dict, addingContentFields: messageContentFields(msg.content))
         if let file = mediaFileInfo(msg.content) { dict["file"] = file }
         return dict
     }
@@ -964,6 +963,12 @@ public final class TDLibClient {
 }
 
 extension TDLibClient: TDLibClosable {}
+
+/// `message`, the message's own fields, with the fields of its content. A content field never
+/// replaces one of the message's own (#123).
+internal func messageObject(_ message: [String: Any], addingContentFields fields: [String: Any]) -> [String: Any] {
+    message.merging(fields) { own, _ in own }
+}
 
 /// The `type` of a message's content and the fields that come with it: text, caption, file name,
 /// a sticker's emoji, a location's coordinates, a poll's question and options (#82). Content it does

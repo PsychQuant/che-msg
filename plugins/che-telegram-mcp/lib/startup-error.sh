@@ -1,8 +1,9 @@
 #!/bin/bash
-# The answer both che-telegram-mcp wrappers give to Claude Code's first
-# request when they stop before starting their server (#31,
-# PsychQuant/che-msg#58, #59, #67). Both wrappers in bin/ source this file;
-# each keeps its own fail_startup, because the link to its README section
+# The answer a plugin's wrapper gives to Claude Code's first request when it
+# stops before starting its server (#31, PsychQuant/che-msg#58, #59, #67). The
+# wrappers in bin/ source this file; che-telegram-mcp and che-slack-mcp each
+# carry a byte-identical copy, as of lib/download.sh (PsychQuant/che-msg#107).
+# Each wrapper keeps its own fail_startup, because the link to its README section
 # (data.docsUrl) has to sit in the wrapper next to its GITHUB_REPO, where the
 # layout test checks it.
 #

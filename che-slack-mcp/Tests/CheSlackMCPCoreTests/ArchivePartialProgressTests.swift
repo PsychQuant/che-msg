@@ -58,8 +58,29 @@ struct ArchivePartialProgressTests {
         ArchiveManifestTests.at(ArchiveManifestTests.firstRun, try await readHandler(transport).0)
     }
 
+    /// A wait over the client's longest one stops the run like retries that
+    /// ran out do, after one request, and the note does not speak of retries.
+    @Test("a Retry-After over 300 s stops the run at once, keeps what was written and reports the wait")
+    func longWaitStopsAtOnce() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let slack = Self.twoPages([ArchiveToolTests.alexPlain],
+                                  then: .response(status: 429, headers: ["Retry-After": "86400"], body: ""))
+
+        let result = await ArchiveToolTests.archive(try await Self.handler(slack), into: output, Self.lookback0)
+
+        #expect(result.isError == false, "\(text(result))")
+        for phrase in [#""complete":false"#, #""stopped_reason":"rate_limited""#, #""retry_after_seconds":86400"#,
+                       "asked for a longer wait than the 300 s the client waits before it retries, so the run stopped "
+                           + "early with 1 message written."] {
+            #expect(text(result).contains(phrase), "\(text(result))")
+        }
+        #expect(slack.methods.filter { $0 == "conversations.history" }.count == 2)
+        #expect(output.listing().contains("T01/C01/2026-11-01.md"))
+    }
+
     /// spec: "Rate limit stops a run midway". The manifest is written only
-    /// to record the continuation; its reply records stay as they were.
+    /// to record the continuation: no thread was read.
     @Test("spec: a rate limit midway keeps the day files, leaves newest_ts at 1793451600.000100, records 1793498700.000100 to continue below, not an error")
     func rateLimitStopsMidway() async throws {
         let output = TemporaryDirectory()
@@ -152,8 +173,8 @@ struct ArchivePartialProgressTests {
                    + #""lookback_complete":false,"new_messages":2,"note":"\#(Self.note("2 messages"))","#
                    + #""retry_after_seconds":30,"skipped_messages":0,"stopped_reason":"rate_limited","team_id":"T01","#
                    + #""thread_replies":0,"top_level_messages":2,"utc_offset":"+08:00"}"#)
-        #expect(slack.methods == ["conversations.history"] + Array(repeating: "conversations.replies", count: 4)
-                + ["users.info"])
+        #expect(slack.methods == ["conversations.history", "users.info"]
+                + Array(repeating: "conversations.replies", count: 4))
         #expect(output.listing() == ["T01", "T01/C01", "T01/C01/2026-11-01.md", ArchiveManifestTests.manifestPath])
         let file = try output.read("T01/C01/2026-11-01.md")
         #expect(file.contains("<!-- msg:1793498700.000100 -->") && file.contains("<!-- msg:1793498820.000200 -->"))
@@ -167,9 +188,9 @@ struct ArchivePartialProgressTests {
     }
 
     /// Conservative: a message is written only with its sender's name, so
-    /// a page whose name lookup is rate limited is not written; the pages
-    /// before it are, and the continuation stops at the oldest of them.
-    @Test("a rate limit on users.info leaves that page unwritten and keeps the pages before it")
+    /// one whose name lookup is rate limited is not written; those before
+    /// it are, and the continuation stops at the oldest of them.
+    @Test("a rate limit on users.info leaves that message unwritten and keeps the ones before it")
     func userLookupRateLimited() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
@@ -205,19 +226,17 @@ struct ArchivePartialProgressTests {
         #expect(!FileManager.default.fileExists(atPath: output.path), "created: \(output.listing())")
     }
 
-    /// Conservative: reply bookmarks stay as they were too, even for a
-    /// thread whose replies were all written before the stop, so the next
-    /// run fetches them again, writing only those not in the day files,
-    /// rather than trusting a partly written run. No top-level message was written, so there is
-    /// nothing to continue and the manifest is not written at all. The second run is 20 days after the first;
-    /// Kim's reply `1795140300.000300` is 2026-11-20 10:05.
-    @Test("a rate limit leaves the reply bookmarks as they were, even for a thread fully written before it")
-    func replyBookmarksKept() async throws {
+    /// The bookmark of a thread whose replies were written before the stop
+    /// moves to the newest one, so the next run does not fetch them again;
+    /// the newest top-level ts stays. The second run is 20 days after the
+    /// first; Kim's reply `1795140300.000300` is 2026-11-20 10:05.
+    @Test("a rate limit moves the bookmark of a thread written before it, and not the newest top-level ts")
+    func replyBookmarkOfWrittenThread() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
         let (first, _) = try await readHandler(ArchiveManifestTests.firstRunSlack())
         _ = await ArchiveToolTests.archive(ArchiveManifestTests.at(ArchiveManifestTests.firstRun, first), into: output)
-        let manifest = try output.read(ArchiveManifestTests.manifestPath)
+        let before = try ArchiveRangeTests.state(output)
         let late = "1795140300.000300"
         let parent = ArchiveManifestTests.parent(replies: 2, latest: late)
         let reply = #"{"user":"U03","text":"late answer","ts":"\#(late)","thread_ts":"1793498700.000100"}"#
@@ -239,12 +258,16 @@ struct ArchivePartialProgressTests {
         #expect(result.isError == false, "\(text(result))")
         #expect(text(result).contains(#""stopped_reason":"rate_limited""#), "\(text(result))")
         #expect(try output.read("T01/C01/2026-11-20.md").contains("<!-- msg:\(late) -->"))
-        #expect(try output.read(ArchiveManifestTests.manifestPath) == manifest)
+        let after = try ArchiveRangeTests.state(output)
+        #expect(after["newest_reply_ts"] as? NSDictionary == ["1793498700.000100": late])
+        #expect(after["newest_ts"] as? String == before["newest_ts"] as? String)
+        #expect(after["continuation"] == nil && after["unfinished_threads"] == nil)
     }
 
     /// Other Slack errors keep their behaviour: an error result. Every page
-    /// merged before the error stays written; the manifest is not written.
-    @Test("a session error on page 2 is an error result; page 1 stays written, no manifest, the lock is released")
+    /// merged before the error stays written, and the manifest records it
+    /// (`ArchiveSavedProgressTests`).
+    @Test("a session error on page 2 is an error result; page 1 stays written and recorded, the lock is released")
     func otherErrorsStayErrors() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
@@ -253,7 +276,7 @@ struct ArchivePartialProgressTests {
         let result = await ArchiveToolTests.archive(try await Self.handler(slack), into: output)
 
         expectError(result, containing: ["T01 alpha", "invalid_auth"])
-        #expect(output.listing() == ["T01", "T01/C01", "T01/C01/2026-11-01.md"])
+        #expect(output.listing() == ["T01", "T01/C01", "T01/C01/2026-11-01.md", ArchiveManifestTests.manifestPath])
         #expect(!ArchiveLockProbe.isLocked(ArchiveConcurrencyTests.conversationDir(output)))
     }
 }

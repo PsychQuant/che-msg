@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- A value JSON cannot hold (NaN, infinity, a type such as `Date`) passed to `TelegramBotAPI` is an error the caller can catch; it used to end the process ([#147](https://github.com/PsychQuant/che-msg/issues/147)). The error names the method and says the request was not sent. No MCP tool or `telegram-bot` command was found that could pass such a value. `TelegramError` has two new cases, `requestNotJSON(method:)` and `answerNotJSON`; a `switch` over it without a `default` needs them.
+- `send_location` accepts whole-number coordinates (`25`, `25.0`); it answered `latitude and longitude are required` for them ([#148](https://github.com/PsychQuant/che-msg/issues/148)).
+
 ## [0.10.0] - 2026-12-14
 
 ### Changed

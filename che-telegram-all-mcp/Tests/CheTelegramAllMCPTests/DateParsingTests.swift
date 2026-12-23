@@ -17,20 +17,15 @@ final class DateParsingTests: XCTestCase {
         XCTAssertNil(try parseISODate(""))
     }
 
+    /// The start of the day, against plain epochs: `Calendar.current` as the
+    /// oracle reads year 8 under a Japanese-calendar Region (#121). Without a
+    /// zone, the server's.
     func testParseISODateValid() throws {
-        let date = try parseISODate("2026-04-17")
-        XCTAssertNotNil(date)
-        // Should parse to start-of-day local time
-        let components = Calendar.current.dateComponents(
-            [.year, .month, .day, .hour, .minute, .second],
-            from: date!
-        )
-        XCTAssertEqual(components.year, 2026)
-        XCTAssertEqual(components.month, 4)
-        XCTAssertEqual(components.day, 17)
-        XCTAssertEqual(components.hour, 0)
-        XCTAssertEqual(components.minute, 0)
-        XCTAssertEqual(components.second, 0)
+        for c in Self.april17 {
+            let zone = try XCTUnwrap(TimeZone(identifier: c.zone))
+            XCTAssertEqual(try parseISODate("2026-04-17", timeZone: zone)?.timeIntervalSince1970, c.start, c.zone)
+        }
+        XCTAssertEqual(try XCTUnwrap(parseISODate("2026-04-17")), try parseISODate("2026-04-17", timeZone: .current))
     }
 
     func testParseISODateInvalidFormatThrows() {
@@ -52,20 +47,13 @@ final class DateParsingTests: XCTestCase {
         XCTAssertNil(try parseUntilDate(""))
     }
 
+    /// The end of the day (23:59:59), against plain epochs (#121).
     func testParseUntilDateIncludesWholeDay() throws {
-        let date = try parseUntilDate("2026-04-17")
-        XCTAssertNotNil(date)
-        // Should parse to end-of-day local time (23:59:59)
-        let components = Calendar.current.dateComponents(
-            [.year, .month, .day, .hour, .minute, .second],
-            from: date!
-        )
-        XCTAssertEqual(components.year, 2026)
-        XCTAssertEqual(components.month, 4)
-        XCTAssertEqual(components.day, 17)
-        XCTAssertEqual(components.hour, 23)
-        XCTAssertEqual(components.minute, 59)
-        XCTAssertEqual(components.second, 59)
+        for c in Self.april17 {
+            let zone = try XCTUnwrap(TimeZone(identifier: c.zone))
+            XCTAssertEqual(try parseUntilDate("2026-04-17", timeZone: zone)?.timeIntervalSince1970, c.end, c.zone)
+        }
+        XCTAssertEqual(try XCTUnwrap(parseUntilDate("2026-04-17")), try parseUntilDate("2026-04-17", timeZone: .current))
     }
 
     func testParseUntilDateInvalidFormatThrows() {
@@ -101,11 +89,7 @@ final class DateParsingTests: XCTestCase {
     /// the host's zone, instead of the zone it is given fails here whatever
     /// zone the host is in.
     func testTheDayBoundsFollowTheGivenTimeZone() throws {
-        let cases: [(zone: String, start: TimeInterval, end: TimeInterval)] = [
-            ("Asia/Taipei", 1_776_355_200, 1_776_441_599),   // 2026-04-16T16:00:00Z, 2026-04-17T15:59:59Z
-            ("UTC", 1_776_384_000, 1_776_470_399),
-        ]
-        for c in cases {
+        for c in Self.april17 {
             let zone = try XCTUnwrap(TimeZone(identifier: c.zone))
             XCTAssertEqual(try parseISODate("2026-04-17", timeZone: zone)?.timeIntervalSince1970, c.start, c.zone)
             XCTAssertEqual(try parseUntilDate("2026-04-17", timeZone: zone)?.timeIntervalSince1970, c.end, c.zone)
@@ -217,34 +201,30 @@ final class DateParsingTests: XCTestCase {
     // MARK: - Semantic contract: a message at end of `until_date` day is included
 
     func testMessageAt23_59_59IsIncluded() throws {
-        let until = try parseUntilDate("2026-04-17")!
-        // A message sent at 2026-04-17 23:59:58 should be within the bound
-        let msgDate = makeLocalDate(year: 2026, month: 4, day: 17, hour: 23, minute: 59, second: 58)
-        XCTAssertLessThanOrEqual(msgDate, until,
-                                 "message at 23:59:58 should be <= until bound")
+        for c in Self.april17 {
+            let until = try XCTUnwrap(parseUntilDate("2026-04-17", timeZone: XCTUnwrap(TimeZone(identifier: c.zone))))
+            // A message sent in the day's last second is within the bound.
+            XCTAssertLessThanOrEqual(Date(timeIntervalSince1970: c.end), until,
+                                     "\(c.zone): message at 23:59:59 should be <= until bound")
+        }
     }
 
     func testMessageAtNextDay00_00_00IsExcluded() throws {
-        let until = try parseUntilDate("2026-04-17")!
-        // A message sent at 2026-04-18 00:00:00 should be past the bound
-        let msgDate = makeLocalDate(year: 2026, month: 4, day: 18, hour: 0, minute: 0, second: 0)
-        XCTAssertGreaterThan(msgDate, until,
-                             "message at next day 00:00 should be > until bound")
+        for c in Self.april17 {
+            let until = try XCTUnwrap(parseUntilDate("2026-04-17", timeZone: XCTUnwrap(TimeZone(identifier: c.zone))))
+            // A message sent at 2026-04-18 00:00:00 is past the bound.
+            XCTAssertGreaterThan(Date(timeIntervalSince1970: c.end + 1), until,
+                                 "\(c.zone): message at next day 00:00 should be > until bound")
+        }
     }
 
-    // MARK: - Helpers
+    // MARK: - Fixtures
 
-    private func makeLocalDate(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) -> Date {
-        var components = DateComponents()
-        components.year = year
-        components.month = month
-        components.day = day
-        components.hour = hour
-        components.minute = minute
-        components.second = second
-        components.timeZone = TimeZone.current
-        return Calendar.current.date(from: components)!
-    }
+    /// 2026-04-17 from 00:00:00 to 23:59:59 in two fixed zones, as epochs.
+    private static let april17: [(zone: String, start: TimeInterval, end: TimeInterval)] = [
+        ("Asia/Taipei", 1_776_355_200, 1_776_441_599),   // 2026-04-16T16:00:00Z, 2026-04-17T15:59:59Z
+        ("UTC", 1_776_384_000, 1_776_470_399),
+    ]
 
     // MARK: - #10 C1: input truncation in DateParseError.description
 

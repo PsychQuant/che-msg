@@ -30,10 +30,10 @@
 #  10. che-slack-mcp (#114): its binary pins are among the places of test 2
 #      and reported by --expect; a missing slack-all main.swift is "not
 #      found"; the versions in the Slack README's prose are not pins; the
-#      che-slack-mcp plugin version is checked only for plugin.json and the
-#      marketplace entry agreeing (a mismatch names both, and needs no change
-#      to the che-telegram-mcp plugin version), and one that is not x.y.z is
-#      reported.
+#      che-slack-mcp plugin version is independent of the che-telegram-mcp
+#      plugin's: plugin.json and the marketplace entry agree (a mismatch names
+#      both), it is x.y.z, and its section in the plugin's CHANGELOG names X,
+#      so a new pin without a new plugin version is reported (#164).
 #  11. The wrappers' sha256 pins (#50): HEAD's pins pass without a build to
 #      compare them with; empty pins are reported (a wrapper without one
 #      downloads nothing); a pin for vX that matches
@@ -41,13 +41,14 @@
 #      another version, one that is not 64 lowercase hex digits, a pin without
 #      its version or a version without its pin, and a second assignment are
 #      each reported, and nothing else is. --require-sha256 also refuses a pin
-#      with no .build/dist/vX file to compare, and passes matching pins.
-#  12. --before-build checks the binary's places, the che-slack-mcp places
-#      and the tag, not the che-telegram-mcp plugin: that plugin, which is
-#      bumped and pinned after the build, may still pin the previous version
-#      (and the default mode reports it); a binary place that differs and an
-#      existing tag are still refused; --require-sha256 with it is a usage
-#      error.
+#      with no .build/dist/vX file to compare, and passes matching pins. The
+#      che-slack-mcp wrapper is held to the same (#107).
+#  12. --before-build checks the binary's places (the che-slack-mcp sources
+#      and CHANGELOG among them) and the tag, not the che-telegram-mcp plugin
+#      or the che-slack-mcp plugin's pins: those, bumped and pinned after the
+#      build, may still name the previous version (and the default mode
+#      reports it); a binary place that differs and an existing tag are still
+#      refused; --require-sha256 with it is a usage error.
 #
 # Usage:
 #   bash tests/release/test-check-versions.sh
@@ -80,6 +81,7 @@ FILES=(
     plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh
     plugins/che-slack-mcp/README.md
     plugins/che-slack-mcp/.claude-plugin/plugin.json
+    plugins/che-slack-mcp/CHANGELOG.md
 )
 
 FAIL=0
@@ -288,12 +290,17 @@ edit "$D" .claude-plugin/marketplace.json "json.dumps({**json.loads(s), 'plugins
 run "$D" --no-remote
 if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -qF "plugins/che-slack-mcp/.claude-plugin/plugin.json: plugin version \"${SP%.*}\" is not x.y.z"; then pass "reported"; else fail "not reported (exit $RC):"$'\n'"$OUT"; fi
 
+# spectra-scenario: slack-plugin-install / A new pin without a new plugin version / a plugin-only version
 test_case "the che-slack-mcp plugin version moves on its own (#114)"
 D=$(fresh_copy slack-plugin-bump)
 edit "$D" plugins/che-slack-mcp/.claude-plugin/plugin.json "one('\"version\": \"$SP\"', '\"version\": \"$SPB\"')"
 edit "$D" .claude-plugin/marketplace.json "json.dumps({**json.loads(s), 'plugins': [dict(p, version='$SPB') if p['name'] == 'che-slack-mcp' else p for p in json.loads(s)['plugins']]}, indent=2) + '\n'"
+run "$D" --no-remote --expect "$X" --expect-plugin "$P"
+if [ "$RC" -eq 1 ] && [ "$(crosses)" -eq 1 ] && printf '%s\n' "$OUT" | grep -qF "plugins/che-slack-mcp/CHANGELOG.md: no section ## [$SPB]"; then pass "without a CHANGELOG section: reported, and nothing else"; else fail "exit $RC:"$'\n'"$OUT"; fi
+SLACK_SECTION="lambda m: '## [$SPB] - 2026-12-23\\n\\nPins \`CheSlackMCP\` $X.\\n\\n' + m.group(0)"
+edit "$D" plugins/che-slack-mcp/CHANGELOG.md "re.sub('(?m)^' + re.escape('## [$SP]'), $SLACK_SECTION, s, count=1)"
 run "$D" --no-remote
-if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -qF "che-slack-mcp plugin $SPB"; then pass "plugin.json and the marketplace agree: exit 0"; else fail "exit $RC:"$'\n'"$OUT"; fi
+if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -qF "che-slack-mcp plugin $SPB"; then pass "plugin.json and the marketplace agree, and the section names $X: exit 0"; else fail "exit $RC:"$'\n'"$OUT"; fi
 
 test_case "git ls-remote prints a warning on stderr"
 D=$(fresh_copy ls-remote-warning)
@@ -335,8 +342,10 @@ if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -q "cannot create a temporary 
 # ----------------------------------------------------------- sha256 pins (#50)
 ALLW=plugins/che-telegram-mcp/bin/che-telegram-all-mcp-wrapper.sh
 BOTW=plugins/che-telegram-mcp/bin/che-telegram-bot-mcp-wrapper.sh
+SLACKW=plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh
 HEX_A=$(printf '%064d' 0 | tr 0 a)
 HEX_B=$(printf '%064d' 0 | tr 0 b)
+HEX_C=$(printf '%064d' 0 | tr 0 c)
 # set_pin <dir> <wrapper> <pin version> <pin>: sets both lines, whatever HEAD
 # has in them (either may be empty).
 set_pin() {
@@ -375,9 +384,11 @@ if printf '%s\n' "$OUT" | grep -q 'che-telegram-all-mcp-wrapper.sh: SHA256_PIN i
 test_case "sha256 pins for v$X matching .build/dist/v$X"
 D=$(fresh_copy pin-match); set_pin "$D" "$ALLW" "$X" "$HEX_A"; set_pin "$D" "$BOTW" "$X" "$HEX_B"
 dist "$D" CheTelegramAllMCP "$HEX_A"; dist "$D" CheTelegramBotMCP "$HEX_B"
+set_pin "$D" "$SLACKW" "$X" "$HEX_C"; dist "$D" CheSlackMCP "$HEX_C"
 run "$D" --no-remote
 if [ "$RC" -eq 0 ]; then pass "exit 0"; else fail "exit $RC:"$'\n'"$OUT"; fi
 if printf '%s\n' "$OUT" | grep -qF "SHA256_PIN matches .build/dist/v$X/CheTelegramBotMCP.sha256"; then pass "says the pin matches the build"; else fail "no match line:"$'\n'"$OUT"; fi
+if printf '%s\n' "$OUT" | grep -qF "SHA256_PIN matches .build/dist/v$X/CheSlackMCP.sha256"; then pass "says it of the Slack wrapper too (#107)"; else fail "no match line for CheSlackMCP:"$'\n'"$OUT"; fi
 run "$D" --no-remote --require-sha256
 if [ "$RC" -eq 0 ]; then pass "--require-sha256: exit 0"; else fail "--require-sha256: exit $RC:"$'\n'"$OUT"; fi
 
@@ -410,13 +421,52 @@ run "$D" --no-remote --expect "$X" --expect-plugin "$P"
 expect_one "che-telegram-all-mcp-wrapper.sh: SHA256_PIN must be assigned once"
 
 test_case "--require-sha256"
-D=$(fresh_copy pin-require-empty); set_pin "$D" "$ALLW" "" ""; set_pin "$D" "$BOTW" "" ""
+D=$(fresh_copy pin-require-empty); for w in "$ALLW" "$BOTW" "$SLACKW"; do set_pin "$D" "$w" "" ""; done
 run "$D" --no-remote --require-sha256
-if [ "$RC" -eq 1 ] && [ "$(crosses)" -eq 2 ]; then pass "empty pins: exit 1, both wrappers reported"; else fail "empty pins: exit $RC:"$'\n'"$OUT"; fi
+if [ "$RC" -eq 1 ] && [ "$(crosses)" -eq 3 ]; then pass "empty pins: exit 1, all three wrappers reported"; else fail "empty pins: exit $RC:"$'\n'"$OUT"; fi
 if printf '%s\n' "$OUT" | grep -qF "che-telegram-bot-mcp-wrapper.sh: SHA256_PIN is not set"; then pass "says the pin is not set"; else fail "no not-set report:"$'\n'"$OUT"; fi
 D=$(fresh_copy pin-nodist); set_pin "$D" "$ALLW" "$X" "$HEX_A"; set_pin "$D" "$BOTW" "$X" "$HEX_B"
 run "$D" --no-remote --require-sha256
 if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -qF ".build/dist/v$X/CheTelegramAllMCP.sha256 not found"; then pass "no build to compare with: refused"; else fail "no build: exit $RC:"$'\n'"$OUT"; fi
+
+# spectra-scenario: slack-plugin-install / The Slack wrapper has no pin / the Slack pin is empty
+test_case "the Slack wrapper's sha256 pin not set (#107)"
+D=$(fresh_copy slack-pin-empty); set_pin "$D" "$SLACKW" "" ""
+run "$D" --no-tag-check --expect "$X" --expect-plugin "$P"
+expect_one "che-slack-mcp-wrapper.sh: SHA256_PIN is not set"
+
+test_case "the Slack wrapper's sha256 pin wrong (#107)"
+D=$(fresh_copy slack-pin-mismatch); set_pin "$D" "$SLACKW" "$X" "$HEX_A"; dist "$D" CheSlackMCP "$HEX_B"
+run "$D" --no-remote --expect "$X" --expect-plugin "$P"
+expect_one "che-slack-mcp-wrapper.sh: SHA256_PIN does not match .build/dist/v$X/CheSlackMCP.sha256"
+D=$(fresh_copy slack-pin-other); set_pin "$D" "$SLACKW" "$B" "$HEX_A"
+run "$D" --no-remote --expect "$X" --expect-plugin "$P"
+expect_one "che-slack-mcp-wrapper.sh: SHA256_PIN is for v$B, expected $X"
+D=$(fresh_copy slack-pin-nodist)
+dist "$D" CheTelegramAllMCP "$HEX_A"; set_pin "$D" "$ALLW" "$X" "$HEX_A"
+dist "$D" CheTelegramBotMCP "$HEX_B"; set_pin "$D" "$BOTW" "$X" "$HEX_B"
+run "$D" --no-remote --expect "$X" --expect-plugin "$P" --require-sha256
+expect_one ".build/dist/v$X/CheSlackMCP.sha256 not found"
+
+# Installed users get a new pin only with a new plugin version. Everything is
+# bumped to $B here except that version, as step 8 of RELEASING.md warns.
+# spectra-scenario: slack-plugin-install / A new pin without a new plugin version / the pin moved and the plugin version did not
+test_case "a new Slack pin without a new che-slack-mcp plugin version (#164)"
+D=$(fresh_copy slack-plugin-not-bumped)
+# Every other place that names $X as a pin; the Slack plugin's CHANGELOG stays.
+for f in "${FILES[@]}"; do
+    case "$f" in plugins/che-slack-mcp/CHANGELOG.md) continue ;; esac
+    grep -qF -- "$X" "$D/$f" && edit "$D" "$f" "s.replace('$X', '$B')"
+done
+for w in "$ALLW" "$BOTW" "$SLACKW"; do set_pin "$D" "$w" "$B" "$HEX_A"; done
+mkdir -p "$D/.build/dist/v$B"
+for b in CheTelegramAllMCP CheTelegramBotMCP CheSlackMCP; do printf '%s\n' "$HEX_A" > "$D/.build/dist/v$B/$b.sha256"; done
+run "$D" --no-remote --require-sha256
+expect_one "plugins/che-slack-mcp/CHANGELOG.md: section ## [$SP] does not mention $B"
+if printf '%s\n' "$OUT" | grep '^✗' | grep -qF "raise the che-slack-mcp plugin version"; then pass "says what to do"; else fail "no advice:"$'\n'"$OUT"; fi
+edit "$D" plugins/che-slack-mcp/CHANGELOG.md "s.replace('## [Unreleased]', '## [Unreleased]\\n\\nThe wrapper pins $B.', 1)"
+run "$D" --no-remote --require-sha256
+expect_one "plugins/che-slack-mcp/CHANGELOG.md: section ## [$SP] does not mention $B"
 
 # ------------------------------------------------------ before the build (#50)
 test_case "--before-build: HEAD"
@@ -436,11 +486,36 @@ if [ "$RC" -eq 0 ]; then pass "not reported (exit 0)"; else fail "exit $RC:"$'\n
 run "$D" --no-remote --expect "$X"
 if [ "$RC" -eq 1 ] && [ "$(crosses)" -ge 5 ]; then pass "the default mode reports the plugin ($(crosses) problems)"; else fail "default mode: exit $RC:"$'\n'"$(printf '%s\n' "$OUT" | grep '^✗')"; fi
 
+# spectra-scenario: slack-plugin-install / Before the build / the plugin still pins the previous version
+test_case "--before-build: the binaries are bumped, both plugins still pin the previous version (#107)"
+D=$(fresh_copy before-build-bumped)
+edit "$D" che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/CLIBootstrap.swift "one('version = \"$X\"', 'version = \"$B\"')"
+edit "$D" che-telegram-bot-mcp/Sources/CheTelegramBotMCPCore/Server.swift "one('version: \"$X\"', 'version: \"$B\"')"
+edit "$D" che-slack-mcp/Sources/CheSlackMCPCore/Server.swift "one('version = \"$X\"', 'version = \"$B\"')"
+edit "$D" che-slack-mcp/Sources/slack-all/main.swift "one('version: \"$X\"', 'version: \"$B\"')"
+for f in che-telegram-all-mcp/mcpb/manifest.json che-telegram-bot-mcp/mcpb/manifest.json; do
+    edit "$D" "$f" "one('\"version\": \"$X\"', '\"version\": \"$B\"')"
+done
+for f in che-telegram-all-mcp/CHANGELOG.md che-telegram-bot-mcp/CHANGELOG.md che-slack-mcp/CHANGELOG.md; do
+    edit "$D" "$f" "one('## [$X]', '## [$B]')"
+done
+run "$D" --no-remote --before-build
+if [ "$RC" -eq 0 ]; then pass "exit 0"; else fail "exit $RC:"$'\n'"$(printf '%s\n' "$OUT" | grep '^✗')"; fi
+if printf '%s\n' "$OUT" | grep -q 'che-slack-mcp plugin.*not checked'; then pass "says the che-slack-mcp plugin is not checked"; else fail "no such line:"$'\n'"$OUT"; fi
+run "$D" --no-remote
+for want in "che-slack-mcp-wrapper.sh: DESIRED_VERSION is $X, expected $B" "che-slack-mcp-wrapper.sh: SHA256_PIN is for v$X, expected $B" "download URL (CheSlackMCP) is $X"; do
+    if [ "$RC" -eq 1 ] && printf '%s\n' "$OUT" | grep -qF -- "$want"; then pass "the default mode reports: $want"; else fail "the default mode does not report '$want' (exit $RC)"; fi
+done
+
 test_case "--before-build: a binary place that differs"
 D=$(fresh_copy before-build-binary)
 edit "$D" che-telegram-bot-mcp/mcpb/manifest.json "one('\"version\": \"$X\"', '\"version\": \"$B\"')"
 run "$D" --no-remote --before-build --expect "$X"
 expect_one "che-telegram-bot-mcp/mcpb/manifest.json: version is $B"
+D=$(fresh_copy before-build-slack)
+edit "$D" che-slack-mcp/Sources/CheSlackMCPCore/Server.swift "one('version = \"$X\"', 'version = \"$B\"')"
+run "$D" --no-remote --before-build --expect "$X"
+expect_one "CheSlackMCPServer.version is $B"
 
 test_case "--before-build: tag v$X exists"
 D=$(fresh_copy before-build-tag); git -C "$D" tag "v$X"

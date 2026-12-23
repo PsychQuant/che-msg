@@ -14,36 +14,72 @@ struct ImportCandidate: Sendable, CustomStringConvertible, CustomDebugStringConv
     }
 }
 
-/// Reading what the user copied. Every error is a fixed phrase: nothing read
-/// from the clipboard is ever quoted.
-enum ClipboardImport {
-    private struct Entry: Decodable {
-        let id: String
-        let domain: String
-        let name: String
-        let token: String
-        let user_id: String
-    }
+/// The workspace list of the first clipboard read.
+struct ClipboardWorkspaces: Sendable {
+    /// The complete workspaces, in the order copied; at least one.
+    let candidates: [ImportCandidate]
+    /// How many incomplete ones were left out.
+    let skipped: Int
+    /// The fields missing from, or not a string in, at least one of those.
+    let missingFields: Set<WorkspaceEntry.Field>
+    /// Scrubs every token in the list, a skipped workspace's included.
+    let redaction: Redaction
 
-    /// The workspaces in the first read: a non-empty JSON array of objects
-    /// with string `id`, `domain`, `name`, `token` and `user_id` (other keys
-    /// are ignored). Anything else, including an empty array, throws.
-    static func candidates(from text: String?) throws -> [ImportCandidate] {
-        let again = " Nothing was imported; run slack-all auth import again and paste the command into the console of app.slack.com."
+    /// What the user is told about the skipped workspaces: their number and
+    /// the names of the missing fields, never a value; nil when none was.
+    var skippedLine: String? {
+        guard skipped > 0 else { return nil }
+        return "Skipped \(skipped == 1 ? "1 workspace" : "\(skipped) workspaces") in which one or more of these was "
+            + "missing or not a string: \(ClipboardImport.names(of: missingFields))."
+    }
+}
+
+/// Reading what the user copied. Every error is a fixed phrase, with at most
+/// a number and the names of the fields: nothing read from the
+/// clipboard is ever quoted.
+enum ClipboardImport {
+    /// The workspaces in the first read: a JSON array in which at least one
+    /// element is an object with string `id`, `domain`, `name` and `token`
+    /// (`user_id` may be missing; other keys are ignored). Incomplete
+    /// elements are left out and counted.
+    ///
+    /// - Throws: `SlackAuthCommandError`, a different one for no text, text
+    ///   that is not JSON, JSON that is not an array, an empty array, and an
+    ///   array without a complete element.
+    static func workspaces(from text: String?) throws -> ClipboardWorkspaces {
+        let again = " Nothing was imported; run slack-all auth import again and paste the command into the "
+            + "JavaScript console of app.slack.com."
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw SlackAuthCommandError("The clipboard holds no text." + again)
         }
-        guard let entries = try? JSONDecoder().decode([Entry].self, from: Data(text.utf8)) else {
-            throw SlackAuthCommandError("The clipboard does not hold the workspace list from the console command "
-                + "(a JSON array of objects with string id, domain, name, token and user_id)." + again)
+        let entries: [WorkspaceEntry]
+        do {
+            // An element that is null decodes to an entry with nothing in it.
+            entries = try JSONDecoder().decode([WorkspaceEntry].self, from: Data(text.utf8))
+        } catch DecodingError.dataCorrupted {
+            throw SlackAuthCommandError("The text on the clipboard is not JSON, so it is not the workspace list from the "
+                + "console command. It may be something you copied earlier: when the command fails in the console, "
+                + "the clipboard stays as it was." + again)
+        } catch {
+            throw SlackAuthCommandError("The clipboard holds text that is JSON but not a list, so it is not the workspace "
+                + "list from the console command." + again)
         }
         guard !entries.isEmpty else {
             throw SlackAuthCommandError("The clipboard holds an empty workspace list: no workspace is signed in on app.slack.com." + again)
         }
-        return entries.map {
-            ImportCandidate(workspace: SlackWorkspace(teamID: $0.id, domain: $0.domain, name: $0.name, userID: $0.user_id),
-                            token: $0.token)
+        let candidates = entries.compactMap(\.candidate)
+        let missing = entries.reduce(into: Set<WorkspaceEntry.Field>()) { $0.formUnion($1.missingFields) }
+        guard !candidates.isEmpty else {
+            throw SlackAuthCommandError("No workspace in the list on the clipboard is complete (\(entries.count) read); "
+                + "missing or not a string: \(names(of: missing))." + again)
         }
+        return ClipboardWorkspaces(candidates: candidates, skipped: entries.count - candidates.count, missingFields: missing,
+                                   redaction: Redaction(secrets: entries.compactMap(\.token)))
+    }
+
+    /// `fields` by the names the console command gives them, in its order.
+    static func names(of fields: Set<WorkspaceEntry.Field>) -> String {
+        WorkspaceEntry.Field.allCases.filter(fields.contains).map(\.rawValue).joined(separator: ", ")
     }
 
     /// The `d` cookie value in the second read, without surrounding

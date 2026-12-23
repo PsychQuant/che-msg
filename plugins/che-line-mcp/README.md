@@ -1,0 +1,35 @@
+# che-line-mcp
+
+這個 Claude Code 外掛以 stdio 啟動本機的 `CheLineMCP --exports`。啟動時不要求權限、不下載程式、不操作 LINE。
+
+## 從本機壓縮檔使用
+
+解壓縮後，從包含 `che-line-mcp` 資料夾的位置執行下列指令。壓縮檔適用於檔名標示的處理器架構，不包含任何聊天室資料。
+
+```sh
+./che-line-mcp/server/CheLineMCP --setup
+./che-line-mcp/server/CheLineMCP --check-accessibility
+claude --plugin-dir ./che-line-mcp
+```
+
+## 從 che-msg 專案使用
+
+在專案根目錄執行建置和一次性的權限設定。macOS 27.3 起只要求控制 LINE。請在相同的執行環境核對權限。
+
+```sh
+(cd che-line-mcp && swift build -c release --disable-automatic-resolution)
+che-line-mcp/.build/release/CheLineMCP --setup
+che-line-mcp/.build/release/CheLineMCP --check-accessibility
+claude --plugin-dir ./plugins/che-line-mcp
+```
+
+啟動程式依序尋找主機以 `CHE_LINE_MCP_BINARY` 設定的絕對路徑、外掛內的 `server/CheLineMCP`、同一份 che-msg 專案的正式版執行檔、`~/.local/bin/CheLineMCP`。需使用相同版本的執行檔。開發版尚未上傳遠端市集。
+
+## 六項工具
+
+- `download_chat_history` 只擷取已載入的片段。傳入 `{"chat_title":"讀書會"}` 指定完整名稱，必要時切到該聊天室，擷取後嘗試還原。也可傳入 `{}` 使用唯一開啟的聊天室。**切換可能觸發已讀。**
+- `get_chats`、`get_chat`、`search_chats`、`get_chat_history`、`search_messages` 只讀取本機已保存的資料。查詢內容會傳給呼叫工具的用戶端。
+
+LINE 須保持在背景，且視窗未隱藏或縮小。工具不會使用滑鼠、送按鍵或打開儲存視窗。無法唯一核對對話或內容不足時會明確回報限制，不保證完整歷史。原生資料庫直讀與較早的 `che-archive-lines` 外掛均不會作為備援。
+
+若是從原始碼建置，請參閱專案的 `che-line-mcp/README.md`。自訂來源可直接用 `CheLineMCP --exports /絕對路徑/chat.txt` 啟動唯讀模式。

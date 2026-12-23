@@ -21,7 +21,13 @@ struct ArchiveToolTests {
     /// and users.info from `names`.
     static func slack(history: String, replies: String = ArchiveFake.replies([]),
                       names: [String: String] = ["U02": "Alex"]) -> MethodTransport {
-        MethodTransport { call in
+        MethodTransport(responder(history: history, replies: replies, names: names))
+    }
+
+    /// The answers of `slack`, for a test that makes its own transport.
+    static func responder(history: String, replies: String = ArchiveFake.replies([]),
+                          names: [String: String] = ["U02": "Alex"]) -> MethodTransport.Responder {
+        { call in
             switch call.method {
             case "conversations.history": return .body(history)
             case "conversations.replies": return .body(replies)
@@ -60,9 +66,9 @@ struct ArchiveToolTests {
         #expect(try output.mode("T01/C01/2026-11-01.md") == 0o600)
         #expect(transport.calls.map(\.description) == [
             "conversations.history [(key: \"channel\", value: \"C01\"), (key: \"limit\", value: \"200\")]",
+            "users.info [(key: \"user\", value: \"U02\")]",
             "conversations.replies [(key: \"channel\", value: \"C01\"), (key: \"limit\", value: \"200\"), "
                 + "(key: \"ts\", value: \"1793498700.000100\")]",
-            "users.info [(key: \"user\", value: \"U02\")]",
         ])
     }
 
@@ -212,9 +218,9 @@ struct ArchiveToolTests {
         #expect(!file.contains("<!-- msg:1793498700.000100 -->"))
     }
 
-    /// spec: "When utc_offset is absent, the server's local offset at the
-    /// time of the call SHALL be used."
-    @Test("without utc_offset the server's offset is used for the frontmatter, the times and since_date")
+    /// spec: when `utc_offset` is absent and there is no day file yet, the
+    /// server's local offset at the time of the call is used.
+    @Test("without utc_offset a first archive uses the server's offset for the frontmatter, the times and since_date")
     func localOffset() async throws {
         let transport = Self.slack(history: ArchiveFake.history([Self.alexPlain]))
         var (handler, _) = try await readHandler(transport)

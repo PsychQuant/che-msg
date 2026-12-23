@@ -79,6 +79,7 @@ fail_startup() {
 # holds version_at_least and read_version_record, which the decision below
 # uses.
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)"
+DOWNLOAD_PLUGIN="che-telegram-mcp"   # names lib/download.sh's files, messages and wait variable
 if [[ -z "$PLUGIN_ROOT" ]] || ! source "$PLUGIN_ROOT/lib/startup-error.sh" || ! source "$PLUGIN_ROOT/lib/download.sh"; then
     echo "$BINARY_NAME: ERROR — the plugin's lib/ files cannot be read; reinstall the che-telegram-mcp plugin" >&2
     fail_startup "The che-telegram-mcp plugin is incomplete: its lib/startup-error.sh or lib/download.sh cannot be read. Reinstall the plugin, then reconnect with /mcp."

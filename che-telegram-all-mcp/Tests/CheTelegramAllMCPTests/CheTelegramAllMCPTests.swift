@@ -11,6 +11,26 @@ final class CheTelegramAllMCPTests: XCTestCase {
         XCTAssertEqual(tools.count, 32)
     }
 
+    /// The READMEs and the plugin's two descriptions state how many tools the
+    /// server has; each must say the number it registers (the package README
+    /// and both descriptions said 30 after #116 made it 32; #160).
+    func testDocumentsStateTheNumberOfRegisteredTools() throws {
+        let repository = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let count = CheTelegramAllMCPServer.defineTools().count
+        for (file, statement) in [
+            ("che-telegram-all-mcp/README.md", "# MCP Server (\(count) tools + dispatch)"),
+            ("README.md", "CheTelegramAllMCP/          #   MCP Server (\(count) tools)"),
+            ("plugins/che-telegram-mcp/README.md", "### `telegram-all` (Personal Account, TDLib) — \(count) tools"),
+            ("plugins/che-telegram-mcp/.claude-plugin/plugin.json", "telegram-all \(count) 個工具"),
+            (".claude-plugin/marketplace.json", "telegram-all \(count) 個工具"),
+        ] {
+            let text = try String(contentsOf: repository.appendingPathComponent(file), encoding: .utf8)
+            XCTAssertTrue(text.contains(statement), "\(file) does not say: \(statement)")
+        }
+    }
+
     func testAllExpectedToolsExist() {
         let tools = CheTelegramAllMCPServer.defineTools()
         let names = Set(tools.map(\.name))
@@ -50,6 +70,16 @@ final class CheTelegramAllMCPTests: XCTestCase {
                 (tool.description ?? "").isEmpty,
                 "\(tool.name) missing description"
             )
+        }
+    }
+
+    // spectra-scenario: telegram-history-export / Tool list names the field / both reading tools describe content_type
+    func testReadingToolsDescribeContentType() throws {
+        for name in ["get_chat_history", "search_messages"] {
+            let tool = try XCTUnwrap(CheTelegramAllMCPServer.defineTools().first { $0.name == name })
+            let description = try XCTUnwrap(tool.description)
+            XCTAssertTrue(description.contains("content_type"), description)
+            XCTAssertTrue(description.contains("type other"), description)
         }
     }
 

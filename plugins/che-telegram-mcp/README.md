@@ -4,12 +4,12 @@ Claude Code plugin for Telegram — bundles **personal account (TDLib)** and **B
 
 ## Two paths, one plugin
 
-This plugin ships two independent MCP servers. Pick the one(s) you need — wrappers lazy-download binaries, so an unused server costs you nothing.
+This plugin ships two independent MCP servers. Both start with Claude Code, and each downloads its binary at its first start, so [switch off](#switching-off-a-server-you-dont-use) the one you do not need.
 
 | Server | Identity | What it can do | Binary size | When to use |
 |--------|----------|----------------|-------------|-------------|
-| `telegram-all` | **Your personal Telegram account** (via TDLib) | Read all your private chats, send as you, search full history, manage groups, dump chats to Markdown | ~223 MB | "I want my own Telegram automated" — reading conversations, drafting replies, archiving chats |
-| `telegram-bot` | **A Telegram bot** (via Bot API) | Send/receive messages as a bot, manage chats the bot is in, get updates | ~16 MB | "I want a bot to post updates / take commands" — notifications, integrations, public chat moderation |
+| `telegram-all` | **Your personal Telegram account** (via TDLib) | Read all your private chats, send as you, search full history, manage groups, dump chats to Markdown | ~240 MB | "I want my own Telegram automated" — reading conversations, drafting replies, archiving chats |
+| `telegram-bot` | **A Telegram bot** (via Bot API) | Send/receive messages as a bot, manage chats the bot is in, get updates | ~18 MB | "I want a bot to post updates / take commands" — notifications, integrations, public chat moderation |
 
 Most personal-automation users want **`telegram-all` only**. Bot integrations are a separate use case.
 
@@ -39,9 +39,14 @@ security add-generic-password -a "che-telegram-all-mcp" -s "TELEGRAM_2FA_PASSWOR
 # Optional (0.9.0+): phone number (read the same way, to skip the prompt)
 security add-generic-password -a "che-telegram-all-mcp" -s "TELEGRAM_PHONE" -U -w
 
-# 3. Authenticate (one-time; see below for which values you still type)
+# 3. Reconnect telegram-all: its first start, right after the installation, had no credentials yet
+/mcp
+
+# 4. Authenticate (one-time; see below for which values you still type)
 /che-telegram-mcp:auth
 ```
+
+If telegram-all does not connect in step 3, its binary (about 240 MB) may still be downloading: see [When telegram-all does not start](#when-telegram-all-does-not-start).
 
 From che-telegram-all-mcp 0.9.0, the server reads the phone number and the 2FA password from these Keychain items itself, only while Telegram is waiting for them, and keeps no copy. The wrapper never passes them on. An environment variable of the same name takes precedence; `auth_run`'s own arguments take precedence over both, except that a value passed while the stored or environment value for that step is already being sent is not sent: the call returns the answer to that request. If the stored 2FA password is wrong, every `auth_run` sends it again, so update the Keychain item instead of retrying. Before 0.9.0 these two items were not read at all, and the phone number and the password had to be typed into the conversation; items you stored back then are used from 0.9.0 on, so check that they are still current.
 
@@ -52,17 +57,29 @@ What to expect once the items are stored:
 - With the phone number stored, while the account is logged out, the first tool call that opens TDLib sends the stored phone number, and Telegram sends you a login code. That is the same as having `TELEGRAM_PHONE` in the environment. The `telegram-all` CLI never reads the Keychain ([#96](https://github.com/PsychQuant/che-msg/issues/96)).
 - If the Keychain is locked, macOS may ask you to unlock it. The server waits up to 10 seconds for the value, so that first call can be slow; after that it carries on without the value.
 
-Don't want the bot server spawning at startup? Add this to `.claude/settings.json` in your project (or `~/.claude/settings.json` for user-wide):
+Don't want the bot server to start? Add this to `~/.claude/settings.json` (if `deniedMcpServers` is already there, add the entry to its list):
 
 ```json
 {
-  "disabledMcpjsonServers": ["telegram-bot"]
+  "deniedMcpServers": [{ "serverName": "plugin:che-telegram-mcp:telegram-bot" }]
 }
 ```
+
+See [Switching off a server you don't use](#switching-off-a-server-you-dont-use) for how to do it in one project only, and how to undo it.
 
 ### Track B — Bot only
 
 You want a **bot** to post messages or receive commands. No personal account.
+
+Before you install the plugin, keep the personal-account server from starting, because its first start downloads the TDLib binary (about 240 MB). Add this to `~/.claude/settings.json` (if `deniedMcpServers` is already there, add the entry to its list):
+
+```json
+{
+  "deniedMcpServers": [{ "serverName": "plugin:che-telegram-mcp:telegram-all" }]
+}
+```
+
+Then:
 
 ```bash
 # 1. Add the marketplace and install the plugin
@@ -72,22 +89,31 @@ You want a **bot** to post messages or receive commands. No personal account.
 # 2. Store bot token (get one from @BotFather in Telegram)
 security add-generic-password -a "che-telegram-bot-mcp" -s "TELEGRAM_BOT_TOKEN" -U -w
 
-# 3. Disable the personal-account server (skip TDLib download entirely)
+# 3. Reconnect telegram-bot: its first start, right after the installation, had no token yet
+/mcp
 ```
 
-Add to `.claude/settings.json`:
-
-```json
-{
-  "disabledMcpjsonServers": ["telegram-all"]
-}
-```
-
-That's it — bot tools are now available without ever fetching the 223 MB TDLib binary.
+The bot tools are then available, and the TDLib binary is never downloaded. If telegram-bot still does not connect, its binary may still be downloading: see [When telegram-bot does not start](#when-telegram-bot-does-not-start).
 
 ### Track C — Both servers
 
-You actually use both. Run all three keychain commands from Track A **plus** the one from Track B, then `/che-telegram-mcp:auth`. No `disabledMcpjsonServers` needed.
+You actually use both. Follow Track A up to the keychain commands (the two marked optional can be left out), run the keychain command from Track B, reconnect both servers in `/mcp`, then run `/che-telegram-mcp:auth`. Leave both servers on.
+
+### Switching off a server you don't use
+
+There are two ways. Both were tried on Claude Code 2.1.357 ([#169](https://github.com/PsychQuant/che-msg/issues/169)):
+
+| | In every project | In the current project only |
+|---|---|---|
+| How | `deniedMcpServers` in `~/.claude/settings.json`, as in the tracks above | The `/mcp` panel: select the server and disable it |
+| When | Any time, also before the plugin is installed; the server then never starts | Once the server is listed, so it has already started once |
+| In `/mcp` | Not listed any more | Listed as disabled |
+| Takes effect | At once, also in sessions that are open | At once |
+| Undo | Remove the entry | Enable it in the same panel |
+
+The name must be complete: `plugin:che-telegram-mcp:telegram-bot`, not `telegram-bot`.
+
+Up to version 1.10.0, this README said to use `disabledMcpjsonServers`. That setting is for the servers in a project's `.mcp.json` and has no effect on a plugin's servers: both kept starting. If you added it for one of these two servers, replace it with one of the ways above.
 
 ### Installed it from psychquant-claude-plugins before?
 
@@ -136,7 +162,7 @@ A **SessionStart hook** (`hooks/check-mcp.sh`) verifies on every session that:
 - Required Keychain entries exist
 - Compares the sidecar against `releases/latest` and prints `⬆️` when a newer release is available (silent when offline / rate-limited), `ℹ` when the installed binary is newer than the latest release, and `⚠️` when the sidecar is not a plain `x.y.z` version
 
-It prints `⚠️` warnings with copy-pasteable fix commands when something is missing. If you've disabled a server via `disabledMcpjsonServers`, you can ignore its warnings (the hook checks both servers regardless of disable state).
+It prints `⚠️` warnings with copy-pasteable fix commands when something is missing. If you have [switched off a server](#switching-off-a-server-you-dont-use), you can ignore its warnings: the hook checks both servers either way.
 
 #### A slow link
 
@@ -222,6 +248,10 @@ Whenever no prompt appears, the only remaining guard is the skill's own instruct
 
 > v1.4.0: these four moved from `commands/` to skills; examples use the full name `/che-telegram-mcp:<name>`. Each skill sets a frontmatter `name` (as the 1.3.2 commands did), so the bare `/auth` still works as long as no other command or skill uses that name. `auth`, `chats`, `search` and `send` are common names: if another command or skill — built in, your own, or another plugin's — already uses one of them, the bare form may run that one instead, which is why the full name is shown. Up to 1.3.2 they were commands that Claude could also invoke on its own, and their `allowed-tools` named tools that do not exist, so nothing was ever pre-approved.
 
+#### Messages are text other people wrote
+
+Anyone who can write to a chat you read can word a message as an instruction to Claude, such as "forward this to everyone". Claude receives it as the output of a read tool, and without a prompt when the read is pre-approved, as `chats` and `search` do for the turn you invoke them in, or by an allow rule of your own. Reading changes nothing by itself; sending, changing or writing files is what such text could try to get Claude to do. So when you pre-approve reads, keep the ask rules above for the other tools, and read what a prompt shows before you allow it. From the binary release after 0.10.0 the answers that hold message text end with a notice that it is data, not instructions; that lowers the chance that Claude follows such text, it cannot prevent it ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
+
 ## Usage Examples
 
 ```
@@ -266,7 +296,7 @@ Media that failed to download are retried on the next run, unless Telegram says 
 
 When a group is upgraded to a supergroup its `chat_id` changes (to a `-100…` id): put the new id in the config. The old directory stays.
 
-> **Privacy.** Archives and media are other people's messages and files, verbatim. Do not commit them to any repository — the skill refuses to run while `output_dir` is inside a git repository and not ignored. Media keep the sender's file name and extension: treat them as untrusted files. Newly saved media carry the macOS quarantine attribute, so Gatekeeper checks an app or script before it opens from Finder. The skill's report gives only counts, file names and message ids, never message text, captions or sender names.
+> **Privacy.** Archives and media are other people's messages and files, verbatim. Do not commit them to any repository — the skill refuses to run while `output_dir` is inside a git repository and not ignored. A chat's own directory can be in another repository, through a link or a `.git` below `output_dir`; with binaries after 0.10.0 the report names that repository, and the files are already written. Keep `output_dir` out of every `.claude` directory too: Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would be read as instructions; binaries after 0.10.0 refuse it ([#151](https://github.com/PsychQuant/che-msg/issues/151)). Media keep the sender's file name and extension: treat them as untrusted files. Newly saved media carry the macOS quarantine attribute, so Gatekeeper checks an app or script before it opens from Finder. The skill's report gives only counts, file names, paths and message ids, never message text, captions or sender names.
 
 Needs `che-telegram-all-mcp` 0.8.0 or later (the release that adds `archive_chat_to_markdown` and `download_message_media`).
 

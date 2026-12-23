@@ -37,6 +37,10 @@ extension TDLibClient {
                 replyTo: replyTo, topicId: nil) }.messages ?? []
         }
 
+        // The results of the first group are read after the last one is
+        // created, which can take longer than a result is kept (#144).
+        let sending = sendResults.beginSend()
+        defer { sendResults.endSend(sending) }
         var outcomes: [Int: SendOutcome] = [:]
         var created: [(index: Int, key: SendKey, state: SendState)] = []
         for position in groups.indices {

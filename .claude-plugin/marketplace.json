@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "che-msg",
-  "description": "即時通訊 plugins：Telegram（Bot API + 個人帳號 TDLib）、Slack（以本人 session 連上每個 workspace）與 LINE 聊天記錄歸檔",
+  "description": "即時通訊 plugins：Telegram（Bot API + 個人帳號 TDLib）、Slack（以本人 session 連上每個 workspace）與 LINE 背景擷取、查詢及歸檔",
   "owner": {
     "name": "Che Cheng"
   },
@@ -9,7 +9,7 @@
     {
       "name": "che-telegram-mcp",
       "version": "1.10.0",
-      "description": "Telegram MCP Server Plugin — Bot API + 個人帳號 TDLib 全功能存取（telegram-all 30 個工具、telegram-bot 31 個工具），Keychain 密鑰管理。v1.4.0: commands 改為 skills 並修正 allowed-tools、wrapper 測試移出 bin/",
+      "description": "Telegram MCP Server Plugin — Bot API + 個人帳號 TDLib 全功能存取（telegram-all 32 個工具、telegram-bot 31 個工具），Keychain 密鑰管理。v1.4.0: commands 改為 skills 並修正 allowed-tools、wrapper 測試移出 bin/",
       "author": {
         "name": "Che Cheng"
       },
@@ -24,6 +24,16 @@
         "name": "Che Cheng"
       },
       "source": "./plugins/che-slack-mcp",
+      "category": "productivity"
+    },
+    {
+      "name": "che-line-mcp",
+      "version": "0.6.0-dev",
+      "description": "LINE macOS 背景擷取與五項本機查詢。可指定聊天室，切換後嘗試還原。只處理已載入的訊息，不操作儲存視窗。",
+      "author": {
+        "name": "Che Cheng"
+      },
+      "source": "./plugins/che-line-mcp",
       "category": "productivity"
     },
     {

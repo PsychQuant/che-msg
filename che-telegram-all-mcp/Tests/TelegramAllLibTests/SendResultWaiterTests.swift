@@ -10,7 +10,7 @@ final class SendResultWaiterTests: XCTestCase {
     // spec-example: telegram-file-sending / Result before registration is matched
     func testResultBeforeRegistrationIsMatched() async {
         let waiter = SendResultWaiter()
-        await waiter.record(.sent(messageId: 5001), for: SendKey(chatId: chat, messageId: 101))
+        waiter.record(.sent(messageId: 5001), for: SendKey(chatId: chat, messageId: 101))
         let start = Date()
         let results = await waiter.results(for: [SendKey(chatId: chat, messageId: 101)], timeout: .seconds(5))
         XCTAssertEqual(results, [SendKey(chatId: chat, messageId: 101): .sent(messageId: 5001)])
@@ -37,7 +37,7 @@ final class SendResultWaiterTests: XCTestCase {
         async let results = waiter.results(for: keys, timeout: .seconds(5))
         try await Task.sleep(for: .milliseconds(50))
         for json in [failed, deleted] {
-            for (key, outcome) in SendResultUpdate.read(Data(json.utf8)) { await waiter.record(outcome, for: key) }
+            for (key, outcome) in SendResultUpdate.read(Data(json.utf8)) { waiter.record(outcome, for: key) }
         }
         let got = await results
         XCTAssertEqual(got[keys[0]], .failed(code: 400, message: "PEER_ID_INVALID"))
@@ -50,7 +50,7 @@ final class SendResultWaiterTests: XCTestCase {
         let start = Date()
         async let results = waiter.results(for: [key], timeout: .seconds(10))
         try await Task.sleep(for: .milliseconds(100))
-        await waiter.record(.sent(messageId: 6006), for: key)
+        waiter.record(.sent(messageId: 6006), for: key)
         let got = await results
         XCTAssertEqual(got, [key: .sent(messageId: 6006)])
         XCTAssertLessThan(Date().timeIntervalSince(start), 5)
@@ -58,7 +58,7 @@ final class SendResultWaiterTests: XCTestCase {
 
     func testTheSameIdInAnotherChatIsNotMatched() async {
         let waiter = SendResultWaiter()
-        await waiter.record(.sent(messageId: 1), for: SendKey(chatId: 7, messageId: 101))
+        waiter.record(.sent(messageId: 1), for: SendKey(chatId: 7, messageId: 101))
         let results = await waiter.results(for: [SendKey(chatId: chat, messageId: 101)], timeout: .milliseconds(200))
         XCTAssertEqual(results, [SendKey(chatId: chat, messageId: 101): .unconfirmed])
     }
@@ -66,10 +66,10 @@ final class SendResultWaiterTests: XCTestCase {
     func testUnclaimedResultsOlderThanAnHourAreDropped() async {
         let clock = TestClock()
         let waiter = SendResultWaiter(now: { clock.now })
-        await waiter.record(.sent(messageId: 1), for: SendKey(chatId: chat, messageId: 1))
+        waiter.record(.sent(messageId: 1), for: SendKey(chatId: chat, messageId: 1))
         clock.now += 3601
-        await waiter.record(.sent(messageId: 2), for: SendKey(chatId: chat, messageId: 2))
-        let count = await waiter.unclaimedCount
+        waiter.record(.sent(messageId: 2), for: SendKey(chatId: chat, messageId: 2))
+        let count = waiter.unclaimedCount
         XCTAssertEqual(count, 1)
     }
 
@@ -80,6 +80,11 @@ final class SendResultWaiterTests: XCTestCase {
              [SendKey(chatId: 42, messageId: 101): .sent(messageId: 5001)]),
             (#"{"@type":"updateMessageSendFailed","old_message_id":103,"message":{"id":103,"chat_id":42},"error":{"@type":"error","code":400,"message":"PEER_ID_INVALID"}}"#,
              [SendKey(chatId: 42, messageId: 103): .failed(code: 400, message: "PEER_ID_INVALID")]),
+            (#"{"@type":"updateMessageSendFailed","old_message_id":103,"message":{"chat_id":42},"error":{"@type":"error","code":400,"message":"PEER_ID_INVALID"}}"#,
+             [SendKey(chatId: 42, messageId: 103): .failed(code: 400, message: "PEER_ID_INVALID")]),
+            (#"{"@type":"updateMessageSendFailed","old_message_id":103,"message":{"id":"x","chat_id":42},"error":{"@type":"error","code":400,"message":"PEER_ID_INVALID"}}"#,
+             [SendKey(chatId: 42, messageId: 103): .failed(code: 400, message: "PEER_ID_INVALID")]),
+            (#"{"@type":"updateMessageSendSucceeded","old_message_id":101,"message":{"chat_id":42}}"#, [:]),
             (#"{"@type":"updateDeleteMessages","chat_id":42,"message_ids":[104],"is_permanent":true,"from_cache":false}"#,
              [SendKey(chatId: 42, messageId: 104): .deleted]),
             (#"{"@type":"updateDeleteMessages","chat_id":42,"message_ids":[105],"is_permanent":false,"from_cache":true}"#, [:]),
@@ -92,6 +97,8 @@ final class SendResultWaiterTests: XCTestCase {
     }
 }
 
-private final class TestClock: @unchecked Sendable {
+final class TestClock: @unchecked Sendable {
     var now = Date(timeIntervalSince1970: 1_000_000)
+    /// How often a test asked for the time, if it counts.
+    var reads = 0
 }

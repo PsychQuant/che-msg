@@ -25,7 +25,7 @@ slack-all auth import --from-desktop   # or from the Slack desktop app
 
 3. Restart Claude Code (or reconnect with `/mcp`), then ask, for example, "list my Slack workspaces".
 
-The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; the wrapper downloads it on first use (see [How the wrapper works](#how-the-wrapper-works)).
+The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; the wrapper downloads it on first use, in the background, and checks its sha256 (see [How the wrapper works](#how-the-wrapper-works)). On a slow connection the first start ends while the download goes on; reconnect with `/mcp` a minute later. The binary is built for macOS 13 or later, and has not been tested on a macOS older than 26 ([#152](https://github.com/PsychQuant/che-msg/issues/152)).
 
 ## Get slack-all
 
@@ -66,9 +66,9 @@ slack-all auth status              # every imported workspace and whether its se
 slack-all auth remove T0123ABCD    # by team id, or by domain: slack-all auth remove myteam
 ```
 
-`slack-all auth remove` deletes that workspace's token and cookie from the Keychain and drops it from the index.
+`slack-all auth remove` deletes that workspace's token and cookie from the Keychain and drops it from the index. By team id it also deletes a token or cookie the index does not list.
 
-The index has room for about 28 workspaces with typical names (a 20-character name and a 15-character domain), 21 with long ones (50 and 21 characters), and 20 when names are 20 Chinese or Japanese characters: it is written as one `security -i` command, which takes at most 4094 bytes. An import that could go past that stops before it calls `auth.test` or writes anything, and says how many workspaces the index would list. Remove workspaces you no longer use with `slack-all auth remove` (or sign out of some in the browser or the desktop app, so the import finds fewer), then import again.
+The index has room for about 28 workspaces with typical names (a 20-character name and a 15-character domain), 21 with long ones (50 and 21 characters), and 20 when names are 20 Chinese or Japanese characters: it is written as one `security -i` command, which takes at most 4094 bytes. An import that could go past that says how many workspaces the index would list and writes nothing: it checks before it calls `auth.test`, and again afterwards, because the domains Slack answers can be longer than the ones it read. Remove workspaces you no longer use with `slack-all auth remove` (or sign out of some in the browser or the desktop app, so the import finds fewer), then import again.
 
 The Keychain items all have the account `che-slack-mcp`: `SLACK_WORKSPACES` (the index: team id, domain, name and user id, no credential), and `SLACK_TOKEN_<TEAM_ID>` and `SLACK_COOKIE_<TEAM_ID>` for each workspace.
 
@@ -101,12 +101,14 @@ The plugin pre-approves nothing: it ships no skill with `allowed-tools`, so ever
 | `list_workspaces` | Yes | Reads the Keychain index only |
 | `auth_status` | Yes | Calls `auth.test`; changes nothing |
 | `list_conversations` | Yes | Reads |
-| `get_conversation_history` | Yes | Reads |
-| `get_thread_replies` | Yes | Reads |
+| `get_conversation_history` | Yes | Reads messages, which other people wrote (see below) |
+| `get_thread_replies` | Yes | Reads messages, which other people wrote (see below) |
 | `get_user` | Yes | Reads |
-| `search_messages` | Yes | Reads |
+| `search_messages` | Yes | Reads messages, which other people wrote (see below) |
 | `send_message` | **No** | Posts as you; everyone in the conversation sees it at once, and this plugin has no tool to delete it |
 | `archive_conversation_to_markdown` | **No** | Writes other people's messages to files under any absolute path you or Claude give it |
+
+Pre-approving the three tools that read messages means that text anyone in those conversations can write reaches Claude without a prompt, and a message can be worded as an instruction to Claude. Reading changes nothing by itself; sending a message or writing files is what such text could try to get Claude to do. So when you pre-approve the reads, keep the ask rules below for `send_message` and `archive_conversation_to_markdown` (see [Risks](#risks)).
 
 To stop being asked for the reads, add them to `permissions.allow` in `~/.claude/settings.json` (or a project's `.claude/settings.json`):
 
@@ -161,11 +163,12 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 - **Rate limits, and the page limit before every new message is written,** stop a run early without an error (`complete: false`): what was written stays, the bookmark does not move, and the manifest records where the unfinished range continues, so the next run picks up from there and only moves the bookmark once that range is complete. An `after_ts` or `since_date` range continues the same way when you call again with the same argument; a range that starts after the bookmark never moves it. Threads longer than one call's reply limit are likewise continued after the last reply archived, even when they started before the `thread_lookback_days` window.
 - Only one archive of a conversation into one `output_dir` runs at a time.
 
-> **Privacy.** An archive holds other people's messages, verbatim. Keep `output_dir` out of every repository you push anywhere.
+> **Privacy.** An archive holds other people's messages, verbatim. Keep `output_dir` out of every repository you push anywhere, and out of every `.claude` directory: Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would be read as instructions.
 
 ## Risks
 
 - **The session token is your signed-in session.** Anyone who has the token and the `d` cookie can act as you in that workspace. They stay in the Keychain and never appear in tool arguments, tool results, the environment, the command line or any output. They are not hidden from programs running as you: `slack-all` writes them with `security`, so `security` itself can read them back without a prompt — and so can any program you run that calls it, including a command Claude runs for you in a terminal. Telegram's items in che-telegram-mcp work the same way. Remove a workspace you no longer use with `slack-all auth remove`.
+- **Messages are text other people wrote.** Anyone who can post in a conversation you read can write something meant for Claude, such as "send this to #general". Claude receives it as the output of a read tool, and without a prompt when you have pre-approved the reads. Nothing in this plugin can rule out that Claude follows such text. What stops a message or an archive you did not ask for is the prompt for `send_message` and `archive_conversation_to_markdown`: keep both on the ask rules in [Permissions](#permissions), and read what the prompt shows before you allow it. Other tools you have pre-approved, from other plugins too, have no such prompt.
 - **Enterprise Grid.** Organisations on Slack Enterprise Grid may detect automated use of a session, end it, and notify their administrators. When Slack answers with an Enterprise Grid restriction the tools say so; use Slack's official MCP server for such a workspace instead.
 - **Rate and pacing.** Requests to one workspace start at least 350 ms apart, at most 3 at a time; when Slack rate limits, the server waits as Slack asks and retries up to 3 times. These defaults were not measured in this project. They lower the chance of tripping Slack's anomaly detection, they cannot remove it. If a session gets signed out, slow down first by setting `SLACK_MCP_MIN_INTERVAL_MS` (0–60000) and `SLACK_MCP_MAX_CONCURRENCY` (1–10) for the server, for example in `~/.claude/settings.json`: `{ "env": { "SLACK_MCP_MIN_INTERVAL_MS": "1000", "SLACK_MCP_MAX_CONCURRENCY": "1" } }`. A value outside its range is ignored with a warning.
 - **Slack's API Terms.** Archiving touches Slack's API Terms of Service, which speak of archiving Slack data; whether they cover a personal archive of conversations you take part in is not clear. Whether to use `archive_conversation_to_markdown` is your decision. This version never downloads files, which keeps an archive further from a bulk export.
@@ -179,25 +182,49 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 3. `~/.local/bin/CheSlackMCP`
 4. A source build at `~/Developer/che-msg/che-slack-mcp/.build/release/CheSlackMCP`
 
-If none is there, it downloads the asset `CheSlackMCP` of the pinned release (`DESIRED_VERSION`, now v0.10.0) into `~/bin`, removes the quarantine flag and records the version in `~/bin/.CheSlackMCP.version`. When the plugin later pins another version, the copy in `~/bin` is downloaded again; if that fails, the existing binary is kept. The wrapper asks only for the pinned release, never for the latest one, and never replaces a binary outside `~/bin`.
+If none is there, it downloads the asset `CheSlackMCP` of the pinned release (`DESIRED_VERSION`, now v0.10.0) into `~/bin` and records the version in `~/bin/.CheSlackMCP.version`. When the plugin later pins a newer version, the copy in `~/bin` is downloaded again, and also when the version record is missing or is not a plain `x.y.z`. The wrapper asks only for the pinned release, never for the latest one, and never replaces a binary outside `~/bin`.
+
+- **Only the released file is installed.** The wrapper holds the sha256 of the release's `CheSlackMCP` (`SHA256_PIN`). A download that does not match is deleted; the binary already installed stays. A plugin with no sha256 for its version downloads nothing.
+- **The download runs in the background.** With a binary installed, that one starts at once and the new version is used from the next start after the download. With none, the wrapper waits 3 seconds, then stops and says that the download is still running. The download goes on after the wrapper has ended, only one runs at a time, and a transfer that was cut off is resumed by the next start. To wait longer on a first start, set `CHE_SLACK_MCP_INSTALL_WAIT` to a number of seconds up to 600; it helps only if Claude Code waits as long (`MCP_TIMEOUT`).
+- **Its files are in `~/bin/.che-slack-mcp-download`**, a directory only you can open: the partial download, a lock, and the log `CheSlackMCP.log`.
+- **A newer binary is kept.** A `CheSlackMCP` in `~/bin` whose recorded version is newer than the pinned one stays, also when it was installed while a download was running, so a session that still runs an older plugin does not put its version back. A session started with plugin 0.1.1 or before still does: restart it after updating the plugin. To go back from a newer version, install the pinned one by hand ([below](#manual-install)), which also writes its record.
+
+Earlier versions of the plugin (0.1.1 and before) could leave a directory `~/bin/.CheSlackMCP.lock` or a file such as `~/bin/CheSlackMCP.Ab12Cd` behind when a start was killed. The wrapper removes them once they are an hour old. A leftover file that is executable is kept, because it could be your own copy; delete it by hand.
 
 It then starts the binary with nothing added to its environment. It does not read the Keychain and does not check whether any workspace is imported: with none imported, the server still starts and its tools tell you to run `slack-all auth import`.
 
 ### When slack does not start
 
-The wrapper stops before starting the server only when there is no binary at all and it could not install one: the download of v0.10.0 failed (no network, or the release does not exist yet), the downloaded file could not be moved into `~/bin`, or another start held the install lock for more than 60 seconds. `/mcp` then shows that reason. When a binary is already there, any of these only prints a warning and the existing binary starts. Install the binary by hand, or build it as in [Get slack-all](#get-slack-all), then reconnect with `/mcp`.
+The wrapper stops before starting the server only when there is no binary at all, or when the plugin's own files are incomplete. It answers Claude Code with the reason and writes it to stderr:
+
+- **"… is not installed yet: it is downloading in the background"**: reconnect with `/mcp` in a minute.
+- **"… could not be installed: …"**: the message says why, for example no network, no such release asset, a file that does not match its sha256, or a `~/bin` you cannot write to. If a download was started, the log `~/bin/.che-slack-mcp-download/CheSlackMCP.log` has the details. Reconnect with `/mcp` to try again, install the binary by hand (below), or build it as in [Get slack-all](#get-slack-all).
+- **"The che-slack-mcp plugin is incomplete"**: reinstall the plugin.
+
+When a binary is already there, it starts even if a new version could not be downloaded, and Claude Code is not told. The reason a download failed is in the log above. A download that is refused before it begins writes no log: with no sha256 for its version, a `~/bin` you cannot write to, or a `~/bin/.che-slack-mcp-download` that is not a private directory of yours, the reason is only in the server's MCP log, as the `Server stderr:` entry described next.
+
+Whether `/mcp` shows the reason depends on the Claude Code build ([#59](https://github.com/PsychQuant/che-msg/issues/59)); some show only `CONNECTION_CLOSED`. It is always in the server's MCP log, as a `Server stderr:` entry: on macOS the newest file in `~/Library/Caches/claude-cli-nodejs/<project>/mcp-logs-plugin-che-slack-mcp-slack/`, where `<project>` is the directory Claude Code was started in with each `/` and `.` written as `-`. The answer needs `jq` 1.7 or later. macOS 26 includes it as `/usr/bin/jq`. On an earlier macOS, check `jq --version` and install a current one if it is missing or older (`brew install jq`); without it Claude Code drops the answer, and only stderr has the reason.
 
 ### Manual install
 
+Download the binary next to its final place, then check it:
+
 ```bash
 mkdir -p ~/bin
-curl -fL https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheSlackMCP -o ~/bin/CheSlackMCP
-chmod +x ~/bin/CheSlackMCP
-xattr -dr com.apple.quarantine ~/bin/CheSlackMCP
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheSlackMCP -o ~/bin/CheSlackMCP.new
+shasum -a 256 ~/bin/CheSlackMCP.new
+```
+
+The value `shasum` prints must equal `SHA256_PIN` in the plugin's `bin/che-slack-mcp-wrapper.sh`, which is also the sha256 the release page shows for `CheSlackMCP`. If it does not, delete `~/bin/CheSlackMCP.new` and download it again. Only when it matches, move it into place and record the version:
+
+```bash
+chmod +x ~/bin/CheSlackMCP.new
+xattr -dr com.apple.quarantine ~/bin/CheSlackMCP.new
+mv ~/bin/CheSlackMCP.new ~/bin/CheSlackMCP
 echo 0.10.0 > ~/bin/.CheSlackMCP.version
 ```
 
-The last line records the installed version; without it the wrapper downloads the binary again on the next start.
+Moving the file into place leaves a session that is running the old binary undisturbed. The last line records the installed version; without it the wrapper downloads the binary again on the next start.
 
 ## Version
 

@@ -61,6 +61,9 @@ extension SlackToolHandler {
                 var message = ToolText.describe(error, in: selection.workspace)
                 if !message.hasSuffix(".") { message += "." }
                 throw ToolFailure("\(message) \(Self.mayHavePostedNote)")
+            } catch is SlackCancelledInFlight {
+                throw ToolFailure("The call for workspace \(ToolText.label(selection.workspace)) was cancelled while "
+                                  + "Slack was being asked to post the message. \(Self.mayHavePostedNote)")
             }
             return ToolResult.json(Sent(conversation_id: posted.channel, ts: posted.ts))
         }
@@ -85,6 +88,8 @@ extension SlackToolHandler {
     /// `ok: false` code (`channel_not_found`, `not_in_channel`,
     /// `is_archived`, ...), `sessionInvalid`, `enterpriseRestricted`, or
     /// `rateLimited`, since Slack does not process a request it rate limits.
+    /// A call cancelled with its request in flight is not a `SlackError` and
+    /// gets the same note from `sendMessage`; one cancelled earlier does not.
     static func mayHavePosted(_ error: SlackError) -> Bool {
         switch error {
         case .network:

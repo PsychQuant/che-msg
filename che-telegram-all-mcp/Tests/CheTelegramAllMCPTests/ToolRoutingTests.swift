@@ -31,6 +31,11 @@ final class ToolRoutingTests: XCTestCase {
         func getChatHistory(chatId: Int64, limit: Int, fromMessageId: Int64, maxMessages: Int?,
                             sinceDate: Date?, untilDate: Date?) throws -> LocalTDLibReader.Result { try answer("get_chat_history") }
         func searchMessages(chatId: Int64, query: String, limit: Int) throws -> LocalTDLibReader.Result { try answer("search_messages") }
+        func senderContext(chatId: Int64, userIds: [Int64], chatIds: [Int64]) throws -> SenderContext {
+            calls.append("senderContext \(chatId) \(userIds) \(chatIds)")
+            if let error { throw error }
+            return SenderContext(chatType: "basic_group", userNames: [1001: "Ada Lovelace"], chatTitles: [:])
+        }
         func dumpChatToMarkdown(chatId: Int64, outputPath: String, maxMessages: Int, sinceDate: Date?,
                                 untilDate: Date?, selfLabel: String, exportRoot: String?) async throws -> LocalTDLibReader.Result {
             dumpExportRoots.append(exportRoot)
@@ -101,15 +106,43 @@ final class ToolRoutingTests: XCTestCase {
             let result = await server.handleToolCall(name: tool, arguments: arguments(for: tool))
             XCTAssertEqual(result.isError, false, tool)
             let items = texts(result)
-            XCTAssertEqual(items.count, 2, tool)
+            // The notice of the tools that return message text comes last (#151).
+            let marked = MessageNoticeTests.marked.contains(tool)
+            guard items.count == (marked ? 3 : 2) else { XCTFail("\(tool): \(items)"); continue }
             XCTAssertEqual(items.first, #"[{"id":777}]"#, tool)
-            XCTAssertTrue(items.last?.contains("source: local-cache") == true, tool)
-            XCTAssertTrue(items.last?.contains("4242") == true, tool)
+            XCTAssertTrue(items[1].contains("source: local-cache"), tool)
+            XCTAssertTrue(items[1].contains("4242"), tool)
+            if marked { XCTAssertEqual(items.last, MessageNoticeTests.notice, tool) }
             XCTAssertFalse(items.contains { $0.hasPrefix("sync:") }, "local-cache answers carry no sync note (#63): \(tool)")
         }
         XCTAssertEqual(reader.calls, Self.readerTools)
         let isOpen = await server.isTDLibOpen
         XCTAssertFalse(isOpen, "no TDLib client may be created while another process holds TDLib")
+    }
+
+    /// Scenario "Chat history as lines from the local cache" (telegram-local-reader, #100): only the
+    /// first item changes; the source note stays second and the notice last.
+    func testLinesKeepTheSourceNoteAndTheNotice() async throws {
+        try holdTDLib(asPid: 4242)
+        let server = try await makeServer()
+        reader.result = LocalTDLibReader.Result(
+            json: #"[{"id":1,"date":1760000000,"is_outgoing":false,"type":"text","text":"hi","sender":{"type":"user","user_id":1001}}]"#,
+            undecodableCount: 1, freshness: [.init(chatId: -42, newest: .date(1_760_000_000))])
+        let args: [String: Value] = ["chat_id": .int(-42)]
+        let json = texts(await server.handleToolCall(name: "get_chat_history", arguments: args))
+        XCTAssertEqual(reader.calls, ["get_chat_history"], "json looks nobody up")
+        let lines = texts(await server.handleToolCall(
+            name: "get_chat_history",
+            arguments: args.merging(["format": .string("lines"), "utc_offset": .string("+08:00")]) { $1 }))
+        XCTAssertEqual(reader.calls, ["get_chat_history", "get_chat_history", "senderContext -42 [1001] []"])
+        XCTAssertEqual(lines.first, """
+            senders: {"Ada Lovelace":1001}
+            1 2025-10-09T16:53:20+08:00 in Ada Lovelace: hi
+            """)
+        XCTAssertEqual(json.count, 3)
+        XCTAssertEqual(lines.dropFirst(), json.dropFirst())
+        XCTAssertTrue(lines[1].contains("source: local-cache"), lines[1])
+        XCTAssertEqual(lines.last, MessageNoticeTests.notice)
     }
 
     /// Scenario "Another session holds TDLib" (telegram-chat-archive, #69).
@@ -244,6 +277,9 @@ final class ToolRoutingTests: XCTestCase {
             ("get_chat_history", ["chat_id": .int(777), "since_date": .string("2026/04/17")],
              "Error: Date format invalid: expected YYYY-MM-DD, got \"2026/04/17\""),
             ("search_messages", ["query": .string("a")], "Error: chat_id is required"),
+            ("get_chat_history", ["chat_id": .int(777), "format": .string("csv")], "Error: format must be json or lines; got \"csv\""),
+            ("get_chat_history", ["chat_id": .int(777), "utc_offset": .string("+08:00")],
+             "Error: utc_offset is used only with format lines"),
         ]
         for c in cases {
             let result = await server.handleToolCall(name: c.tool, arguments: c.args)
@@ -269,6 +305,7 @@ final class ToolRoutingTests: XCTestCase {
             ("get_chat_history", [:], "Error: chat_id is required"),
             ("get_chat_history", ["chat_id": .int(777), "until_date": .string("17-04-2026")],
              "Error: Date format invalid: expected YYYY-MM-DD, got \"17-04-2026\""),
+            ("get_chat_history", ["chat_id": .int(777), "format": .string("csv")], "Error: format must be json or lines; got \"csv\""),
             ("dump_chat_to_markdown", ["chat_id": .int(777)], "Error: output_path is required"),
             ("dump_chat_to_markdown", ["output_path": output], "Error: chat_id is required"),
             ("send_document", ["chat_id": .int(777)],
@@ -426,6 +463,116 @@ final class ToolRoutingTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: inside))
     }
 
+    /// Claude Code loads `.md` files under `.claude` as instructions, so a dump of other people's
+    /// messages is not written there (#151): with and without an export root, in TDLib mode and from the
+    /// local cache, before either is read. Every parent directory exists, so no other check refuses them.
+    // spectra-scenario: telegram-history-export / Dump path inside a .claude directory / which dump paths are refused
+    func testDumpInsideAClaudeDirectoryIsRefused() async throws {
+        let fm = FileManager.default
+        let base = cache.appendingPathComponent("dumps")
+        for directory in ["project/.claude/rules", "other/.Claude/rules", "project/.claude-notes", "project/claude"] {
+            try fm.createDirectory(at: base.appendingPathComponent(directory), withIntermediateDirectories: true)
+        }
+        try fm.createSymbolicLink(at: base.appendingPathComponent("link"),
+                                  withDestinationURL: base.appendingPathComponent("project/.claude/rules"))
+        try Data("mine".utf8).write(to: base.appendingPathComponent("project/.claude/rules/kept.md"))
+        let rows: [(output: String, refused: Bool)] = [
+            ("project/.claude/x.md", true), ("project/.claude/rules/x.md", true), ("project/.claude/rules/kept.md", true),
+            ("other/.Claude/rules/x.md", true), ("link/x.md", true),
+            ("project/x.md", false), ("project/.claude-notes/x.md", false), ("project/claude/x.md", false),
+        ]
+        try holdTDLib(asPid: 4242)
+        for root in [nil, base.path] {
+            // This cache cannot be opened: a refusal has to come before it is read.
+            let held = try await makeServer(reader: LocalTDLibReader(directory: "/nonexistent"), exportRoot: root)
+            for (output, refused) in rows {
+                let label = "\(output), root \(root ?? "unset")"
+                let args: [String: Value] = ["chat_id": .int(777),
+                                             "output_path": .string(base.appendingPathComponent(output).path)]
+                let before = try XCTUnwrap(fm.subpaths(atPath: base.path))
+                let source = RecordingSource()
+                var tdlibError: String?
+                do {
+                    _ = try await held.dumpInTDLibMode(try parseDumpChatToMarkdownArgs(args), source: source)
+                } catch { tdlibError = texts(errorResultFromParse(error)).joined() }
+                let fromCache = await held.handleToolCall(name: "dump_chat_to_markdown", arguments: args)
+
+                guard refused else {
+                    XCTAssertNil(tdlibError, label)
+                    XCTAssertTrue(fm.fileExists(atPath: base.appendingPathComponent(output).path), label)
+                    XCTAssertTrue(texts(fromCache).joined().contains("local_reader_unavailable"), "\(label): reaches the cache")
+                    continue
+                }
+                XCTAssertEqual(fromCache.isError, true, label)
+                for shown in [tdlibError ?? "no error", texts(fromCache).joined()] {
+                    for words in ["Output path", ".claude directory", "instructions", "nothing was written"] {
+                        XCTAssertTrue(shown.contains(words), "\(label), \(words): \(shown)")
+                    }
+                }
+                XCTAssertEqual(source.calls, 0, "refused before Telegram is asked: \(label)")
+                XCTAssertEqual(try XCTUnwrap(fm.subpaths(atPath: base.path)), before, label)
+            }
+        }
+        XCTAssertEqual(try String(contentsOf: base.appendingPathComponent("project/.claude/rules/kept.md"), encoding: .utf8), "mine")
+    }
+
+    /// A dump is not written over, or as, a file agents load as instructions wherever it lies (#151): in
+    /// TDLib mode and from the local cache, with and without an export root, before either is read.
+    // spectra-scenario: telegram-history-export / Dump path names an agent instruction file / which file names are refused
+    func testDumpToAnAgentInstructionFileIsRefused() async throws {
+        let fm = FileManager.default
+        let base = cache.appendingPathComponent("dumps")
+        for directory in ["project", "kept", "notes/CLAUDE.md"] {
+            try fm.createDirectory(at: base.appendingPathComponent(directory), withIntermediateDirectories: true)
+        }
+        try Data("mine".utf8).write(to: base.appendingPathComponent("kept/CLAUDE.md"))
+        try fm.createSymbolicLink(at: base.appendingPathComponent("project/chat.md"),
+                                  withDestinationURL: base.appendingPathComponent("kept/CLAUDE.md"))
+        let rows: [(output: String, refused: Bool)] = [
+            ("project/CLAUDE.md", true), ("project/CLAUDE.local.md", true), ("project/AGENTS.md", true),
+            ("project/GEMINI.md", true), ("project/claude.md", true), ("project/Agents.md", true),
+            // U+017F (long s) is an "s" to a file system that ignores letter case.
+            ("project/AGENT\u{17F}.md", true),
+            ("kept/CLAUDE.md", true), ("project/chat.md", true),
+            ("project/_CLAUDE.md", false), ("project/CLAUDE-notes.md", false), ("project/SKILL.md", false),
+            ("notes/CLAUDE.md/x.md", false),
+        ]
+        try holdTDLib(asPid: 4242)
+        for root in [nil, base.path] {
+            let held = try await makeServer(reader: LocalTDLibReader(directory: "/nonexistent"), exportRoot: root)
+            for (output, refused) in rows {
+                let label = "\(output), root \(root ?? "unset")"
+                let args: [String: Value] = ["chat_id": .int(777), "output_path": .string(base.path + "/" + output)]
+                let before = try XCTUnwrap(fm.subpaths(atPath: base.path))
+                let source = RecordingSource()
+                var tdlibError: String?
+                do {
+                    _ = try await held.dumpInTDLibMode(try parseDumpChatToMarkdownArgs(args), source: source)
+                } catch { tdlibError = texts(errorResultFromParse(error)).joined() }
+                let fromCache = await held.handleToolCall(name: "dump_chat_to_markdown", arguments: args)
+
+                guard refused else {
+                    XCTAssertNil(tdlibError, label)
+                    XCTAssertTrue(fm.fileExists(atPath: base.path + "/" + output), label)
+                    XCTAssertTrue(texts(fromCache).joined().contains("local_reader_unavailable"), "\(label): reaches the cache")
+                    continue
+                }
+                XCTAssertEqual(fromCache.isError, true, label)
+                for shown in [tdlibError ?? "no error", texts(fromCache).joined()] {
+                    for words in ["Output path", "CLAUDE.md, CLAUDE.local.md, AGENTS.md or GEMINI.md", "instructions",
+                                  "nothing was written"] {
+                        XCTAssertTrue(shown.contains(words), "\(label), \(words): \(shown)")
+                    }
+                }
+                XCTAssertEqual(source.calls, 0, "refused before Telegram is asked: \(label)")
+                XCTAssertEqual(try XCTUnwrap(fm.subpaths(atPath: base.path)), before, label)
+            }
+        }
+        XCTAssertEqual(try String(contentsOf: base.appendingPathComponent("kept/CLAUDE.md"), encoding: .utf8), "mine")
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: base.path + "/project/chat.md"),
+                       base.appendingPathComponent("kept/CLAUDE.md").path)
+    }
+
     /// Source pin: the TDLib branch of `dump_chat_to_markdown` needs a live
     /// TDLibClient, so no test reaches it; it must go through
     /// `dumpInTDLibMode`, the only place Server.swift builds a
@@ -445,6 +592,7 @@ final class ToolRoutingTests: XCTestCase {
     private let utcPlus8 = TimeZone(secondsFromGMT: 8 * 3600)!
 
     /// Example "freshness lines" (the server's time zone is UTC+08:00).
+    // spectra-scenario: telegram-local-reader / Source note states how old the cache is / freshness lines
     func testSourceNoteStatesTheHolderSkippedRecordsAndFreshness() {
         let note = localCacheNote(holderPid: 4242, result: reader.result, timeZone: utcPlus8)
         XCTAssertTrue(note.contains("source: local-cache"), note)

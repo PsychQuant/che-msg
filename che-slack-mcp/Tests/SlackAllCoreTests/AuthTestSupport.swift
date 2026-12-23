@@ -20,8 +20,17 @@ enum Fake {
         {"id":"T02","domain":"beta","name":"Beta","token":"\(betaToken)","user_id":"U02"}]
         """
 
-    static func authTestOK(team: String, user: String) -> String {
-        #"{"ok":true,"url":"https://x.slack.com/","team":"X","user":"me","team_id":"\#(team)","user_id":"\#(user)"}"#
+    /// An `auth.test` that verifies, for a team at `https://<domain>.slack.com/`.
+    /// Without `domain`: alpha's for T01, beta's for T02, and no url at all
+    /// for any other team, whose domain then stays the one in the list.
+    static func authTestOK(team: String, user: String, domain: String? = nil) -> String {
+        let domain = domain ?? ["T01": alpha.domain, "T02": beta.domain][team]
+        return authTestOK(team: team, user: user, url: domain.map { "https://\($0).slack.com/" })
+    }
+
+    static func authTestOK(team: String, user: String, url: String?) -> String {
+        let field = url.map { #""url":"\#($0)","# } ?? ""
+        return #"{"ok":true,\#(field)"team":"X","user":"me","team_id":"\#(team)","user_id":"\#(user)"}"#
     }
 
     static let invalidAuth = #"{"ok":false,"error":"invalid_auth"}"#
@@ -32,6 +41,29 @@ func expectNoSecrets(_ lines: [String], _ error: (any Error)? = nil) {
     let texts = lines + (error.map { ["\($0)"] } ?? [])
     for secret in Fake.secrets {
         #expect(!texts.contains { $0.contains(secret) }, "output contains a fake credential")
+    }
+}
+
+/// A `SlackIndexLock` on a file in a new temporary folder, removed with this
+/// object, so no test uses the lock of a real `slack-all`.
+final class ScratchLock: Sendable {
+    let folder: URL
+    var file: URL { folder.appendingPathComponent("lock folder/workspaces.lock") }
+    var lock: SlackIndexLock { lock(timeout: 10) }
+
+    init() { folder = FileManager.default.temporaryDirectory.appendingPathComponent("slack-index-lock-\(UUID().uuidString)") }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    func lock(timeout: TimeInterval) -> SlackIndexLock { SlackIndexLock(file: file, timeout: timeout) }
+
+    /// Whether nobody holds the lock now: tried on the file itself, and
+    /// given up at once.
+    var isFree: Bool {
+        let descriptor = open(file.path, O_RDWR | O_CLOEXEC)
+        guard descriptor >= 0 else { return errno == ENOENT }
+        defer { close(descriptor) }
+        return flock(descriptor, LOCK_EX | LOCK_NB) == 0
     }
 }
 
@@ -106,7 +138,8 @@ final class MemoryKeychain: KeychainItemReader, KeychainItemWriter, @unchecked S
     private var items: [String: String]
     private var writeLog: [String] = []
     private var deleteLog: [String] = []
-    private var writeFailures: [String: SlackKeychainWriteError] = [:]
+    private var writeFailures: [String: (error: SlackKeychainWriteError, remaining: Int)] = [:]
+    private var writeHooks: [String: @Sendable () async -> Void] = [:]
     private var deleteFailures: [String: SlackKeychainDeleteError] = [:]
     private var deleteHooks: [String: @Sendable () -> Void] = [:]
 
@@ -124,8 +157,17 @@ final class MemoryKeychain: KeychainItemReader, KeychainItemWriter, @unchecked S
         lock.withLock { items[service] = value }
     }
 
-    func failWrites(to service: String, with error: SlackKeychainWriteError) {
-        lock.withLock { writeFailures[service] = error }
+    /// Makes the next `times` writes to `service` throw `error` and store
+    /// nothing; every later one unless given.
+    func failWrites(to service: String, with error: SlackKeychainWriteError, times: Int = .max) {
+        lock.withLock { writeFailures[service] = (error, times) }
+    }
+
+    /// Runs `hook` once, right before the next write to `service` takes
+    /// place, so it can start another process's work in the middle of this
+    /// one's.
+    func beforeNextWrite(to service: String, run hook: @escaping @Sendable () async -> Void) {
+        lock.withLock { writeHooks[service] = hook }
     }
 
     func failDeletes(of service: String, with error: SlackKeychainDeleteError) {
@@ -147,8 +189,12 @@ final class MemoryKeychain: KeychainItemReader, KeychainItemWriter, @unchecked S
     }
 
     func write(service: String, value: String) async throws {
+        await lock.withLock { writeHooks.removeValue(forKey: service) }?()
         try lock.withLock {
-            if let error = writeFailures[service] { throw error }
+            if let failure = writeFailures[service], failure.remaining > 0 {
+                writeFailures[service] = (failure.error, failure.remaining - 1)
+                throw failure.error
+            }
             writeLog.append(service)
             items[service] = value
         }
@@ -166,13 +212,18 @@ final class MemoryKeychain: KeychainItemReader, KeychainItemWriter, @unchecked S
 }
 
 /// Answers `auth.test` by the token in the request body and records every
-/// request. A token with no answer gets `invalid_auth`.
+/// request. A token with no answer gets `invalid_auth`. `onSend` runs at
+/// each request, before its answer.
 final class TokenTransport: SlackTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let answers: [String: String]
+    private let onSend: (@Sendable () -> Void)?
     private var sent: [URLRequest] = []
 
-    init(_ answers: [String: String]) { self.answers = answers }
+    init(_ answers: [String: String], onSend: (@Sendable () -> Void)? = nil) {
+        self.answers = answers
+        self.onSend = onSend
+    }
 
     var requests: [URLRequest] { lock.withLock { sent } }
 
@@ -187,6 +238,7 @@ final class TokenTransport: SlackTransport, @unchecked Sendable {
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         lock.withLock { sent.append(request) }
+        onSend?()
         let body = answers[Self.token(request)] ?? Fake.invalidAuth
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         return (Data(body.utf8), response)
@@ -229,11 +281,15 @@ enum ManyWorkspaces {
     }
 
     /// A transport whose `auth.test` verifies every one of `numbers`.
-    static func transport(_ numbers: some Sequence<Int>) -> TokenTransport {
-        TokenTransport(Dictionary(uniqueKeysWithValues: numbers.map { number in
+    static func transport(_ numbers: some Sequence<Int>) -> TokenTransport { TokenTransport(answers(numbers)) }
+
+    /// The `auth.test` answer for each token of `numbers`, with the domain
+    /// the workspace has in the list.
+    static func answers(_ numbers: some Sequence<Int>) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: numbers.map { number in
             let workspace = workspace(number)
-            return (token(number), Fake.authTestOK(team: workspace.teamID, user: workspace.userID))
-        }))
+            return (token(number), Fake.authTestOK(team: workspace.teamID, user: workspace.userID, domain: workspace.domain))
+        })
     }
 
     /// Records that none of these tokens appears in any line or in the error.

@@ -52,9 +52,17 @@ public enum SendResultUpdate {
     }
 
     private struct MessageKeys: Decodable {
-        let id: Int64
+        /// The new message id. Only a success needs it, so an id that is
+        /// missing or not a number does not lose a failure (#145).
+        let id: Int64?
         let chatId: Int64
         enum CodingKeys: String, CodingKey { case id, chatId = "chat_id" }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try? container.decode(Int64.self, forKey: .id)
+            chatId = try container.decode(Int64.self, forKey: .chatId)
+        }
     }
 
     /// The send results `data` carries: one for `updateMessageSendSucceeded`
@@ -66,8 +74,8 @@ public enum SendResultUpdate {
         else { return [] }
         switch payload.type {
         case "updateMessageSendSucceeded":
-            guard let old = payload.oldMessageId, let message = payload.message else { return [] }
-            return [(SendKey(chatId: message.chatId, messageId: old), .sent(messageId: message.id))]
+            guard let old = payload.oldMessageId, let message = payload.message, let new = message.id else { return [] }
+            return [(SendKey(chatId: message.chatId, messageId: old), .sent(messageId: new))]
         case "updateMessageSendFailed":
             guard let old = payload.oldMessageId, let message = payload.message else { return [] }
             let error = payload.error
@@ -82,65 +90,147 @@ public enum SendResultUpdate {
     }
 }
 
-/// Waits for the send results of a call's files (#116). A result that
-/// arrives before anyone waits for its key is kept, and dropped once an hour
-/// has passed unclaimed (results of `send_message` and of other clients'
-/// messages are recorded too). A key without a result when the timeout
-/// passes is `unconfirmed`; nothing is cancelled.
-public actor SendResultWaiter {
+/// Keeps the send results TDLib reports and hands them to the calls that wait
+/// for them (#116).
+///
+/// - The first result of a message stays: a later update does not replace it
+///   (#141), and reading it does not use it up, so every wait gets it (#143).
+/// - A call waits once for all its messages. At its deadline those without a
+///   result are `unconfirmed`, all in one step (#142); nothing is cancelled.
+/// - A result is kept for an hour, and longer while a send that was in
+///   progress when it arrived has not ended (#144). Results of `send_message`
+///   and of other clients' messages are recorded too.
+///
+/// A class with a lock and not an actor, so that TDLib's update handler can
+/// record a result before it returns: updates reach the handler in TDLib's
+/// order, and a task per update would not keep it (#146).
+public final class SendResultWaiter: @unchecked Sendable {
     public static let unclaimedLifetime: TimeInterval = 3600
 
-    private let now: @Sendable () -> Date
-    private var stored: [SendKey: (outcome: SendOutcome, at: Date)] = [:]
-    private var pending: [SendKey: CheckedContinuation<SendOutcome, Never>] = [:]
-    private var expired: Set<SendKey> = []
-
-    public init(now: @escaping @Sendable () -> Date = { Date() }) {
-        self.now = now
+    /// A send in progress, from `beginSend()` to `endSend(_:)`.
+    public struct SendInProgress: Hashable, Sendable {
+        fileprivate let id = UUID()
     }
 
-    /// Records `outcome` for `key`: it ends a wait for `key`, or is kept.
-    public func record(_ outcome: SendOutcome, for key: SendKey) {
-        if let continuation = pending.removeValue(forKey: key) {
-            continuation.resume(returning: outcome)
-            return
+    /// One call of `results(for:timeout:)` that is still waiting.
+    private struct Wait {
+        var missing: Set<SendKey>
+        var results: [SendKey: SendOutcome]
+        let continuation: CheckedContinuation<[SendKey: SendOutcome], Never>
+        var deadline: Task<Void, Never>?
+
+        /// Answers the call; what is still missing is `unconfirmed`. Never
+        /// called while the lock is held.
+        func finish() {
+            deadline?.cancel()
+            continuation.resume(returning: results.merging(missing.map { ($0, .unconfirmed) }) { result, _ in result })
         }
-        let cutoff = now().addingTimeInterval(-Self.unclaimedLifetime)
-        stored = stored.filter { $0.value.at >= cutoff }
-        stored[key] = (outcome, now())
+    }
+
+    private let now: @Sendable () -> Date
+    private let sleep: @Sendable (Duration) async -> Void
+    /// Protects everything below.
+    private let lock = NSLock()
+    /// How many results have been stored: what is newer than a send is told by
+    /// this and not by the clock, which can be set back.
+    private var storedCount = 0
+    private var stored: [SendKey: (outcome: SendOutcome, at: Date, number: Int)] = [:]
+    private var waits: [UUID: Wait] = [:]
+    /// The sends in progress, each with `storedCount` when it began.
+    private var sends: [SendInProgress: Int] = [:]
+
+    public convenience init(now: @escaping @Sendable () -> Date = { Date() }) {
+        self.init(now: now, sleep: { try? await Task.sleep(for: $0) })
+    }
+
+    /// `sleep` waits for a call's deadline; tests decide when it passes.
+    init(now: @escaping @Sendable () -> Date = { Date() }, sleep: @escaping @Sendable (Duration) async -> Void) {
+        self.now = now
+        self.sleep = sleep
+    }
+
+    /// Records `outcome` for `key`, unless `key` already has a result, and
+    /// answers the calls it completes.
+    public func record(_ outcome: SendOutcome, for key: SendKey) {
+        record([(key, outcome)])
+    }
+
+    /// Records the results of one update. Old results are looked for once and
+    /// not once per message: a deletion can name thousands, and TDLib's other
+    /// answers wait until this returns.
+    func record(_ results: [(SendKey, SendOutcome)]) {
+        guard !results.isEmpty else { return }
+        let completed = lock.withLock { () -> [Wait] in
+            let time = dropOldResults()
+            return results.flatMap { store($0.1, for: $0.0, at: time) }
+        }
+        completed.forEach { $0.finish() }
+    }
+
+    /// Stores a first result and returns the calls it completes. Call with the
+    /// lock held.
+    private func store(_ outcome: SendOutcome, for key: SendKey, at time: Date) -> [Wait] {
+        guard stored[key] == nil else { return [] }
+        storedCount += 1
+        stored[key] = (outcome, time, storedCount)
+        var completed: [Wait] = []
+        for (id, var wait) in waits where wait.missing.remove(key) != nil {
+            wait.results[key] = outcome
+            waits[id] = wait.missing.isEmpty ? nil : wait
+            if wait.missing.isEmpty { completed.append(wait) }
+        }
+        return completed
     }
 
     /// The outcome of every key in `keys`, waiting at most `timeout` in all.
     public func results(for keys: [SendKey], timeout: Duration) async -> [SendKey: SendOutcome] {
-        let timer = Task { [keys] in
-            try? await Task.sleep(for: timeout)
-            guard !Task.isCancelled else { return }
-            await self.expire(keys)
-        }
-        defer { timer.cancel() }
-        var results: [SendKey: SendOutcome] = [:]
-        for key in keys {
-            results[key] = await outcome(for: key)
-        }
-        expired.subtract(keys)
-        return results
-    }
-
-    private func outcome(for key: SendKey) async -> SendOutcome {
-        if let stored = stored.removeValue(forKey: key) { return stored.outcome }
-        if expired.contains(key) { return .unconfirmed }
-        return await withCheckedContinuation { pending[key] = $0 }
-    }
-
-    private func expire(_ keys: [SendKey]) {
-        for key in keys {
-            if let continuation = pending.removeValue(forKey: key) {
-                continuation.resume(returning: .unconfirmed)
-            } else if stored[key] == nil {
-                expired.insert(key)
+        let wanted = Set(keys)
+        let id = UUID()
+        return await withCheckedContinuation { continuation in
+            let known = lock.withLock { () -> [SendKey: SendOutcome] in
+                let known = stored.filter { wanted.contains($0.key) }.mapValues(\.outcome)
+                if known.count < wanted.count {
+                    waits[id] = Wait(missing: wanted.subtracting(known.keys), results: known, continuation: continuation)
+                }
+                return known
             }
+            guard known.count < wanted.count else { return continuation.resume(returning: known) }
+            // Started only now, so that the deadline always finds the wait.
+            let deadline = Task { [self, sleep] in
+                await sleep(timeout)
+                guard !Task.isCancelled else { return }
+                lock.withLock { waits.removeValue(forKey: id) }?.finish()
+            }
+            let isOver = lock.withLock { () -> Bool in
+                waits[id]?.deadline = deadline
+                return waits[id] == nil
+            }
+            if isOver { deadline.cancel() }
         }
     }
 
-    var unclaimedCount: Int { stored.count }
+    /// Marks the start of a send: until `endSend(_:)`, no result recorded from
+    /// now on is dropped for its age.
+    public func beginSend() -> SendInProgress {
+        let send = SendInProgress()
+        lock.withLock { sends[send] = storedCount }
+        return send
+    }
+
+    public func endSend(_ send: SendInProgress) {
+        lock.withLock { sends[send] = nil }
+    }
+
+    /// Drops the results that are too old now, and returns the time it went by.
+    /// Call with the lock held.
+    private func dropOldResults() -> Date {
+        let time = now()
+        let anHourAgo = time.addingTimeInterval(-Self.unclaimedLifetime)
+        let beforeEverySend = sends.values.min() ?? .max
+        stored = stored.filter { $0.value.at >= anHourAgo || $0.value.number > beforeEverySend }
+        return time
+    }
+
+    var unclaimedCount: Int { lock.withLock { stored.count } }
+    var waitingCount: Int { lock.withLock { waits.count } }
 }

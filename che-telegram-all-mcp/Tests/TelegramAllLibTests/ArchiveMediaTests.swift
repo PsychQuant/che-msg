@@ -61,6 +61,71 @@ final class ArchiveMediaTests: XCTestCase {
         XCTAssertEqual(ArchiveMedia.fileName(type: "video_note", name: "///", downloadedPath: "/c/v/noext"), "video_note")
     }
 
+    /// The sender picks the name, and agents load these files as instructions when they read their
+    /// directory (#151).
+    // spectra-scenario: telegram-chat-archive / Media named like an agent instruction file / saved names
+    func testAgentInstructionFileNamesAreSavedWithAnUnderscore() {
+        for (name, saved) in [
+            ("CLAUDE.md", "_CLAUDE.md"), ("CLAUDE.local.md", "_CLAUDE.local.md"), ("AGENTS.md", "_AGENTS.md"),
+            ("GEMINI.md", "_GEMINI.md"), ("claude.MD", "_claude.MD"), ("AGENT\u{17F}.md", "_AGENT\u{17F}.md"),
+            // What the other rules remove cannot hide the name.
+            (".CLAUDE.md", "_CLAUDE.md"), ("CLAUDE\u{200D}.md", "_CLAUDE.md"), ("/AGENTS.md", "_AGENTS.md"),
+            ("_CLAUDE.md", "_CLAUDE.md"), ("CLAUDE.md.pdf", "CLAUDE.md.pdf"), ("README.md", "README.md"),
+        ] {
+            XCTAssertEqual(ArchiveMedia.fileName(type: "document", name: name, downloadedPath: "/c/x"), saved, name)
+        }
+    }
+
+    // spectra-scenario: telegram-chat-archive / Media named like an agent instruction file / a new download
+    func testADocumentNamedLikeAnInstructionFileIsArchivedOnceUnderItsSavedName() async throws {
+        let root = scratch(), out = root.appendingPathComponent("out")
+        let downloader = FakeDownloader(cache: root.appendingPathComponent("cache"))
+        let message = Self.media(7000, 2, type: "document", fileId: 70, name: "CLAUDE.md")
+        downloader.messages[7000] = message
+        for _ in 1...2 {
+            _ = try await archiver([message], downloader: downloader)
+                .archive(.init(chatId: 777, outputDir: out, utcOffset: "+08:00"))
+        }
+        let json = try await ArchiveMedia.downloadOne(chatId: 777, messageId: 7000, outputDir: out, downloader: downloader)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(object["path"] as? String, out.path + "/777/media/7000/_CLAUDE.md")
+        XCTAssertEqual(downloader.downloads, [70], "neither the second run nor the single download fetches it again")
+        try assertLinkedDirectory(out, holds: "_CLAUDE.md")
+    }
+
+    /// An archive made by 0.10.0 or earlier holds the file under the sender's name. The link and the check
+    /// for an existing file go by directory, so it stays as it is.
+    // spectra-scenario: telegram-chat-archive / Media named like an agent instruction file / an earlier archive
+    func testAnInstructionFileSavedByAnEarlierVersionIsLeftAsItIs() async throws {
+        let root = scratch(), out = root.appendingPathComponent("out")
+        let old = out.appendingPathComponent("777/media/7000/CLAUDE.md")
+        try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: old)
+        let downloader = FakeDownloader(cache: root.appendingPathComponent("cache"))
+        let message = Self.media(7000, 2, type: "document", fileId: 70, name: "CLAUDE.md")
+        downloader.messages[7000] = message
+        for _ in 1...2 {
+            let result = try await archiver([message], downloader: downloader)
+                .archive(.init(chatId: 777, outputDir: out, utcOffset: "+08:00", retryMediaMessageIds: [7000]))
+            XCTAssertEqual(result.mediaRetriedIds, [7000])
+        }
+        let json = try await ArchiveMedia.downloadOne(chatId: 777, messageId: 7000, outputDir: out, downloader: downloader)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(object["path"] as? String, old.path)
+        XCTAssertEqual(downloader.downloads, [])
+        try assertLinkedDirectory(out, holds: "CLAUDE.md")
+        XCTAssertEqual(try String(contentsOf: old, encoding: .utf8), "old")
+    }
+
+    /// Follows the link of the one day file of chat 777 and checks what the directory holds, by exact name.
+    private func assertLinkedDirectory(_ out: URL, holds name: String, line: UInt = #line) throws {
+        let fm = FileManager.default, chatDir = out.appendingPathComponent("777")
+        let day = try XCTUnwrap(fm.contentsOfDirectory(atPath: chatDir.path).first { $0.hasSuffix(".md") }, line: line)
+        let text = try String(contentsOf: chatDir.appendingPathComponent(day), encoding: .utf8)
+        XCTAssertTrue(text.contains("[document](media/7000/)"), text, line: line)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: chatDir.path + "/media/7000/"), [name], line: line)
+    }
+
     // MARK: - ensure
 
     // Scenario "Photo downloaded once".
@@ -232,7 +297,7 @@ final class ArchiveMediaTests: XCTestCase {
         } catch let error as ArchiveMedia.DownloadError {
             XCTAssertEqual(error, .noFile(messageId: 2, contentType: "messageContact"))
             XCTAssertEqual(error.localizedDescription,
-                           "message 2 is messageContact, which has no media file to download")
+                           "message 2 is messageContact, which has no media file this tool downloads")
         }
         XCTAssertEqual(downloader.downloads, [])
     }
@@ -252,10 +317,30 @@ final class ArchiveMediaTests: XCTestCase {
         }
     }
 
-    // #117: without a content type the error keeps its earlier wording.
-    func testNoFileWithoutContentTypeKeepsItsWording() {
+    // spectra-scenario: telegram-chat-archive / Text message / a text message and a shared contact
+    func testDownloadOneErrorsNameTextAndContact() async throws {
+        let root = scratch()
+        let downloader = FakeDownloader(cache: root.appendingPathComponent("cache"))
+        var contact = ChatArchiverTests.msg(2, 0, type: "other")
+        contact["content_type"] = "messageContact"
+        downloader.messages = [1: ChatArchiverTests.msg(1, 0), 2: contact]
+        var errors: [String] = []
+        for id: Int64 in [1, 2] {
+            do {
+                _ = try await ArchiveMedia.downloadOne(chatId: 777, messageId: id, outputDir: root, downloader: downloader)
+                XCTFail("expected an error")
+            } catch { errors.append(error.localizedDescription) }
+        }
+        XCTAssertEqual(errors, ["message 1 is text, which has no media file this tool downloads",
+                                "message 2 is messageContact, which has no media file this tool downloads"])
+        XCTAssertEqual(downloader.downloads, [])
+    }
+
+    // The message may carry a file this tool does not download (a game's, say), so neither wording
+    // says there is none (#123).
+    func testNoFileWithoutContentTypeSaysWhatTheToolDownloads() {
         XCTAssertEqual(ArchiveMedia.DownloadError.noFile(messageId: 3).localizedDescription,
-                       "message 3 has no media file to download")
+                       "message 3 has no media file this tool downloads")
     }
 
     func testDownloadOneFailureIsAnError() async throws {

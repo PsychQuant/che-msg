@@ -220,16 +220,23 @@ code:
 ---
 ### Requirement: `get_chat_history` MCP tool supports filtering and auto-pagination
 
-The `get_chat_history` MCP tool SHALL expose six parameters: `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`. Only `chat_id` is required; all others are optional.
+The `get_chat_history` MCP tool SHALL expose eight parameters: `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format`, `utc_offset`. Only `chat_id` is required; all others are optional. `format` and `utc_offset` select the output format defined by "`get_chat_history` line format"; they SHALL NOT change which messages are returned.
 
 When `from_message_id` is 0 (latest) and `max_messages` is not specified, the tool SHALL default `max_messages` to `limit` to trigger bulk pagination, working around TDLib's partial first-page behavior. When `from_message_id` is non-zero, the tool SHALL perform a single TDLib call (backward-compatible manual pagination).
 
-> **History**: Prior to #3/#4, this tool was a thin wrapper with exactly three parameters. The constraint was relaxed to fix the first-page bug (#3) and expose TDLibClient's existing date filtering and pagination capabilities (#4).
+> **History**: Prior to #3/#4, this tool was a thin wrapper with exactly three parameters. The constraint was relaxed to fix the first-page bug (#3) and expose TDLibClient's existing date filtering and pagination capabilities (#4). #100 added `format` and `utc_offset` for a shorter result.
 
-#### Scenario: Schema with six properties
+#### Scenario: Schema with eight properties
 
 - **WHEN** an MCP client requests the tool list
-- **THEN** the `get_chat_history` tool entry lists `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages` as properties
+- **THEN** the `get_chat_history` tool entry lists `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format`, `utc_offset` as properties
+- **AND** only `chat_id` is required
+
+##### Example: the eight properties
+
+- **GIVEN** the tool list the server defines
+- **WHEN** the `get_chat_history` entry is read
+- **THEN** its properties are exactly `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format` and `utc_offset`, and its required list is exactly `chat_id`
 
 #### Scenario: Auto-pagination for latest messages
 
@@ -242,38 +249,6 @@ When `from_message_id` is 0 (latest) and `max_messages` is not specified, the to
 - **WHEN** an MCP client invokes `get_chat_history(chat_id: 123, limit: 50, from_message_id: 999)`
 - **THEN** the server performs one TDLib call
 - **AND** returns the raw message JSON array without auto-pagination
-
-
-<!-- @trace
-source: add-chat-history-export
-updated: 2026-04-16
-code:
-  - .agents/skills/spectra-debug/SKILL.md
-  - .agents/skills/spectra-ask/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/MarkdownExporter.swift
-  - .agents/skills/spectra-archive/SKILL.md
-  - .agents/skills/spectra-propose/SKILL.md
-  - che-telegram-all-mcp/README.md
-  - che-telegram-all-mcp/Tests/E2ETests/DumpChatToMarkdownE2ETests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibClientDateFilterTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MarkdownSenderResolveTests.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
-  - che-telegram-all-mcp/Sources/telegram-all/TelegramAllCLI.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MarkdownFormatTests.swift
-  - .agents/skills/spectra-ingest/SKILL.md
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CheTelegramAllMCPTests.swift
-  - .agents/skills/spectra-audit/SKILL.md
-  - che-msg.code-workspace
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ServerDumpChatToolTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibClientBackwardCompatTests.swift
-  - che-telegram-all-mcp/CHANGELOG.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/MessageFilters.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MarkdownExporterContractTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibClientPaginationTests.swift
-  - .agents/skills/spectra-discuss/SKILL.md
-  - .agents/skills/spectra-apply/SKILL.md
--->
 
 ---
 ### Requirement: Batch sender resolution with fallback
@@ -337,7 +312,7 @@ The Markdown file produced by `dump_chat_to_markdown` SHALL conform to the follo
 - Level-2 headings per calendar day in local timezone, formatted `## YYYY-MM-DD`, in chronological order (oldest day first within the exported range).
 - Each message rendered as `**HH:mm <sender>**：` followed by a newline and the message body on the next line(s).
 - Outgoing messages MUST use the configured `self_label` value as `<sender>`.
-- Non-text message types MUST render as bracketed placeholders: `[photo]`, `[voice]`, `[video]`, `[video_note]`, `[sticker]`, `[document]`, `[location]`, `[animation]`, `[poll]`, `[audio]`, `[other]`. The placeholder MUST be followed by a space and the message's inline detail when it has one, and, for a poll, by its option lines. The detail of a non-text message is determined by its type: for `poll`, the inline detail is the poll's `question` (its own line breaks kept), followed by one line `- <option>` for each non-empty entry of `options`, in order, with line breaks inside an option (a CR, an LF or a CR LF, found by Unicode scalar whatever follows it) written as spaces; for `sticker`, the inline detail is its `emoji`; for `location`, the inline detail is `<latitude>,<longitude>` when both are finite numbers, each written in plain decimal notation with the fewest digits that reproduce TDLib's value exactly (no rounding and no exponent); for any other non-text type, the inline detail is its `caption` (photo, video, voice note, document, animation, audio), with the caption's own line breaks kept. An absent or empty inline detail MUST be treated as none. A dump answered from TDLib's local cache has no captions and no poll, sticker or location details, because that reader does not decode them (the `telegram-local-reader` capability omits a field it cannot determine).
+- Non-text message types MUST render as bracketed placeholders: `[photo]`, `[voice]`, `[video]`, `[video_note]`, `[sticker]`, `[document]`, `[location]`, `[animation]`, `[poll]`, `[audio]`; a message of type `other` MUST render as "Labels of messages of type other" defines, and a message whose type is none of these, such as `unknown` from the local cache, as `[other]`. The placeholder MUST be followed by a space and the message's inline detail when it has one, and, for a poll, by its option lines. The detail of a non-text message is determined by its type (for `other`, by "Labels of messages of type other"): for `poll`, the inline detail is the poll's `question` (its own line breaks kept), followed by one line `- <option>` for each non-empty entry of `options`, in order, with line breaks inside an option (a CR, an LF or a CR LF, found by Unicode scalar whatever follows it) written as spaces; for `sticker`, the inline detail is its `emoji`; for `location`, the inline detail is `<latitude>,<longitude>` when both are finite numbers, each written in plain decimal notation with the fewest digits that reproduce TDLib's value exactly (no rounding and no exponent); for any other non-text type, the inline detail is its `caption` (photo, video, voice note, document, animation, audio), with the caption's own line breaks kept. An absent or empty inline detail MUST be treated as none. A dump answered from TDLib's local cache has no captions, no poll, sticker or location details and no details of a message of type `other`, because that reader does not decode them (the `telegram-local-reader` capability omits a field it cannot determine).
 - Consecutive messages from the same sender MUST each retain their own timestamp line; the implementation MUST NOT merge them into a single block.
 
 #### Scenario: Text message formatting
@@ -375,6 +350,28 @@ The Markdown file produced by `dump_chat_to_markdown` SHALL conform to the follo
 
 - **WHEN** `dump_chat_to_markdown` is answered from TDLib's local cache and the chat holds a poll message
 - **THEN** the Markdown body for that message is exactly `[poll]`
+
+#### Scenario: Message of type other
+
+- **WHEN** the exported range holds messages of type `other`
+- **THEN** each says what it is wherever its `content_type` is known
+
+##### Example: a dump with a contact and a one-emoji message
+
+- **GIVEN** three messages from `Alex` sent at 09:05, 09:06 and 09:07 local time: a `messageContact` for `Ann Lee`, a `messageAnimatedEmoji` with the emoji `👍`, and one of type `unknown`
+- **WHEN** they are written as Markdown
+- **THEN** the day section holds, in order, `**09:05 Alex**：\n[contact] Ann Lee`, `**09:06 Alex**：\n👍` and `**09:07 Alex**：\n[other]`
+
+#### Scenario: Message of type other from the local cache
+
+- **WHEN** `dump_chat_to_markdown` is answered from TDLib's local cache and the chat holds messages of type `other`
+- **THEN** each gets the label its `content_type` gives, without a detail, and `[other]` when the reader gives no `content_type`
+
+##### Example: a cached contact, a cached dice and a hidden topic
+
+- **GIVEN** the cache holds, each in a chat of its own, a `Contact` message, a `Dice` message whose flag word is 0, and a `TopicEdit` message whose flag word is 0
+- **WHEN** each chat is dumped from the local cache
+- **THEN** the bodies are exactly `[contact]`, `[dice]` and `[other]`
 
 #### Scenario: Day heading chronological order
 
@@ -539,3 +536,437 @@ In TDLib mode, every message object the server returns (from `get_chat_history`,
 
 - **WHEN** `get_chat_history` returns a location message at latitude 25.0478 and longitude 121.5319
 - **THEN** its message object has `"type":"location"`, `"latitude":25.0478` and `"longitude":121.5319`
+
+---
+### Requirement: Message objects of type other name their TDLib content
+
+In TDLib mode, a message object whose `type` is `other` SHALL carry `content_type`, the TDLib constructor name of the message's content (for example `messageContact`). For these seven kinds, and no other, it SHALL also carry the fields listed: `messageContact` — `contact_name` and `contact_user_id`; `messageDice` — `emoji` and `value`; `messageCall` — `duration`, `is_video` and `discard_reason`; `messageStory` — `story_poster_chat_id`, `story_id` and `via_mention`; `messageVenue` — `title`, `address`, `latitude` and `longitude`; `messageAnimatedEmoji` — `emoji`; `messagePinMessage` — `pinned_message_id`. A contact's phone number and vCard SHALL NOT be included. TDLib writes 0 for a `contact_user_id` or `pinned_message_id` it does not know and for the `value` of a dice that has no final state yet; each of these three fields SHALL be left out when it is 0.
+
+`content_type` and `discard_reason` SHALL be a constructor name only: an ASCII lower-case letter followed by nothing but ASCII letters and digits. When the server cannot read such a name, the field SHALL be `unknown`; text printed from the content itself SHALL NOT appear in it.
+
+A field that comes from the content, of any `type`, SHALL NOT replace the message's own `id`, `chat_id`, `date`, `sender` or `is_outgoing`, or its `file`.
+
+The descriptions of the tools `get_chat_history` and `search_messages` SHALL say that a message of type `other` carries `content_type`, because an MCP client reads the tool list and not the README.
+
+#### Scenario: Contact in the message JSON
+
+- **WHEN** `get_chat_history` returns a message that shares a contact
+- **THEN** its message object says that it is a contact and whose, without the phone number or the vCard
+
+##### Example: a shared contact
+
+- **GIVEN** a message whose content is `messageContact` for `Ann` `Lee`, user id 42, with a phone number and a vCard
+- **WHEN** its content fields are read
+- **THEN** they are `type` `other`, `content_type` `messageContact`, `contact_name` `Ann Lee` and `contact_user_id` 42, and nothing else
+
+#### Scenario: Name that cannot be read
+
+- **WHEN** a content value gives no constructor name, as it could after a change in the TDLib binding
+- **THEN** the name is reported as `unknown`
+
+##### Example: a printed payload is never a name
+
+- **GIVEN** a value that is not an enum case and prints as `Contact(phoneNumber: "+15550100")`, one that prints as the single word `ann`, and enum cases that print as `messageContact` followed by a line break and as `messageÉcole`
+- **WHEN** their constructor names are read
+- **THEN** each is `unknown`
+
+#### Scenario: Dice without a final state
+
+- **WHEN** a dice message is returned while TDLib gives its value as 0
+- **THEN** its message object has no `value`
+
+##### Example: a dice before and after it settles
+
+- **GIVEN** two `messageDice` contents with the emoji `🎲`, one with the value 0 and one with the value 5
+- **WHEN** their content fields are read
+- **THEN** the first has `emoji` `🎲` and no `value`, and the second has `emoji` `🎲` and `value` 5
+
+#### Scenario: Content field named like a message field
+
+- **WHEN** a content field has the same name as one of the message's own fields
+- **THEN** the message's own value stays
+
+##### Example: the message's own id stays
+
+- **GIVEN** a message with `id` 5 and `chat_id` 777, and content fields `id` 9 and `title` `Cafe`
+- **WHEN** the message object is built
+- **THEN** it has `id` 5, `chat_id` 777 and `title` `Cafe`
+
+#### Scenario: Tool list names the field
+
+- **WHEN** an MCP client lists the tools
+- **THEN** it can learn of `content_type` without the README
+
+##### Example: both reading tools describe content_type
+
+- **GIVEN** the server's tool list
+- **WHEN** the descriptions of `get_chat_history` and `search_messages` are read
+- **THEN** each contains `content_type` and `other`
+
+---
+### Requirement: Labels of messages of type other
+
+In every Markdown file the server writes — the dump of `dump_chat_to_markdown` and the day files of `archive_chat_to_markdown` — the body of a message whose `type` is `other` SHALL be determined by its `content_type` as in this table, and by nothing else:
+
+| `content_type` | Body |
+| --- | --- |
+| `messageAnimatedEmoji` | its `emoji` alone, without a label, so that it reads like the text message it is in the local cache |
+| `messageContact` | `[contact]`, with the detail `contact_name` |
+| `messageVenue` | `[venue]`, with the detail `title` and `address`, joined by `, ` |
+| `messageDice` | `[dice]`, with the detail `emoji` and `value`, joined by a space |
+| `messageCall` | `[call]` |
+| `messageStory` | `[story]` |
+| `messagePinMessage` | `[pin]` |
+| any other constructor name | `[other: <content_type>]` |
+| none, or a value that is not an ASCII lower-case letter followed by nothing but ASCII letters and digits | `[other]` |
+
+The table is closed: a new short label needs a change of this requirement. A detail SHALL follow its label after one space. A field that is missing or empty, or a `value` that is not a whole number, SHALL be left out together with its separator, and when no field is left the body SHALL be the label alone; a `messageAnimatedEmoji` without an emoji SHALL be `[other: messageAnimatedEmoji]`, so that no body is empty. A CR, an LF or a CR LF in a contact's name, a venue's title or address, or a dice's emoji SHALL be written as a space, found by Unicode scalar whatever follows it. The two files SHALL write the same body for the same message; the day file's own rule for body lines that look like an anchor or a block header applies on top.
+
+#### Scenario: Unmapped content in Markdown
+
+- **WHEN** a message of type `other` is written to a dump or a day file
+- **THEN** its body says what the message is as far as its `content_type` tells
+
+##### Example: the body of each kind
+
+- **GIVEN** messages of type `other` with the fields in this table
+
+| Fields | Body |
+| --- | --- |
+| `messageAnimatedEmoji`, `emoji` `👍` | `👍` |
+| `messageContact`, `contact_name` `Ann Lee` | `[contact] Ann Lee` |
+| `messageVenue`, `title` `Cafe`, `address` `1 Main St` | `[venue] Cafe, 1 Main St` |
+| `messageDice`, `emoji` `🎲`, `value` 5 | `[dice] 🎲 5` |
+| `messageCall`, `duration` 60 | `[call]` |
+| `messageStory`, `story_id` 7 | `[story]` |
+| `messagePinMessage`, `pinned_message_id` 5242880 | `[pin]` |
+| `messageScreenshotTaken` | `[other: messageScreenshotTaken]` |
+| no `content_type` | `[other]` |
+
+- **WHEN** each is written to a dump and to a day file
+- **THEN** both bodies are the one in the table
+
+#### Scenario: Fields that are missing
+
+- **WHEN** a message of type `other` lacks a field of its detail, as one from the local cache lacks all of them
+- **THEN** what is there is written, and no separator is left over
+
+##### Example: missing and empty fields
+
+- **GIVEN** a `messageContact` without a name and one with an empty name, a `messageVenue` with only the title `Cafe` and one with only the address `1 Main St`, a `messageDice` with the emoji `🎲` and no `value`, one with `value` 5 and no emoji, and a `messageAnimatedEmoji` without an emoji
+- **WHEN** their bodies are written
+- **THEN** they are `[contact]`, `[contact]`, `[venue] Cafe`, `[venue] 1 Main St`, `[dice] 🎲`, `[dice] 5` and `[other: messageAnimatedEmoji]`
+
+#### Scenario: Line break in a detail
+
+- **WHEN** a contact's name or a venue's title or address contains a line break
+- **THEN** the body stays on one line
+
+##### Example: a name that would start a block
+
+- **GIVEN** a `messageContact` named `Ann`, an LF, U+0301 and `<!-- msg:9 -->`
+- **WHEN** it is written to a day file as message 10
+- **THEN** its body is one line, and parsing the day file finds only the block of message 10
+
+#### Scenario: Value that is not a constructor name
+
+- **WHEN** `content_type` holds text that is not shaped like a constructor name
+- **THEN** that text is not written
+
+##### Example: a printed payload is not a label
+
+- **GIVEN** a message of type `other` whose `content_type` is `Contact(phoneNumber: "+15550100")`
+- **WHEN** its body is written
+- **THEN** it is `[other]`
+
+---
+### Requirement: A dump is not written inside a .claude directory
+
+`dump_chat_to_markdown` SHALL refuse an `output_path` when any of its components is `.claude`, compared without regard to letter case, in the path as given or in the path its existing part leads to with symbolic links resolved; no other directory name is refused. A path that names an item by inode, `/.vol/<device>/<inode>`, SHALL be judged by the path of the item it names, in this check, in the check for agent instruction files and in the check of the root. The refusal SHALL apply in TDLib mode and in the local-cache reader alike, and whether or not `CHE_TELEGRAM_ALL_EXPORT_ROOT` is set. When the root is set, its own checks SHALL come first. The refusal SHALL come before any TDLib call or local-cache read for the dump, and SHALL NOT write, change or create any file. The error SHALL say that the path is inside, or leads into, a `.claude` directory, that Claude Code loads `.md` files there as instructions, and that nothing was written, before it quotes the path. The `telegram-all history --dump-markdown` CLI flag SHALL refuse the same paths, reading a relative path from the current directory, and SHALL check the path before it reads the API credentials, takes the TDLib lock or waits for the login.
+
+#### Scenario: Dump path inside a .claude directory
+
+- **WHEN** `dump_chat_to_markdown` is called with an `output_path` that is inside or leads into a directory named `.claude`
+- **THEN** the result has `isError: true` and names the `.claude` directory and the reason, no message is read, and nothing is written
+
+##### Example: which dump paths are refused
+
+Paths under a scratch directory in which every parent directory exists, `link` is a symbolic link to `project/.claude/rules`, and `project/.claude/rules/kept.md` is an existing file. The outcome is the same in TDLib mode and from the local cache, and with `CHE_TELEGRAM_ALL_EXPORT_ROOT` unset or set to the scratch directory:
+
+| `output_path` | Outcome |
+| --- | --- |
+| `project/.claude/x.md` | refused |
+| `project/.claude/rules/x.md` | refused |
+| `project/.claude/rules/kept.md` | refused, the file is unchanged |
+| `other/.Claude/rules/x.md` | refused |
+| `link/x.md` | refused |
+| `project/x.md` | not refused |
+| `project/.claude-notes/x.md` | not refused |
+| `project/claude/x.md` | not refused |
+
+#### Scenario: Dump path that names a directory by its inode
+
+- **WHEN** the dump path goes through `/.vol/<device>/<inode>`
+- **THEN** it is refused or accepted as the path of the item with that inode would be
+
+##### Example: which inode paths are refused
+
+Under a scratch directory, `project/link` is a symbolic link to `project/.claude/rules`, `project/chat.md` one to `project/AGENTS.md`, and `inode(d)` stands for `/.vol/<device>/<inode>` of the directory `d`:
+
+| Dump path | `CHE_TELEGRAM_ALL_EXPORT_ROOT` | Outcome |
+| --- | --- | --- |
+| `inode(project/.claude/rules)/x.md` | unset | refused, names the `.claude` directory |
+| `inode(project)/link/x.md` | unset | refused, names the `.claude` directory |
+| `/.nofollow` + `inode(project/.claude/rules)/x.md` | unset | refused, names the `.claude` directory |
+| `inode(project)/chat.md` | unset | refused as an agent instruction file |
+| `inode(project)/x.md` | unset, or `project` | not refused |
+| `inode(outside)/x.md` | `project` | refused as outside the root |
+
+#### Scenario: Dump from the command line inside a .claude directory
+
+- **WHEN** `telegram-all history --dump-markdown` is given a path that is inside a directory named `.claude`
+- **THEN** the command fails with the same error and writes no file
+
+##### Example: a relative path
+
+- **GIVEN** a directory `project/.claude/rules`
+- **WHEN** the dump path is `x.md` and the current directory is `project/.claude/rules`, and then `project`
+- **THEN** the path is refused in the first and accepted in the second
+
+##### Example: the path is checked before the credentials and the login
+
+`TELEGRAM_API_ID` and `TELEGRAM_API_HASH` are not set; the paths are under a scratch directory that holds `.claude/`:
+
+| `--dump-markdown` | Error |
+| --- | --- |
+| `.claude/x.md` | the `.claude` directory |
+| `CLAUDE.md` | a file AI agents load as instructions |
+| `missing/x.md`, where `missing` does not exist | the path is not writable |
+| `x.md`, or no `--dump-markdown` | the credentials are not set |
+
+---
+### Requirement: A dump is not written to an agent instruction file
+
+`dump_chat_to_markdown` SHALL refuse an `output_path` whose final component is `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md`, compared by Unicode case folding, so without regard to letter case, in the path as given or in the path its existing part leads to with symbolic links resolved. The four names are a closed list: no other file name is refused by this rule. The refusal SHALL apply in every directory, in TDLib mode and in the local-cache reader alike, and whether or not `CHE_TELEGRAM_ALL_EXPORT_ROOT` is set, after the checks of the root and of `.claude` directories. It SHALL come before any TDLib call or local-cache read for the dump, and SHALL NOT write, change or create any file. The error SHALL name the four file names, say that AI agents load them as instructions, and say that nothing was written, before it quotes the path. The `telegram-all history --dump-markdown` CLI flag SHALL refuse the same paths, reading a relative path from the current directory.
+
+#### Scenario: Dump path names an agent instruction file
+
+- **WHEN** `dump_chat_to_markdown` is called with an `output_path` whose file name is one of the four, or that is a symbolic link to such a file
+- **THEN** the result has `isError: true` and names the reason, no message is read, and nothing is written
+
+##### Example: which file names are refused
+
+Paths under a scratch directory in which every parent directory exists, `kept/CLAUDE.md` is an existing file, `project/chat.md` is a symbolic link to it, and `notes/CLAUDE.md` is a directory. The outcome is the same in TDLib mode and from the local cache, and with `CHE_TELEGRAM_ALL_EXPORT_ROOT` unset or set to the scratch directory:
+
+| `output_path` | Outcome |
+| --- | --- |
+| `project/CLAUDE.md` | refused |
+| `project/CLAUDE.local.md` | refused |
+| `project/AGENTS.md` | refused |
+| `project/GEMINI.md` | refused |
+| `project/claude.md` | refused |
+| `project/Agents.md` | refused |
+| `project/AGENT` U+017F `.md` | refused |
+| `kept/CLAUDE.md` | refused, the file is unchanged |
+| `project/chat.md` | refused, the link and its target are unchanged |
+| `project/_CLAUDE.md` | not refused |
+| `project/CLAUDE-notes.md` | not refused |
+| `project/SKILL.md` | not refused |
+| `notes/CLAUDE.md/x.md` | not refused |
+
+#### Scenario: Dump from the command line to an agent instruction file
+
+- **WHEN** `telegram-all history --dump-markdown` is given a path whose file name is one of the four
+- **THEN** the command fails with the same error and writes no file
+
+##### Example: bare and relative names
+
+- **WHEN** the dump path is `CLAUDE.md`, `./agents.md` or `CLAUDE.md/`
+- **THEN** it is refused
+
+---
+### Requirement: `get_chat_history` line format
+
+`get_chat_history` SHALL accept an optional `format` argument whose value is `json` or `lines`; an absent or null `format` SHALL mean `json`. With `json`, the result SHALL be identical to the result of the same call without `format`. Any other value, or a value that is not a string, SHALL produce an error result naming `format` before TDLib or the local cache is read.
+
+With `lines`, the first content item SHALL be plain text with one line per message, in the order the JSON array of the same call would list the messages, lines separated by a single LF and no trailing LF. Each line SHALL be `<id> <time> <direction> <body>`, where:
+
+- `<id>` is the message id;
+- `<time>` is the message date as `YYYY-MM-DDTHH:MM:SS±HH:MM` at `utc_offset`, or `-` when the message has no date;
+- `<direction>` is `out` when `is_outgoing` is true, `in` when it is false, and `?` when the message has no `is_outgoing`;
+- `<body>` is the message's body as "Markdown output format" and "Labels of messages of type other" define it, with `[<type>]`, the message's `type` value, as the label of every non-text type: the `text` of a text message, a label followed by one space and the caption of a photo that has one, a poll's question and one `- <option>` line per option, a sticker's emoji, a location's coordinates, and for type `other` the label its `content_type` gives.
+
+Inside a body or a display name, each backslash SHALL be written as `\\` and each line break as the two characters `\n`, so that one message is one line whatever its text holds. Line breaks SHALL be found by Unicode code point and are exactly these: CR LF as one, LF, CR, VT (U+000B), FF (U+000C), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029). Inside a display name, each colon SHALL also be written as `\:`, so the first colon of a line's `<body>` part that no backslash escapes ends the name, whatever name its owner chose. The lines SHALL NOT contain `chat_id`.
+
+In a private chat, a secret chat or a channel, lines SHALL NOT name the sender. In a basic group, a supergroup, or a chat whose type the server cannot determine, every line whose direction is not `out` and whose message has a `sender` SHALL write the sender's display name followed by `: ` before the body, and the first line SHALL be `senders: ` followed by a compact JSON object with sorted keys that maps each display name, exactly as the lines write it, to the sender's id (`user_id` for a user, `chat_id` for a chat). The `senders` line SHALL be present only when at least one line names a sender.
+
+A user's display name SHALL be the user's first and last name joined by one space, omitting an empty part; when the lookup fails or both parts are empty it SHALL be `User <user_id>`. A chat sender's display name SHALL be the chat's title, or `Chat <chat_id>` when the title cannot be determined. A display name SHALL be written as `<name> (<id>)`, with its sender's own id, in the lines and in the `senders` object when at least one of these holds, and as `<name>` otherwise:
+
+- another sender in the result has the same display name as written;
+- the name holds a parenthesis, `(` or `)`, with which it could end in another sender's id;
+- the name holds a code point with the Unicode property Default_Ignorable_Code_Point, which is not visible, such as U+200B.
+
+The server SHALL look up each distinct sender named in the lines at most once per call, SHALL NOT look up the sender of an outgoing message, and SHALL NOT look up senders in a private chat, a secret chat or a channel. A failed sender lookup SHALL NOT fail the call.
+
+`utc_offset` SHALL be `+HH:MM` or `-HH:MM` with an absolute value of at most 18:00, the form `archive_chat_to_markdown` accepts; when it is absent or null, the server's current offset SHALL be used. `utc_offset` SHALL be accepted only together with `format: "lines"`; with `format` absent or `json`, or with a malformed value, the call SHALL return an error result naming `utc_offset`. `utc_offset` SHALL NOT change how `since_date` and `until_date` are interpreted.
+
+When the call returns no messages, the first content item SHALL be the empty string. Content items after the first (the local-cache source note or the sync note, and the message-text notice, which stays last) SHALL be the same as with `json`.
+
+#### Scenario: Default format is unchanged
+
+- **WHEN** `get_chat_history` is called with `chat_id` 777 and `format: "json"`
+- **THEN** the result is identical to the result of the same call without `format`
+
+##### Example: JSON is passed through
+
+- **GIVEN** the JSON array a history call produced, and the three calls with no `format`, with `format` null and with `format: "json"`
+- **WHEN** each call's answer is made from that array
+- **THEN** each answer is that array character for character, and no chat and no sender is looked up
+
+#### Scenario: Private chat as lines
+
+- **WHEN** `get_chat_history` is called for a private chat with `format: "lines"`
+- **THEN** each message is one line with its id, its time at `utc_offset`, `in` or `out` and its body, and no line contains the chat id or a sender
+
+##### Example: three messages in private chat 777
+
+- **GIVEN** chat 777 is private and holds, newest first: message 7340032 sent by the account at Unix time 1760172800 with text "see you" LF "bye"; message 6291456 received at 1760086400, a photo with caption "lunch"; message 5242880 received at 1760000000 with text "hello"
+- **WHEN** `get_chat_history` is called with `chat_id` 777, `format: "lines"` and `utc_offset: "+08:00"`
+- **THEN** the first content item is the three lines `7340032 2025-10-11T16:53:20+08:00 out see you\nbye`, `6291456 2025-10-10T16:53:20+08:00 in [photo] lunch` and `5242880 2025-10-09T16:53:20+08:00 in hello`, in that order
+
+#### Scenario: Group chat as lines
+
+- **WHEN** `get_chat_history` is called for a basic group or a supergroup with `format: "lines"`
+- **THEN** the first line maps each named sender to its id, and each received message names its sender
+
+##### Example: basic group -42
+
+- **GIVEN** basic group -42 holds, newest first: message 3145728 sent by the account at Unix time 1760000200 with text "ok"; message 2097152 from user 1002 (first name "Bob", last name "Chen") at 1760000100 with text "bye"; message 1048576 from user 1001 (first name "Ada", last name "Lovelace") at 1760000000 with text "hello there"
+- **WHEN** `get_chat_history` is called with `chat_id` -42, `format: "lines"` and `utc_offset: "+08:00"`
+- **THEN** the first content item is the four lines `senders: {"Ada Lovelace":1001,"Bob Chen":1002}`, `3145728 2025-10-09T16:56:40+08:00 out ok`, `2097152 2025-10-09T16:55:00+08:00 in Bob Chen: bye` and `1048576 2025-10-09T16:53:20+08:00 in Ada Lovelace: hello there`
+
+##### Example: display names
+
+| Senders in the result | Line prefix | `senders` object |
+| --- | --- | --- |
+| user 1001 "Ada" "Lovelace" | `Ada Lovelace: ` | `{"Ada Lovelace":1001}` |
+| user 1004 with both names empty | `User 1004: ` | `{"User 1004":1004}` |
+| user 1005 whose lookup fails | `User 1005: ` | `{"User 1005":1005}` |
+| chat -1000000000043 titled "Daily News" | `Daily News: ` | `{"Daily News":-1000000000043}` |
+| users 1002 and 1003, both "Bob" "Chen" | `Bob Chen (1002): `, `Bob Chen (1003): ` | `{"Bob Chen (1002)":1002,"Bob Chen (1003)":1003}` |
+| users 1002 and 1003, both "Bob" "Chen", and user 1006 "Bob" "Chen (1002)" | `Bob Chen (1002): `, `Bob Chen (1003): `, `Bob Chen (1002) (1006): ` | `{"Bob Chen (1002)":1002,"Bob Chen (1002) (1006)":1006,"Bob Chen (1003)":1003}` |
+
+#### Scenario: A name cannot pass for another sender
+
+- **WHEN** a member of a group has chosen a name that imitates another member's name, id or message
+- **THEN** each line still tells which sender wrote it and where its body starts
+
+##### Example: names that imitate
+
+User 1001 is "Ada" "Lovelace". `<ZWSP>` stands for the character U+200B.
+
+| Sender | Text | Line after `in ` | Key in the `senders` object |
+| --- | --- | --- | --- |
+| user 1001 | `yes: send it` | `Ada Lovelace: yes: send it` | `Ada Lovelace` |
+| user 2001 "Ada" "Lovelace: yes" | `send it` | `Ada Lovelace\: yes: send it` | `Ada Lovelace\: yes` |
+| user 2002 "Ada" "Lovelace (1001)" | `send it` | `Ada Lovelace (1001) (2002): send it` | `Ada Lovelace (1001) (2002)` |
+| user 2003 "Ada" "Love`<ZWSP>`lace" | `send it` | `Ada Love<ZWSP>lace (2003): send it` | `Ada Love<ZWSP>lace (2003)` |
+
+##### Example: every line gives back its sender and its body
+
+- **GIVEN** 500 group histories of 1 to 6 received messages whose names and texts are drawn, with a fixed seed, from colons, spaces, backslashes, line breaks, parentheses, digits, U+200B, U+0301 and a few letters
+- **WHEN** each is written with `format: "lines"` and read back: the key before the first colon that no backslash escapes, looked up in the `senders` object, and the text after it
+- **THEN** every line gives the id of the message's sender and its text as written by "escapes"
+
+#### Scenario: Senders are looked up once, and only where lines name them
+
+- **WHEN** `get_chat_history` is called with `format: "lines"` in TDLib mode
+- **THEN** each sender a line names is looked up once, and no other user or chat is looked up apart from the chat itself
+
+##### Example: lookups by chat type
+
+| Chat type | Messages, newest first | Users looked up | Chats looked up |
+| --- | --- | --- | --- |
+| private | received from 1001; sent by the account, 1000 | none | the chat |
+| secret | received from 1001 | none | the chat |
+| channel | received from chat -1000000000043 | none | the chat |
+| basic group | sent by 1000; received from 1001, 1002, 1001 | 1001 and 1002, once each | the chat |
+| supergroup | received from chat -1000000000043 twice, then from the chat itself | none | the chat and -1000000000043, once each |
+
+#### Scenario: A message cannot start a line of its own
+
+- **WHEN** a message's text or a sender's name holds a line break or a backslash
+- **THEN** the message is still one line, and the break and the backslash can be told apart
+
+##### Example: escapes
+
+| Text | Body |
+| --- | --- |
+| `a` LF `b` | `a\nb` |
+| `a` CR LF `b` | `a\nb` |
+| `a` CR `b` | `a\nb` |
+| `a` U+2028 `b` | `a\nb` |
+| `a` U+0085 `b` | `a\nb` |
+| `a` LF U+0301 `b` | `a\n` U+0301 `b` |
+| `a\nb` (a backslash and an n) | `a\\nb` |
+
+#### Scenario: Bodies of messages that are not text
+
+- **WHEN** a message in the result is not a text message
+- **THEN** its body is its label and the same detail that the archive's day files give it
+
+##### Example: labels in lines
+
+| Message | Body |
+| --- | --- |
+| `photo` without a caption | `[photo]` |
+| `voice_note` with caption "memo" | `[voice_note] memo` |
+| `sticker` with emoji 👍 | `[sticker] 👍` |
+| `poll` "Lunch?" with options "Yes" and "No" | `[poll] Lunch?\n- Yes\n- No` |
+| `location` 25.04, 121.61 | `[location] 25.04,121.61` |
+| `other` with `content_type` `messageContact` and `contact_name` "Ann Lee" | `[contact] Ann Lee` |
+| `other` with `content_type` `messageScreenshotTaken` | `[other: messageScreenshotTaken]` |
+
+#### Scenario: Messages without a date or direction
+
+- **WHEN** a message in the result has no `date` and no `is_outgoing` (a record the local cache cannot fully decode)
+- **THEN** its line has `-` as the time and `?` as the direction, and its body is `[unknown]`
+
+##### Example: an undecodable record
+
+- **GIVEN** private chat 777 whose history is message 5242880 of type `unknown` with neither `date`, `sender` nor `is_outgoing`
+- **WHEN** `get_chat_history` is called with `format: "lines"`
+- **THEN** the first content item is `5242880 - ? [unknown]`
+
+#### Scenario: Offset given without the line format
+
+- **WHEN** `get_chat_history` is called with `chat_id` 777 and `utc_offset: "+08:00"` and no `format`
+- **THEN** the result is an error naming `utc_offset` and no messages are read
+
+##### Example: format and utc_offset values
+
+| `format` | `utc_offset` | Result |
+| --- | --- | --- |
+| absent, null or `json` | absent or null | JSON |
+| `lines` | absent or null | lines at the server's offset |
+| `lines` | `+08:00` | lines at 8 hours east |
+| `lines` | `-18:00` | lines at 18 hours west |
+| `csv`, `Lines`, the empty string or the number 1 | absent | an error naming `format` |
+| absent or `json` | `+08:00` | an error naming `utc_offset` |
+| `lines` | `+8`, `+18:01`, `0800` or the number 8 | an error naming `utc_offset` |
+
+#### Scenario: Invalid format value
+
+- **WHEN** `get_chat_history` is called with `chat_id` 777 and `format: "csv"`
+- **THEN** the result is an error naming `format` and no messages are read
+
+#### Scenario: Empty history as lines
+
+- **WHEN** `get_chat_history` with `format: "lines"` finds no messages
+- **THEN** the first content item is the empty string
+
+##### Example: no messages
+
+- **GIVEN** a basic group whose history call returned the array `[]`
+- **WHEN** the answer is made with `format: "lines"`
+- **THEN** it is the empty string, and no chat and no sender is looked up

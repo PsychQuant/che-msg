@@ -198,6 +198,86 @@ final class MarkdownExporterContractTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: accepted))
     }
 
+    /// `telegram-all history --dump-markdown` takes a relative path, which is read from the current
+    /// directory: inside `.claude` it is refused as well (#151).
+    // spectra-scenario: telegram-history-export / Dump from the command line inside a .claude directory / a relative path
+    func testARelativePathInsideAClaudeDirectoryIsRefused() throws {
+        let fm = FileManager.default
+        let rules = fm.temporaryDirectory.appendingPathComponent("relative-\(UUID().uuidString)/.claude/rules")
+        try fm.createDirectory(at: rules, withIntermediateDirectories: true)
+        let previous = fm.currentDirectoryPath
+        defer {
+            XCTAssertTrue(fm.changeCurrentDirectoryPath(previous))
+            try? fm.removeItem(at: rules.deletingLastPathComponent().deletingLastPathComponent())
+        }
+        XCTAssertTrue(fm.changeCurrentDirectoryPath(rules.path))
+        XCTAssertThrowsError(try validateOutputPath("x.md")) {
+            XCTAssertTrue($0.localizedDescription.contains(".claude directory"), $0.localizedDescription)
+        }
+        XCTAssertTrue(fm.changeCurrentDirectoryPath(rules.deletingLastPathComponent().deletingLastPathComponent().path))
+        XCTAssertNoThrow(try validateOutputPath("x.md"))
+    }
+
+    /// The CLI flag shares the check, so a bare `CLAUDE.md` in the current directory is refused (#151). The
+    /// current directory is a temporary one: a checkout may itself be under a `.claude` directory, where the
+    /// other refusal comes first (#157).
+    // spectra-scenario: telegram-history-export / Dump from the command line to an agent instruction file / bare and relative names
+    func testARelativeAgentInstructionFileIsRefused() throws {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.appendingPathComponent("relative-\(UUID().uuidString)")
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let previous = fm.currentDirectoryPath
+        defer {
+            XCTAssertTrue(fm.changeCurrentDirectoryPath(previous))
+            try? fm.removeItem(at: directory)
+        }
+        XCTAssertTrue(fm.changeCurrentDirectoryPath(directory.path))
+        for path in ["CLAUDE.md", "./agents.md", "CLAUDE.md/"] {
+            XCTAssertThrowsError(try validateOutputPath(path), path) {
+                XCTAssertTrue($0.localizedDescription.contains("load as instructions"), $0.localizedDescription)
+            }
+        }
+    }
+
+    /// macOS opens a directory by its number as well, `/.vol/<device>/<inode>`, which `realpath` cannot
+    /// resolve; it is judged by the directory it names (#157).
+    // spectra-scenario: telegram-history-export / Dump path that names a directory by its inode / which inode paths are refused
+    func testAPathByInodeIsJudgedByTheDirectoryItNames() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("inode-\(UUID().uuidString)")
+        addTeardownBlock { try? fm.removeItem(at: base) }
+        for directory in ["project/.claude/rules", "outside"] {
+            try fm.createDirectory(at: base.appendingPathComponent(directory), withIntermediateDirectories: true)
+        }
+        let project = base.appendingPathComponent("project")
+        try fm.createSymbolicLink(at: project.appendingPathComponent("link"),
+                                  withDestinationURL: project.appendingPathComponent(".claude/rules"))
+        try Data("mine".utf8).write(to: project.appendingPathComponent("AGENTS.md"))
+        try fm.createSymbolicLink(at: project.appendingPathComponent("chat.md"),
+                                  withDestinationURL: project.appendingPathComponent("AGENTS.md"))
+        let byInode = { (relative: String) throws -> String in
+            var info = stat()
+            XCTAssertEqual(stat(base.appendingPathComponent(relative).path, &info), 0)
+            return "/.vol/\(info.st_dev)/\(info.st_ino)"
+        }
+        let rules = try byInode("project/.claude/rules"), top = try byInode("project")
+
+        for path in ["\(rules)/x.md", "\(top)/link/x.md", "/.nofollow\(rules)/x.md"] {
+            XCTAssertThrowsError(try validateOutputPath(path), path) {
+                XCTAssertTrue($0.localizedDescription.contains("leads into a .claude directory"), $0.localizedDescription)
+            }
+        }
+        XCTAssertThrowsError(try validateOutputPath("\(top)/chat.md")) {
+            XCTAssertTrue($0.localizedDescription.contains("leads to a file AI agents load as instructions"),
+                          $0.localizedDescription)
+        }
+        XCTAssertNoThrow(try validateOutputPath("\(top)/x.md"))
+        XCTAssertNoThrow(try validateOutputPath("\(top)/x.md", exportRoot: project.path))
+        XCTAssertThrowsError(try validateOutputPath("\(try byInode("outside"))/x.md", exportRoot: project.path)) {
+            XCTAssertTrue($0.localizedDescription.contains("is outside"), $0.localizedDescription)
+        }
+    }
+
     func testExportRootErrorsNameThePathAndTheRoot() {
         XCTAssertEqual(
             MarkdownExporter.ExportError.outsideExportRoot(path: "/tmp/chat.md", root: "/Users/me/exports").errorDescription,

@@ -48,49 +48,24 @@ enum SlackLocalConfig {
     }
 
     /// The workspaces in `teams`: one candidate per team with string `id`,
-    /// `domain`, `name`, `token` and `user_id` (other keys are ignored),
-    /// sorted by team id, and how many teams lacked one of them.
+    /// `domain`, `name` and `token` (`user_id` may be missing; other keys
+    /// are ignored), sorted by team id; how many teams lacked one of them;
+    /// and what scrubs every team's token, a skipped one's included.
     ///
     /// - Throws: `DesktopFormatError` when the text is not a JSON object
     ///   with a `teams` object, or no team is complete.
-    static func candidates(from json: String) throws -> (candidates: [ImportCandidate], skipped: Int) {
+    static func candidates(from json: String) throws -> (candidates: [ImportCandidate], skipped: Int, redaction: Redaction) {
         guard let config = try? JSONDecoder().decode(Config.self, from: Data(json.utf8)) else {
             throw DesktopFormatError("localConfig_v2 is not a JSON object with a teams object")
         }
         let complete = config.teams.values.compactMap { $0.candidate }.sorted { $0.workspace.teamID < $1.workspace.teamID }
         guard !complete.isEmpty else {
-            throw DesktopFormatError("localConfig_v2 lists no workspace with id, domain, name, token and user_id")
+            throw DesktopFormatError("localConfig_v2 lists no workspace with id, domain, name and token")
         }
-        return (complete, config.teams.count - complete.count)
+        return (complete, config.teams.count - complete.count, Redaction(secrets: config.teams.values.compactMap(\.token)))
     }
 
     private struct Config: Decodable {
-        let teams: [String: Team]
-    }
-
-    /// A team entry; any field that is missing or not a string is nil, and
-    /// an entry that is not an object has every field nil.
-    private struct Team: Decodable {
-        let id, domain, name, token, userID: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id, domain, name, token
-            case userID = "user_id"
-        }
-
-        init(from decoder: Decoder) throws {
-            let fields = try? decoder.container(keyedBy: CodingKeys.self)
-            func string(_ key: CodingKeys) -> String? { (try? fields?.decodeIfPresent(String.self, forKey: key)) ?? nil }
-            id = string(.id)
-            domain = string(.domain)
-            name = string(.name)
-            token = string(.token)
-            userID = string(.userID)
-        }
-
-        var candidate: ImportCandidate? {
-            guard let id, let domain, let name, let token, let userID else { return nil }
-            return ImportCandidate(workspace: SlackWorkspace(teamID: id, domain: domain, name: name, userID: userID), token: token)
-        }
+        let teams: [String: WorkspaceEntry]
     }
 }

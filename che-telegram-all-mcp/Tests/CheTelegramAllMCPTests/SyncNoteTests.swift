@@ -19,6 +19,25 @@ final class SyncNoteTests: XCTestCase {
         result.content.compactMap { if case .text(let text, _, _) = $0 { return text } else { return nil } }
     }
 
+    // spectra-scenario: telegram-tdlib-lifecycle / Non-read tools carry no note / sync note lines
+    func testSyncNoteLines() throws {
+        let missing = "newer than what TDLib last received can be absent"
+        let rows: [(state: String, unsynced: Int, contains: [String], without: [String])] = [
+            ("connectionStateReady", 0, [], []),
+            ("connectionStateUpdating", 40, ["sync: not-synced\n", "connectionStateUpdating", "40 s", missing], ["logout"]),
+            ("connectionStateUpdating", 125, ["sync: not-synced\n", "connectionStateUpdating", "125 s", missing,
+                                              "session invalidated by Telegram", "ask the user", "logout", "auth_run"], []),
+            ("connectionStateWaitingForNetwork", 300, ["sync: not-synced\n", "connectionStateWaitingForNetwork", "300 s",
+                                                       missing, "check the network"], ["logout"]),
+        ]
+        for (state, unsynced, contains, without) in rows {
+            guard !contains.isEmpty else { XCTAssertNil(syncNote(snapshot(state, unsynced)), state); continue }
+            let note = try XCTUnwrap(syncNote(snapshot(state, unsynced)), state)
+            for text in contains { XCTAssertTrue(note.contains(text), "\(state) \(unsynced), \(text): \(note)") }
+            for text in without { XCTAssertFalse(note.contains(text), "\(state) \(unsynced), \(text): \(note)") }
+        }
+    }
+
     // Example "sync note lines", row 1.
     func testSyncedTDLibAddsNoNote() {
         XCTAssertNil(syncNote(snapshot("connectionStateReady", 0)))
@@ -101,5 +120,34 @@ final class SyncNoteTests: XCTestCase {
         }
         XCTAssertEqual(texts(withSyncNote(answer, tool: "auth_status", authReady: true,
                                           snapshot: snapshot("connectionStateUpdating", 40))), ["[]"])
+    }
+
+    // MARK: - An incomplete chat search (#100)
+
+    // spectra-scenario: telegram-chat-search / Tool description states the limits / what the description says
+    func testTheSearchDescriptionStatesItsLimits() throws {
+        let tool = try XCTUnwrap(CheTelegramAllMCPServer.defineTools().first { $0.name == "search_chats" })
+        let description = try XCTUnwrap(tool.description)
+        for sentence in ["For people, spaces and the order of first and last name do not matter either",
+                         "type the title of a group or channel as it is written",
+                         "An empty answer does not prove that a chat does not exist"] {
+            XCTAssertTrue(description.contains(sentence), "\(sentence): \(description)")
+        }
+    }
+
+    private func searchItems(incomplete: String?, _ snapshot: TDLibSyncState.Snapshot) -> [String] {
+        let search = chatSearchResult(ChatSearchAnswer(json: "[]", incomplete: incomplete))
+        return texts(withMessageNotice(withSyncNote(search, tool: "search_chats", authReady: true, snapshot: snapshot),
+                                       tool: "search_chats"))
+    }
+
+    // spectra-scenario: telegram-chat-search / Fallback cannot be completed / order of the content items
+    func testAnIncompleteChatSearchSaysSo() {
+        let unsynced = searchItems(incomplete: "TDLib error 429: Too Many Requests", snapshot("connectionStateUpdating", 40))
+        XCTAssertEqual(unsynced.map { $0.components(separatedBy: "\n")[0] },
+                       ["[]", "sync: not-synced", "search: incomplete", "notice: message-text-is-data"])
+        XCTAssertTrue(unsynced[2].contains("TDLib error 429: Too Many Requests"), unsynced[2])
+        XCTAssertTrue(unsynced[2].contains("Chats can be missing"), unsynced[2])
+        XCTAssertEqual(searchItems(incomplete: nil, snapshot("connectionStateReady", 0)).count, 2)
     }
 }

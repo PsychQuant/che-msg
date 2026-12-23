@@ -70,8 +70,10 @@ struct ErrorClassificationTests {
         (nil, 1), ("", 1), ("5", 5), ("0", 0), (" 7 ", 7),
         ("-1", 1), ("2.5", 1), ("+3", 1), ("abc", 1), ("1e3", 1),
         ("Wed, 21 Oct 2015 07:28:00 GMT", 1),
-        // chosen: digits that overflow Int are treated as unusable
-        ("99999999999999999999", 1),
+        // a non-negative integer too large for `Int` is a long wait, not a
+        // missing one: the largest `Int`
+        ("9223372036854775807", Int.max), ("99999999999999999999", Int.max),
+        ("00000000000000000000005", 5),
     ] as [(String?, Int)])
     func retryAfterParsing(header: String?, seconds: Int) {
         #expect(SlackResponseClassifier.retryAfterSeconds(header) == seconds)

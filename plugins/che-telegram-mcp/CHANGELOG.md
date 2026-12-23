@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - README, `send` and `telegram-messaging` describe the send results of `send_message` and `forward_messages` that come with the binary release after 0.10.0 (`status` `sent` / `unconfirmed`, an error for a failed text message, one entry per forwarded message) ([#130](https://github.com/PsychQuant/che-msg/issues/130)). Both skills say that an answer without `status`, from binary 0.10.0, does not confirm delivery, and that an error result is reported as it is.
+- README: what pre-approving the read tools means. Text that anyone in those chats can write reaches Claude without a prompt, so the ask rules for the tools that send, change or write matter most then; and `output_dir` belongs outside every `.claude` directory ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
+- `archive-telegram`: the manifest's `warning` about a git work tree, which binaries after 0.10.0 add, is not a finding when it names the repository `output_dir` is in, because the skill has already checked that git ignores the archive there. A warning about any other work tree (a chat directory linked into another repository, or a repository made below `output_dir`) is reported ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
+
+### Fixed
+- The README, the SessionStart message and the `telegram-messaging` skill say how to switch off one of the two servers in a way that works: `deniedMcpServers` in `~/.claude/settings.json` for every project, or the `/mcp` panel for one ([#169](https://github.com/PsychQuant/che-msg/issues/169)). They named `disabledMcpjsonServers`, which has no effect on a plugin's servers: both kept starting. If you added it, replace it; see "Switching off a server you don't use" in the README. The steps for using only the bot now deny `telegram-all` before the installation, so its binary is really not downloaded, and both the personal-account and the bot-only steps name the reconnection that a server needs once its credentials are stored.
+- The plugin and marketplace descriptions say telegram-all has 32 tools; they said 30, which was right before 0.10.0 ([#160](https://github.com/PsychQuant/che-msg/issues/160)).
+- When `~/bin` cannot be written, the wrappers say so. Before, they blamed the download's staging directory and advised removing it, which could not help ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
+
+### Internal
+- `lib/download.sh` takes its file names, messages and wait variable from the plugin name a wrapper sets (`DOWNLOAD_PLUGIN`), so che-slack-mcp can carry the same file. The names are the same as before for the Telegram servers ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
 
 ## [1.10.0] - 2026-12-14
 

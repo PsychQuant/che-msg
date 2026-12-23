@@ -66,8 +66,9 @@ final class ServerDumpChatToolTests: XCTestCase {
                        "dump_chat_to_markdown MUST require chat_id and output_path")
     }
 
-    // MARK: - get_chat_history schema (#3, #4)
+    // MARK: - get_chat_history schema (#3, #4, #100)
 
+    // spectra-scenario: telegram-history-export / Schema with eight properties / the eight properties
     func testGetChatHistoryProperties() {
         guard let t = tool("get_chat_history"),
               let shape = schemaShape(of: t) else {
@@ -77,7 +78,8 @@ final class ServerDumpChatToolTests: XCTestCase {
         XCTAssertEqual(shape.properties, [
             "chat_id", "limit", "from_message_id",
             "since_date", "until_date", "max_messages",
-        ], "get_chat_history MUST expose six properties (#4)")
+            "format", "utc_offset",
+        ], "get_chat_history MUST expose eight properties (#4, #100)")
         XCTAssertEqual(shape.required, ["chat_id"],
                        "get_chat_history MUST require only chat_id")
     }

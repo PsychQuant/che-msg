@@ -32,6 +32,12 @@ public struct MarkdownExporter {
         /// `CHE_TELEGRAM_ALL_EXPORT_ROOT` is not an absolute path to an
         /// existing directory, so no dump is written (#21).
         case exportRootUnusable(root: String)
+        /// `path` is inside a `.claude` directory (`ArchiveLocation`), as
+        /// given or through a symbolic link (#151).
+        case insideClaudeDirectory(path: String, how: ArchiveLocation.Inside)
+        /// `path` names a file agents load as instructions
+        /// (`AgentInstructionFile`), as given or through a symbolic link (#151).
+        case agentInstructionFile(path: String, how: ArchiveLocation.Inside)
 
         public var errorDescription: String? {
             switch self {
@@ -41,6 +47,16 @@ public struct MarkdownExporter {
                 return "Output path is outside \(ExportRoot.environmentVariable) (\(root)) or could not be resolved: \(path)"
             case .exportRootUnusable(let root):
                 return "\(ExportRoot.environmentVariable) is not an absolute path to an existing directory: \(root)"
+            case .insideClaudeDirectory(let path, let how):
+                // The reason first and the path last: a long error is cut off at its end.
+                let leads = how == .asGiven ? "is inside" : "leads into"
+                return "Output path \(leads) a .claude directory, where Claude Code loads .md files as instructions; "
+                    + "a dump is text other people wrote; nothing was written; choose a path outside .claude; got \"\(path)\""
+            case .agentInstructionFile(let path, let how):
+                let names = AgentInstructionFile.names
+                let list = names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
+                return "Output path \(how == .asGiven ? "is" : "leads to") a file AI agents load as instructions "
+                    + "(\(list)); a dump is text other people wrote; nothing was written; choose another file name; got \"\(path)\""
             case .invalidDateFormat(let value):
                 return "Invalid date format: \(value)"
             }
@@ -140,10 +156,15 @@ public struct MarkdownExporter {
 ///   directory (else `ExportError.exportRootUnusable`) and `path`, symlinks
 ///   resolved on its longest existing prefix, lies strictly inside it (else
 ///   `ExportError.outsideExportRoot`);
+/// - it is not inside a `.claude` directory, with or without an `exportRoot`
+///   (#151, else `ExportError.insideClaudeDirectory`);
+/// - it does not name a file agents load as instructions, with or without an
+///   `exportRoot` (#151, else `ExportError.agentInstructionFile`);
 /// - its parent directory exists and is writable (else
 ///   `ExportError.outputPathNotWritable`).
-/// Shared by both dump write paths: `MarkdownExporter` and `LocalTDLibReader`.
-internal func validateOutputPath(_ path: String, exportRoot: String? = nil) throws {
+/// Shared by both dump write paths, `MarkdownExporter` and `LocalTDLibReader`; the CLI also calls it before it
+/// opens TDLib (#157).
+public func validateOutputPath(_ path: String, exportRoot: String? = nil) throws {
     if let exportRoot {
         guard let root = resolvedExportRoot(exportRoot) else {
             throw MarkdownExporter.ExportError.exportRootUnusable(root: exportRoot)
@@ -151,6 +172,12 @@ internal func validateOutputPath(_ path: String, exportRoot: String? = nil) thro
         guard let target = resolvedOnLongestExistingPrefix(path), isStrictlyInside(target, root: root) else {
             throw MarkdownExporter.ExportError.outsideExportRoot(path: path, root: exportRoot)
         }
+    }
+    if let how = ArchiveLocation.insideClaudeDirectory(path: path) {
+        throw MarkdownExporter.ExportError.insideClaudeDirectory(path: path, how: how)
+    }
+    if let how = AgentInstructionFile.isNamed(by: path) {
+        throw MarkdownExporter.ExportError.agentInstructionFile(path: path, how: how)
     }
     let url = URL(fileURLWithPath: path)
     let parent = url.deletingLastPathComponent()
@@ -180,24 +207,27 @@ internal func resolveSenderNames(
             unique.insert(uid)
         }
     }
-    var cache: [Int64: String] = [:]
-    for uid in unique {
-        do {
-            let json = try await lookup(uid)
-            if let data = json.data(using: .utf8),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                let first = (obj["first_name"] as? String) ?? ""
-                let last = (obj["last_name"] as? String) ?? ""
-                let full = [first, last].filter { !$0.isEmpty }.joined(separator: " ")
-                cache[uid] = full.isEmpty ? "User \(uid)" : full
-            } else {
-                cache[uid] = "User \(uid)"
-            }
-        } catch {
-            cache[uid] = "User \(uid)"
+    return await resolveUserNames(unique, lookup: lookup)
+}
+
+/// `resolveSenderNames` for user ids already collected: one lookup each, in no particular order.
+internal func resolveUserNames(_ ids: Set<Int64>, lookup: (Int64) async throws -> String) async -> [Int64: String] {
+    var names: [Int64: String] = [:]
+    for id in ids {
+        let user = (try? await lookup(id)).flatMap {
+            try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
         }
+        names[id] = senderDisplayName(firstName: (user?["first_name"] as? String) ?? "",
+                                      lastName: (user?["last_name"] as? String) ?? "", userId: id)
     }
-    return cache
+    return names
+}
+
+/// A user's display name wherever messages are written with one: first and last name joined by a
+/// space, an empty part left out, and `User <id>` when nothing is left.
+internal func senderDisplayName(firstName: String, lastName: String, userId: Int64) -> String {
+    let full = [firstName, lastName].filter { !$0.isEmpty }.joined(separator: " ")
+    return full.isEmpty ? "User \(userId)" : full
 }
 
 internal func userIdFromSender(_ sender: [String: Any]) -> Int64? {
@@ -283,7 +313,8 @@ internal func renderSingleMessage(
 /// Produce the rendered body for a message dict: either its text, or a placeholder
 /// such as `[photo]`, `[voice]`, `[video]` for non-text media types, followed by the
 /// message's detail as `MessageBody` defines it: its caption (#70), or a poll's question and
-/// options, a sticker's emoji, a location's coordinates (#82). TDLib writes an empty caption
+/// options, a sticker's emoji, a location's coordinates (#82). `MessageBody` also writes a message
+/// of type `other` whole, by its `content_type` (#122). TDLib writes an empty caption
 /// when there is none, so an empty string counts as no caption.
 internal func messageBody(_ msg: [String: Any]) -> String {
     let placeholder: String

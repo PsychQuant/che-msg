@@ -241,21 +241,23 @@ public final class CheTelegramAllMCPServer {
 
             // Chat Operations
             tool("get_chats",
-                 description: "Get your chat list (recent conversations)",
+                 description: "Get your chat list (recent conversations), each with its last message. \(messageTextIsData)",
                  properties: [
                     "limit": prop("integer", "Max number of chats to return (default 50)"),
                  ],
                  required: []),
 
             tool("get_chat",
-                 description: "Get detailed info about a specific chat",
+                 description: "Get detailed info about a specific chat, with its last message. \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                  ],
                  required: ["chat_id"]),
 
             tool("search_chats",
-                 description: "Search for chats by name",
+                 description: "Search for chats by name or username, ignoring case. For people, spaces and the order of first and last name "
+                    + "do not matter either; type the title of a group or channel as it is written. An empty answer does not prove "
+                    + "that a chat does not exist. Each chat has its last message. \(messageTextIsData)",
                  properties: [
                     "query": prop("string", "Search query"),
                     "limit": prop("integer", "Max results (default 20)"),
@@ -264,7 +266,7 @@ public final class CheTelegramAllMCPServer {
 
             // Message Operations
             tool("get_chat_history",
-                 description: "Get message history from a chat",
+                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "limit": prop("integer", "Max messages to return (default 50)"),
@@ -272,6 +274,12 @@ public final class CheTelegramAllMCPServer {
                     "since_date": prop("string", "Lower bound inclusive, ISO date YYYY-MM-DD (optional)"),
                     "until_date": prop("string", "Upper bound inclusive — includes the whole day, to its last instant in the server's zone. ISO date YYYY-MM-DD (optional)"),
                     "max_messages": prop("integer", "Total message cap — enables auto-pagination. Defaults to limit when from_message_id=0"),
+                    "format": prop("string", "json (default): an array of message objects. lines: one line per message, "
+                        + "`id time in|out body`, much shorter; a line break in a message is written \\n and a backslash \\\\. "
+                        + "In a group the lines name the sender (`Ada Lovelace: hello`) and a first line, `senders: {...}`, "
+                        + "maps each name to its id; a colon in a name is written \\:"),
+                    "utc_offset": prop("string", "Offset the times of format lines are written in, +HH:MM or -HH:MM "
+                        + "(default: the server's current one). Only with format lines; does not affect since_date and until_date"),
                  ],
                  required: ["chat_id"]),
 
@@ -332,7 +340,7 @@ public final class CheTelegramAllMCPServer {
                     + "a message that cannot be forwarded; \"deleted\"; \"unconfirmed\" with the temporary id and a "
                     + "note when no result arrived within timeout_seconds, or with a note but no id when TDLib's answer for the "
                     + "message could not be read: check the chat before forwarding again). "
-                    + "Some entries failing does not make the call an error.",
+                    + "Some entries failing does not make the call an error. \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Target chat ID"),
                     "from_chat_id": prop("integer", "Source chat ID"),
@@ -342,7 +350,7 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
             tool("search_messages",
-                 description: "Search for messages within a chat",
+                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "query": prop("string", "Search query"),
@@ -428,7 +436,7 @@ public final class CheTelegramAllMCPServer {
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
-                    "output_path": prop("string", "Absolute path of the Markdown file to write: must end in .md, contain no '..' component, and lie inside CHE_TELEGRAM_ALL_EXPORT_ROOT when the server sets it. An existing file is replaced"),
+                    "output_path": prop("string", "Absolute path of the Markdown file to write: must end in .md, contain no '..' component, and lie inside CHE_TELEGRAM_ALL_EXPORT_ROOT when the server sets it. A path in, or linked into, a .claude directory is refused, and so is a file named, or linked to one named, CLAUDE.md, CLAUDE.local.md, AGENTS.md or GEMINI.md (any letter case): AI agents may load them as instructions. An existing file is replaced"),
                     "max_messages": prop("integer", "Upper bound on messages fetched (default 5000)"),
                     "since_date": prop("string", "Lower bound inclusive, ISO date YYYY-MM-DD (optional)"),
                     "until_date": prop("string", "Upper bound inclusive — includes the whole day, to its last instant in the server's zone. ISO date YYYY-MM-DD (optional)"),
@@ -445,20 +453,21 @@ public final class CheTelegramAllMCPServer {
                  manifest (files, counts, newest_message_id and newest_message_file, complete, bookmark_safe, media results) and never \
                  message text. Advance a stored bookmark to newest_message_id only when bookmark_safe is true. \
                  While another session holds TDLib it archives from the local cache without media, sender \
-                 names, captions, poll, sticker and location details; \
+                 names, captions, or details of polls, stickers, locations and other messages; \
                  those blocks carry the line <!-- provisional: local-cache --> after their \
                  anchor, and a later call through TDLib over the same range replaces them (upgraded_messages). \
                  Other existing blocks are never rewritten. Day files are owner-only; one \
                  archive per chat directory runs at a time; a day file that is not a regular file (a symbolic \
                  link, FIFO or directory), or that contains a carriage return and would be rewritten, is refused. Saved media carry the \
-                 macOS quarantine attribute.
+                 macOS quarantine attribute. The manifest has a warning when the archive is inside a git work \
+                 tree, where it could be committed by accident.
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
-                    "output_dir": prop("string", "Absolute path of the archive root; <chat_id>/ is created under it"),
+                    "output_dir": prop("string", "Absolute path of the archive root; <chat_id>/ is created under it. A path in, or linked into, a .claude directory is refused: Claude Code may load its .md files as instructions"),
                     "after_message_id": prop("integer", "Bookmark: archive only messages with a larger id (takes precedence over since_date)"),
                     "since_date": prop("string", "First day to archive, YYYY-MM-DD at utc_offset (default: the whole history)"),
-                    "utc_offset": prop("string", "Offset that decides each message's day, +HH:MM or -HH:MM, at most 18:00 either way (default: the server's current offset)"),
+                    "utc_offset": prop("string", "Offset that decides each message's day, +HH:MM or -HH:MM, at most 18:00 either way (default: the offset the chat's day files in output_dir were written with, or the server's current offset when there are none). A given offset that differs from the day files' is refused"),
                     "max_media_bytes": prop("integer", "Skip media files larger than this many bytes (default: no limit)"),
                     "retry_media_message_ids": arrayOfIntsProp("Ids of messages whose media download failed before; downloaded again without rewriting day files (ids whose message no longer exists come back in media_gone_ids)"),
                  ],
@@ -469,12 +478,13 @@ public final class CheTelegramAllMCPServer {
                  Download one message's photo, video, document, audio, voice note, video note, animation or \
                  sticker into <output_dir>/<chat_id>/media/<message_id>/ and return message_id, type, path and \
                  size (no message text or caption; path contains the sender's original file name). When the \
-                 file is already there it is returned without downloading again.
+                 file is already there it is returned without downloading again. The result has a warning when \
+                 the file is inside a git work tree, where it could be committed by accident.
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "message_id": prop("integer", "Message ID"),
-                    "output_dir": prop("string", "Absolute path of the archive root"),
+                    "output_dir": prop("string", "Absolute path of the archive root. A path in, or linked into, a .claude directory is refused: Claude Code may load its .md files as instructions"),
                  ],
                  required: ["chat_id", "message_id", "output_dir"]),
         ]
@@ -504,7 +514,7 @@ public final class CheTelegramAllMCPServer {
         if name == "logout" {
             return await logoutGate.run { await self.callTool(name: name, arguments: args) }
         }
-        return await callTool(name: name, arguments: args)
+        return withMessageNotice(await callTool(name: name, arguments: args), tool: name)
     }
 
     /// `handleToolCall` for a tool this server defines.
@@ -658,12 +668,12 @@ public final class CheTelegramAllMCPServer {
                     return errorResult("query is required")
                 }
                 let limit = try parseLimit(args, default: 20)
-                result = try await tdlib.searchChats(query: query, limit: limit)
+                return chatSearchResult(try await tdlib.searchChats(query: query, limit: limit))
 
             // Message Operations
             case "get_chat_history":
                 let parsed = try parseGetChatHistoryArgs(args)
-                result = try await tdlib.getChatHistory(
+                let history = try await tdlib.getChatHistory(
                     chatId: parsed.chatId,
                     limit: parsed.limit,
                     fromMessageId: parsed.fromMessageId,
@@ -671,6 +681,9 @@ public final class CheTelegramAllMCPServer {
                     sinceDate: parsed.sinceDate,
                     untilDate: parsed.untilDate
                 )
+                result = try await historyAnswer(history, parsed) {
+                    try await tdlib.senderContext(chatId: parsed.chatId, userIds: $0, chatIds: $1)
+                }
 
             case "send_message":
                 let ids = try parseSendMessageIds(args)
@@ -834,9 +847,14 @@ public final class CheTelegramAllMCPServer {
                 answer = try reader.searchChats(query: query, limit: try parseLimit(args, default: 20))
             case "get_chat_history":
                 let parsed = try parseGetChatHistoryArgs(args)
-                answer = try reader.getChatHistory(chatId: parsed.chatId, limit: parsed.limit,
-                                                   fromMessageId: parsed.fromMessageId, maxMessages: parsed.maxMessages,
-                                                   sinceDate: parsed.sinceDate, untilDate: parsed.untilDate)
+                let history = try reader.getChatHistory(chatId: parsed.chatId, limit: parsed.limit,
+                                                        fromMessageId: parsed.fromMessageId, maxMessages: parsed.maxMessages,
+                                                        sinceDate: parsed.sinceDate, untilDate: parsed.untilDate)
+                let text = try await historyAnswer(history.json, parsed) {
+                    try reader.senderContext(chatId: parsed.chatId, userIds: $0, chatIds: $1)
+                }
+                answer = LocalTDLibReader.Result(json: text, undecodableCount: history.undecodableCount,
+                                                 freshness: history.freshness)
             case "search_messages":
                 let chatId = try requiredInt64(args, "chat_id")
                 guard let query = args["query"]?.stringValue else { return errorResult("query is required") }

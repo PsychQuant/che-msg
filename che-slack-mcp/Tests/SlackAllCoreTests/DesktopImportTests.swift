@@ -16,6 +16,7 @@ final class DesktopImportTests {
     let scratch: URL
     let keychain = MemoryKeychain()
     let terminal = RecordingTerminal()
+    let scratchLock = ScratchLock()
 
     init() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("desktop import test \(UUID().uuidString)")
@@ -77,7 +78,7 @@ final class DesktopImportTests {
     }
 
     func command(safeStorage: FakeSafeStorage, transport: TokenTransport) -> SlackDesktopImport {
-        SlackDesktopImport(store: store, client: fakeClient(transport), terminal: terminal,
+        SlackDesktopImport(store: store, indexLock: scratchLock.lock, client: fakeClient(transport), terminal: terminal,
                            data: SlackDesktopData.standard(home: home), safeStorage: safeStorage, temporaryDirectory: scratch)
     }
 
@@ -257,6 +258,25 @@ final class DesktopImportTests {
         #expect(terminal.lines.contains("Alpha <redacted> (alpha, T01): imported"))
         #expect(terminal.lines.contains { $0.contains("Skipped 1 team entry") })
         #expect(terminal.lines.contains { $0.contains(plainFolder.path) })
+        expectNoSecrets(error)
+    }
+
+    // spectra-scenario: slack-credentials / A skipped team's token is not printed / a name holds a skipped team's token
+    @Test("a workspace whose name holds the token of a skipped team entry is printed with it redacted")
+    func skippedTokenIsScrubbed() async throws {
+        let skipped = "xoxc-test-skipped-3333"
+        let config = #"{"teams":{"T01":{"id":"T01","domain":"alpha","name":"Alpha \#(skipped)","token":"\#(Self.alphaToken)"},"#
+            + #""T03":{"id":"T03","token":"\#(skipped)"}}}"#
+        try makeSlackFolder(at: containerFolder, config: Self.stored(config))
+        let transport = TokenTransport([Self.alphaToken: Fake.authTestOK(team: "T01", user: "U01")])
+
+        let (results, error) = await run(FakeSafeStorage(.found(CookieFixture.password), terminal: terminal), transport)
+
+        #expect(error == nil)
+        #expect(results?.map(\.outcome) == [.imported])
+        #expect(terminal.lines.contains("Alpha <redacted> (alpha, T01): imported"))
+        #expect(terminal.lines.contains { $0.contains("Skipped 1 team entry in localConfig_v2 without a string id, domain, name and token.") })
+        #expect(!terminal.lines.contains { $0.contains(skipped) })
         expectNoSecrets(error)
     }
 

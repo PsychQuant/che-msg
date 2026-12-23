@@ -44,12 +44,14 @@ final class KeychainCredentialsTests: XCTestCase {
         "printf 'keychain: \"/x\"\\nclass: \"genp\"\\n'; printf '%s\\n' '\(passwordLine)' >&2"
     }
 
+    // spectra-scenario: telegram-auth-coordination / a lookup that does not finish in time is terminated / outcomes of a lookup
     func testQuotedValueIsFound() async throws {
         let (result, messages) = try await lookup(dashG(#"password: "secret""#))
         XCTAssertEqual(result, .found("secret"))
         XCTAssertEqual(messages, [])
     }
 
+    // spectra-scenario: telegram-auth-coordination / a lookup that does not finish in time is terminated / outcomes of a lookup
     func testHexValueIsDecodedAsUTF8() async throws {
         // café, as security prints a value with non-ASCII bytes
         let (result, messages) = try await lookup(dashG(#"password: 0x636166C3A9  "caf\303\251""#))
@@ -62,6 +64,7 @@ final class KeychainCredentialsTests: XCTestCase {
         XCTAssertEqual(result, .found("line1\nline2"))
     }
 
+    // spectra-scenario: telegram-auth-coordination / a lookup that does not finish in time is terminated / outcomes of a lookup
     func testQuotedTextThatLooksLikeHexStaysText() async throws {
         let (result, _) = try await lookup(dashG(#"password: "636166c3a9""#))
         XCTAssertEqual(result, .found("636166c3a9"))
@@ -72,12 +75,14 @@ final class KeychainCredentialsTests: XCTestCase {
         XCTAssertEqual(result, .found(#"end""#))
     }
 
+    // spectra-scenario: telegram-auth-coordination / a lookup that does not finish in time is terminated / outcomes of a lookup
     func testEmptyValueIsAbsent() async throws {
         let (result, messages) = try await lookup(dashG("password: "))
         XCTAssertEqual(result, .absent)
         XCTAssertEqual(messages, [])
     }
 
+    // spectra-scenario: telegram-auth-coordination / a lookup that does not finish in time is terminated / outcomes of a lookup
     func testOutputWithoutAPasswordLineIsUnavailable() async throws {
         let (result, messages) = try await lookup("printf 'keychain: \"/x\"\\n'; echo 'something else' >&2", .password)
         XCTAssertEqual(result, .unavailable(exitStatus: 0))
@@ -156,12 +161,14 @@ final class KeychainCredentialsTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, "no output grace when nothing was started")
     }
 
+    // spectra-scenario: telegram-auth-coordination / a lookup that does not finish in time is terminated / outcomes of a lookup
     func testItemNotFoundIsAbsentWithoutADiagnostic() async throws {
         let (result, messages) = try await lookup("echo 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.' >&2; exit 44")
         XCTAssertEqual(result, .absent)
         XCTAssertEqual(messages, [])
     }
 
+    // spectra-scenario: telegram-auth-coordination / a lookup that does not finish in time is terminated / outcomes of a lookup
     func testOtherFailureIsUnavailableWithOneDiagnostic() async throws {
         let (result, messages) = try await lookup("exit 51", .password)
         XCTAssertEqual(result, .unavailable(exitStatus: 51))
@@ -170,6 +177,7 @@ final class KeychainCredentialsTests: XCTestCase {
         XCTAssertTrue(messages[0].contains("51"), messages[0])
     }
 
+    // spectra-scenario: telegram-auth-coordination / a lookup that does not finish in time is terminated / outcomes of a lookup
     func testLookupThatDoesNotFinishIsTerminated() async throws {
         let pidFile = dir.appendingPathComponent("pid").path
         let started = Date()

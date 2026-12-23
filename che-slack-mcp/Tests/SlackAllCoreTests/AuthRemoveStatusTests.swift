@@ -9,6 +9,7 @@ import SlackWebLib
 struct AuthRemoveTests {
     let keychain: MemoryKeychain
     let terminal = ScriptedTerminal(clipboard: FakeClipboard())
+    let scratchLock = ScratchLock()
 
     init() async throws {
         keychain = MemoryKeychain([
@@ -22,14 +23,14 @@ struct AuthRemoveTests {
 
     func remove(_ query: String) async -> (any Error)? {
         do {
-            try await SlackAuthRemove(store: store, terminal: terminal).run(query)
+            try await SlackAuthRemove(store: store, indexLock: scratchLock.lock, terminal: terminal).run(query)
             return nil
         } catch {
             return error
         }
     }
 
-    /// "Remove by domain".
+    // spectra-scenario: slack-credentials / Remove by domain
     @Test("remove alpha deletes T01's token and cookie, leaves only T02 in the index, and T02's items unchanged")
     func removeByDomain() async throws {
         let error = await remove("alpha")
@@ -76,10 +77,51 @@ struct AuthRemoveTests {
         let empty = MemoryKeychain()
 
         await #expect(throws: SlackAuthCommandError.self) {
-            try await SlackAuthRemove(store: SlackCredentialStore(reader: empty, writer: empty), terminal: terminal).run("alpha")
+            try await SlackAuthRemove(store: SlackCredentialStore(reader: empty, writer: empty), indexLock: scratchLock.lock,
+                                      terminal: terminal).run("alpha")
         }
         #expect(empty.deletes.isEmpty)
         #expect(empty.writes.isEmpty)
+    }
+
+    // spectra-scenario: slack-credentials / Credentials the index does not list / the items an import left without an entry
+    @Test("a team id the index does not list is removed when either of its items is in the Keychain", arguments: [
+        (index: false, items: ["SLACK_TOKEN_T09", "SLACK_COOKIE_T09"], query: "T09"),
+        (index: true, items: ["SLACK_TOKEN_T09", "SLACK_COOKIE_T09"], query: "t09"),
+        (index: true, items: ["SLACK_COOKIE_T09"], query: "T09"),
+    ])
+    func unlistedCredentials(index: Bool, items: [String], query: String) async throws {
+        let listed = index ? keychain.contents : [:]
+        let keychain = MemoryKeychain(listed.merging(items.map { ($0, Fake.cookie) }) { $1 })
+        let store = SlackCredentialStore(reader: keychain, writer: keychain)
+
+        try await SlackAuthRemove(store: store, indexLock: scratchLock.lock, terminal: terminal).run(query)
+
+        #expect(keychain.contents == listed)
+        #expect(keychain.deletes == ["SLACK_TOKEN_T09", "SLACK_COOKIE_T09"])
+        #expect(keychain.writes.isEmpty)
+        #expect(terminal.lines == ["Deleted SLACK_TOKEN_T09 and SLACK_COOKIE_T09. SLACK_WORKSPACES listed no workspace T09."])
+    }
+
+    @Test("an unlisted workspace that an import adds to the index before the lock is taken is removed from it too")
+    func unlistedThenListed() async throws {
+        let gamma = SlackWorkspace(teamID: "T09", domain: "gamma", name: "Gamma", userID: "U09")
+        let changed = try await indexValue([Fake.alpha, Fake.beta, gamma])
+        let keychain = self.keychain
+        keychain.writeFromAnotherProcess(service: "SLACK_TOKEN_T09", value: Fake.alphaToken)
+        let command = SlackAuthRemove(store: store, indexLock: scratchLock.lock, terminal: terminal)
+        let removal = OtherCommand()
+
+        try await scratchLock.lock.holding {
+            await removal.start { try await command.run("T09") }
+            keychain.writeFromAnotherProcess(service: "SLACK_COOKIE_T09", value: Fake.cookie)
+            keychain.writeFromAnotherProcess(service: "SLACK_WORKSPACES", value: changed)
+        }
+        try await removal.finish()
+
+        #expect(try await store.workspaces() == [Fake.alpha, Fake.beta])
+        #expect(keychain.contents["SLACK_TOKEN_T09"] == nil)
+        #expect(keychain.contents["SLACK_COOKIE_T09"] == nil)
     }
 
     @Test("a delete that fails is an error naming the item; the index still lists the workspace")
@@ -96,7 +138,7 @@ struct AuthRemoveTests {
         expectNoSecrets(terminal.lines, error)
     }
 
-    /// "Index changed during removal".
+    // spectra-scenario: slack-credentials / Index changed during removal
     @Test("a workspace another process adds while alpha's items are deleted is kept in the index")
     func indexChangedDuringRemoval() async throws {
         let gamma = SlackWorkspace(teamID: "T03", domain: "gamma", name: "Gamma", userID: "U03")
@@ -145,7 +187,8 @@ struct AuthRemoveTests {
         expectNoSecrets(terminal.lines, error)
     }
 
-    @Test("an index that cannot be read again after the deletes is an error saying both items were deleted")
+    // spectra-scenario: slack-credentials / Index unreadable after the items are deleted / the index turns invalid during a removal
+    @Test("an index that cannot be read again after the deletes: the error names its problem, says both items were deleted, and does not say to run the command again")
     func rereadFails() async throws {
         let keychain = self.keychain
         keychain.afterDelete(of: "SLACK_COOKIE_T01") {
@@ -156,8 +199,26 @@ struct AuthRemoveTests {
 
         let message = try #require((error as? SlackAuthCommandError)?.message)
         #expect(message.contains("Deleted SLACK_TOKEN_T01 and SLACK_COOKIE_T01"))
-        #expect(message.contains("slack-all auth remove T01 again"))
+        #expect(message.contains("SLACK_WORKSPACES is not valid base64"))
+        #expect(message.contains("Alpha (alpha, T01)"))
+        #expect(!message.contains("auth remove T01"))
+        #expect(!message.contains("again"))
         #expect(keychain.writes.isEmpty)
+        expectNoSecrets(terminal.lines, error)
+    }
+
+    @Test("an index write that fails after the deletes still advises running the command again, which finishes the job")
+    func indexWriteFails() async throws {
+        keychain.failWrites(to: "SLACK_WORKSPACES", with: .failed(service: "SLACK_WORKSPACES", reason: "security -i exited with status 1"),
+                            times: 1)
+
+        let error = await remove("alpha")
+
+        let message = try #require((error as? SlackAuthCommandError)?.message)
+        #expect(message.contains("Deleted SLACK_TOKEN_T01 and SLACK_COOKIE_T01"))
+        #expect(message.contains("slack-all auth remove T01 again"))
+        #expect(await remove("T01") == nil)
+        #expect(try await store.workspaces() == [Fake.beta])
         expectNoSecrets(terminal.lines, error)
     }
 

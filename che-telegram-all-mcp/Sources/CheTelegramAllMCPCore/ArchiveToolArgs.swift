@@ -12,22 +12,21 @@ internal struct DownloadMediaArgs: Equatable {
     let outputDir: URL
 }
 
-/// `archive_chat_to_markdown` arguments as an archive request. Without `utc_offset` the
-/// server's offset at `now` in `timeZone` is used; `since_date` is midnight at that offset,
-/// so "a day" means the same thing as in the day files.
+/// `archive_chat_to_markdown` arguments as an archive request. Without `utc_offset` the request
+/// holds the server's offset at `now` in `timeZone`, for a first archive; the archiver replaces it by
+/// the one the chat's day files record (#150). `since_date` is midnight at the request's offset and
+/// moves with it, so "a day" means the same thing as in the day files.
 internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
                                    timeZone: TimeZone = .current) throws -> ChatArchiver.Request {
     let chatId = try requiredInt64(args, "chat_id")
-    let outputDir = try absoluteDirectoryArg(args, "output_dir")
+    let outputDir = try archiveDirectoryArg(args, chatId: chatId)
     let afterMessageId = try int64ArgValueStrict(args, "after_message_id")
     if let afterMessageId, afterMessageId < 0 {
         throw HandlerArgError(message: "after_message_id must not be negative; got \(afterMessageId)")
     }
     let utcOffset: String
-    if let given = try optionalStringArg(args, "utc_offset") {
-        guard ArchiveDayFile.offsetSeconds(given) != nil else {
-            throw HandlerArgError(message: "utc_offset must be +HH:MM or -HH:MM, at most 18:00 either way; got \"\(given)\"")
-        }
+    let givenOffset = try utcOffsetArg(args)?.text
+    if let given = givenOffset {
         utcOffset = given
     } else {
         utcOffset = formatUTCOffset(timeZone.secondsFromGMT(for: now))
@@ -39,14 +38,15 @@ internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
     }
     return ChatArchiver.Request(chatId: chatId, outputDir: outputDir, afterMessageId: afterMessageId, since: since,
                                 utcOffset: utcOffset, maxMediaBytes: maxMediaBytes,
-                                retryMediaMessageIds: try messageIdListArg(args, "retry_media_message_ids"))
+                                retryMediaMessageIds: try messageIdListArg(args, "retry_media_message_ids"),
+                                prefersRecordedOffset: givenOffset == nil)
 }
 
 internal func parseDownloadMediaArgs(_ args: [String: Value]) throws -> DownloadMediaArgs {
     let chatId = try requiredInt64(args, "chat_id")
     let messageId = try requiredInt64(args, "message_id")
     guard messageId > 0 else { throw HandlerArgError(message: "message_id must be positive; got \(messageId)") }
-    return DownloadMediaArgs(chatId: chatId, messageId: messageId, outputDir: try absoluteDirectoryArg(args, "output_dir"))
+    return DownloadMediaArgs(chatId: chatId, messageId: messageId, outputDir: try archiveDirectoryArg(args, chatId: chatId))
 }
 
 /// `+HH:MM` / `-HH:MM` for `seconds` east of UTC.
@@ -55,8 +55,17 @@ internal func formatUTCOffset(_ seconds: Int) -> String {
     return String(format: "%@%02d:%02d", seconds < 0 ? "-" : "+", minutes / 60, minutes % 60)
 }
 
+/// The argument `utc_offset`, as given and in seconds east of UTC; nil when absent or null.
+internal func utcOffsetArg(_ args: [String: Value]) throws -> (text: String, seconds: Int)? {
+    guard let given = try optionalStringArg(args, "utc_offset") else { return nil }
+    guard let seconds = ArchiveDayFile.offsetSeconds(given) else {
+        throw HandlerArgError(message: "utc_offset must be +HH:MM or -HH:MM, at most 18:00 either way; got \"\(given)\"")
+    }
+    return (given, seconds)
+}
+
 /// A string argument, nil when absent or null, refused when it is another type.
-private func optionalStringArg(_ args: [String: Value], _ key: String) throws -> String? {
+internal func optionalStringArg(_ args: [String: Value], _ key: String) throws -> String? {
     guard let raw = args[key] else { return nil }
     if case .null = raw { return nil }
     guard let text = raw.stringValue else { throw HandlerArgError(message: "\(key) must be a string") }
@@ -71,6 +80,19 @@ private func absoluteDirectoryArg(_ args: [String: Value], _ key: String) throws
         throw HandlerArgError(message: "\(key) must be an absolute path; got \"\(path)\"")
     }
     return URL(fileURLWithPath: path).standardizedFileURL
+}
+
+/// The archive root `output_dir`, refused when the chat's directory in it is inside a `.claude` directory
+/// (#151). The reason comes first and the path last: a long error is cut off at its end.
+private func archiveDirectoryArg(_ args: [String: Value], chatId: Int64) throws -> URL {
+    let outputDir = try absoluteDirectoryArg(args, "output_dir")
+    guard let inside = ArchiveLocation.insideClaudeDirectory(outputDir.appendingPathComponent(String(chatId))) else {
+        return outputDir
+    }
+    let leads = inside == .asGiven ? "is inside" : "leads into"
+    throw HandlerArgError(message: "output_dir \(leads) a .claude directory, where Claude Code loads .md files as "
+                          + "instructions; an archive is text other people wrote; choose a directory outside .claude; "
+                          + "got \"\(outputDir.path)\"")
 }
 
 /// Midnight of `text` (`YYYY-MM-DD`, a real calendar date) at `utcOffset`.
