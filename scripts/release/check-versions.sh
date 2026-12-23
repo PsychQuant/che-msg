@@ -7,12 +7,15 @@
 # version of all three binaries (CheTelegramAllMCP, CheTelegramBotMCP,
 # CheSlackMCP); the che-telegram-mcp plugin version from
 # plugins/che-telegram-mcp/.claude-plugin/plugin.json (or --expect-plugin).
-# The che-slack-mcp plugin has a version of its own: only its plugin.json and
-# its marketplace entry have to agree. The places checked are exactly the ones
-# below. A version written anywhere else is not a pin and is not checked: a
-# feature's minimum version ("Needs … 0.8.0 or later" in the plugin README),
-# the versions in the Slack plugin README's prose, and the history in a
-# CHANGELOG stay as they are.
+# The che-slack-mcp plugin has a version of its own: its plugin.json and its
+# marketplace entry have to agree, and the section of that version in the
+# plugin's CHANGELOG has to name the binary version it pins, as the
+# che-telegram-mcp plugin's does (#164): a new pin reaches installed users only
+# with a new plugin version. The places checked are exactly the ones below. A
+# version written anywhere else is not a pin and is not checked: a feature's
+# minimum version ("Needs … 0.8.0 or later" in the plugin README), the versions
+# in the Slack plugin README's prose, and the history in a CHANGELOG stay as
+# they are.
 #
 # Each of the three wrappers also pins the sha256 of its binary
 # (PsychQuant/che-msg#50, #107): SHA256_PIN_VERSION, which must be X, and SHA256_PIN, 64 lowercase hex digits,
@@ -251,7 +254,7 @@ fi
 
 # ------------------------------------------------- che-slack-mcp plugin version
 # Independent of the che-telegram-mcp plugin version: plugin.json and the
-# marketplace entry agree, and that is all.
+# marketplace entry agree, and the CHANGELOG section of that version names $X.
 SLACK_PLUGIN_JSON=plugins/che-slack-mcp/.claude-plugin/plugin.json
 MARKETPLACE=.claude-plugin/marketplace.json
 SP=$(json "$SLACK_PLUGIN_JSON" 'd["version"]')
@@ -269,6 +272,17 @@ elif [ -n "$SP" ] && [ "$SP" != "$SP_MARKET" ]; then
     bad "che-slack-mcp plugin version: $SLACK_PLUGIN_JSON says $SP, $MARKETPLACE says $SP_MARKET"
 elif [ -n "$SP" ]; then
     ok "$SLACK_PLUGIN_JSON" "che-slack-mcp plugin version $SP, as in $MARKETPLACE"
+    # Before the build the plugin still pins the previous version.
+    SLACK_PLUGIN_CHANGELOG=plugins/che-slack-mcp/CHANGELOG.md
+    if [ "$BEFORE_BUILD" = 0 ] && [[ "$SP" =~ $XYZ ]]; then
+        if ! has_section "$SLACK_PLUGIN_CHANGELOG" "$SP"; then
+            bad "$SLACK_PLUGIN_CHANGELOG: no section ## [$SP]"
+        elif section_mentions "$SLACK_PLUGIN_CHANGELOG" "$SP" "$X"; then
+            ok "$SLACK_PLUGIN_CHANGELOG" "section ## [$SP] names $X"
+        else
+            bad "$SLACK_PLUGIN_CHANGELOG: section ## [$SP] does not mention $X — raise the che-slack-mcp plugin version with a new pin, and name $X in its section"
+        fi
+    fi
 fi
 
 # ---------------------------------------------------------------------- tags

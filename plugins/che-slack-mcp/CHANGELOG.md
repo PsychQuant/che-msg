@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 - `lib/download.sh` and `lib/startup-error.sh` are byte-identical copies of che-telegram-mcp's; the layout test compares them. `check-versions.sh` requires the wrapper's sha256 pin as it does the Telegram wrappers'.
+- `check-versions.sh` reports a wrapper that pins a new `CheSlackMCP` while the plugin version was not raised: the section of the plugin version here must name the pinned version ([#164](https://github.com/PsychQuant/che-msg/issues/164)).
 
 ## [0.1.1] - 2026-12-14
 

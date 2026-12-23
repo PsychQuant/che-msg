@@ -201,6 +201,7 @@ PINNED=(
     che-telegram-all-mcp/CHANGELOG.md
     che-telegram-bot-mcp/CHANGELOG.md
     plugins/che-telegram-mcp/CHANGELOG.md
+    plugins/che-slack-mcp/CHANGELOG.md
     plugins/che-telegram-mcp/.claude-plugin/plugin.json
     .claude-plugin/marketplace.json
     che-telegram-all-mcp/mcpb/manifest.json
