@@ -43,6 +43,39 @@ extension TDLibCacheDatabase {
         return LocalChat(id: id, title: nil, type: .unknown)
     }
 
+    /// The names `search_chats` compares (#100). The key of a record that is missing or cannot be
+    /// decoded, or not as far as its usernames, is added to `undecodable`.
+    func searchNames(of chat: LocalChat, undecodable: inout Set<String>) throws -> ChatNames {
+        let chatKey = DialogKind(dialogId: chat.id).recordKey ?? "\(chat.id)"
+        switch chat.type {
+        case .unknown:
+            undecodable.insert(chatKey)
+            return ChatNames(title: nil)
+        case .basicGroup:
+            return ChatNames(title: chat.title)
+        case .supergroup, .channel:
+            let usernames = try usernames(in: chatKey, undecodable: &undecodable, TDLibRecordDecoder.channelUsernames)
+            return ChatNames(title: chat.title, usernames: usernames)
+        case .privateChat, .secret:
+            let userId = chat.type == .privateChat
+                ? chat.id : try commonRecord(chatKey).flatMap { try? TDLibRecordDecoder.secretChatUserId($0) }
+            guard let userId else { return ChatNames(title: chat.title) }
+            let usernames = try usernames(in: "us\(userId)", undecodable: &undecodable, TDLibRecordDecoder.userUsernames)
+            return ChatNames(title: chat.title, person: try userName(id: userId), usernames: usernames)
+        }
+    }
+
+    private func usernames(in key: String, undecodable: inout Set<String>,
+                           _ decode: ([UInt8]) throws -> [String]) throws -> [String] {
+        guard let record = try commonRecord(key) else { return [] }
+        do {
+            return try decode(record)
+        } catch {
+            undecodable.insert(key)
+            return []
+        }
+    }
+
     /// Whether the chat is a channel that is not a megagroup (`DialogManager::is_broadcast_channel`),
     /// or nil when it is a channel whose record is missing or undecodable. Only a channel's record
     /// is read, and only once while this database is open.

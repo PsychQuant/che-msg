@@ -100,6 +100,26 @@ final class LocalReaderToolTests: XCTestCase {
         XCTAssertEqual(try ids(reader.searchChats(query: "nothing like this").json), [])
     }
 
+    /// Spaces, case and the order of a person's names do not matter (#100); a group's title has one order.
+    // spectra-scenario: telegram-chat-search / Existing title matches still found / queries against the cache
+    func testSearchChatsIgnoresSpacesAndNameOrder() throws {
+        let reader = try reader()
+        for query in ["CHEN", "bobchen", "Chen Bob", "chenbob"] {
+            XCTAssertEqual(try ids(reader.searchChats(query: query).json), [777], query)
+        }
+        XCTAssertEqual(try ids(reader.searchChats(query: "studygroup").json), [-42])
+        XCTAssertEqual(try ids(reader.searchChats(query: "news").json), [-1_000_000_000_043])
+        XCTAssertEqual(try ids(reader.searchChats(query: "groupstudy").json), [])
+    }
+
+    // spectra-scenario: telegram-chat-search / Whitespace-only query / spaces list the main list
+    func testSearchChatsWithOnlySpacesListsTheMainList() throws {
+        let reader = try reader()
+        for query in ["", "  ", "\u{3000}\t"] {
+            XCTAssertEqual(try ids(reader.searchChats(query: query).json), [777, -42, 888], query.debugDescription)
+        }
+    }
+
     // MARK: - get_chat_history
 
     /// Scenario "Chat history from the local cache" with its example.

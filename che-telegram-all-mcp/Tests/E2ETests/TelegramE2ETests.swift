@@ -142,7 +142,7 @@ final class TelegramE2ETests: XCTestCase {
     // MARK: - Read: search_chats
 
     func testSearchChats() async throws {
-        let json = try await client.searchChats(query: "a", limit: 5)
+        let json = try await client.searchChats(query: "a", limit: 5).json
         let chats = try parseJSONArray(json)
         XCTAssertNotNil(chats)
     }

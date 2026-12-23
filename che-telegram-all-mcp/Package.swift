@@ -56,7 +56,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TelegramAllLibTests",
-            dependencies: ["TelegramAllLib", "CTDLibSQLite"],
+            dependencies: ["TelegramAllLib", "CTDLibSQLite", "CheTelegramAllMCPCore"],
             path: "Tests/TelegramAllLibTests",
             resources: [.copy("Fixtures")]
         ),

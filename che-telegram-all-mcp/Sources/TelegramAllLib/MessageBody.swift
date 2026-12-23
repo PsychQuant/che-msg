@@ -105,3 +105,9 @@ enum MessageBody {
         ScalarText.replacingLineBreaks(in: text, with: " ")
     }
 }
+
+/// The body of `message` (its JSON object) for `get_chat_history`'s line format (#100): what the
+/// archive's day files write, with `[<type>]` as the label instead of a media link.
+public func messageLineBody(_ message: [String: Any]) -> String {
+    MessageBody.render(message, placeholder: "[\((message["type"] as? String) ?? "other")]")
+}

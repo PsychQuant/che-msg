@@ -659,15 +659,10 @@ public final class TDLibClient {
         return toJSON(accumulated)
     }
 
-    public func searchChats(query: String, limit: Int = 20) async throws -> String {
+    public func searchChats(query: String, limit: Int = 20) async throws -> ChatSearchAnswer {
         try requireOpen(authorized: true)
-        let result = try await tdlibCall { try await openClient.searchChats(limit: limit, query: query) }
-        var chats: [[String: Any]] = []
-        for chatId in result.chatIds {
-            let chat = try await tdlibCall { try await openClient.getChat(chatId: chatId) }
-            chats.append(chatToDict(chat))
-        }
-        return toJSON(chats)
+        let found = try await findChats(query: query, limit: limit, in: self)
+        return ChatSearchAnswer(json: toJSON(found.chats.map(chatToDict)), incomplete: found.incomplete)
     }
 
     // MARK: - Message Operations
