@@ -38,6 +38,9 @@ public struct MarkdownExporter {
         /// `path` names a file agents load as instructions
         /// (`AgentInstructionFile`), as given or through a symbolic link (#151).
         case agentInstructionFile(path: String, how: ArchiveLocation.Inside)
+        /// The chat's history is not a JSON list of messages. Not an empty dump:
+        /// that would say the chat has no messages (#102).
+        case historyUnreadable
 
         public var errorDescription: String? {
             switch self {
@@ -57,6 +60,8 @@ public struct MarkdownExporter {
                 let list = names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
                 return "Output path \(how == .asGiven ? "is" : "leads to") a file AI agents load as instructions "
                     + "(\(list)); a dump is text other people wrote; nothing was written; choose another file name; got \"\(path)\""
+            case .historyUnreadable:
+                return "The chat history could not be read as a list of messages; nothing was written."
             case .invalidDateFormat(let value):
                 return "Invalid date format: \(value)"
             }
@@ -99,7 +104,7 @@ public struct MarkdownExporter {
             sinceDate: sinceDate,
             untilDate: untilDate
         )
-        let messages = jsonArray(messagesJSON) ?? []
+        guard let messages = jsonArray(messagesJSON) else { throw ExportError.historyUnreadable }
 
         // Batch-resolve sender names.
         let senderNames = await resolveSenderNames(in: messages) { userId in
@@ -356,7 +361,7 @@ internal func buildSummaryJSON(
         summary["warning"] = "Secret chat history is device-local; this export is partial. "
             + "Messages not synced to this device cannot be retrieved."
     }
-    let data = (try? JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys])) ?? Data()
+    let data = (try? JSONOutput.data(summary)) ?? Data()
     return String(data: data, encoding: .utf8) ?? "{}"
 }
 

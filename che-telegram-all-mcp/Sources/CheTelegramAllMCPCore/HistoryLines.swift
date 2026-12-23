@@ -119,7 +119,7 @@ private func oneLine(_ text: String, escapingColons: Bool = false) -> String {
 }
 
 private func compactJSON(_ ids: [String: Int64]) -> String {
-    guard let data = try? JSONSerialization.data(withJSONObject: ids, options: [.sortedKeys, .withoutEscapingSlashes]) else {
+    guard let data = try? JSONOutput.data(ids, options: [.sortedKeys, .withoutEscapingSlashes]) else {
         return "{}"
     }
     return String(decoding: data, as: UTF8.self)

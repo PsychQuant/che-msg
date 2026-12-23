@@ -36,7 +36,7 @@ internal func performLocalReset(client: TDLibClosable, directory: URL, now: Date
             + "(Settings > Devices), then log in again with auth_run. The moved directory still holds a working auth key: "
             + "do not move it back while a new session is in use.",
     ]
-    let data = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])) ?? Data(#"{"ok":true}"#.utf8)
+    let data = (try? JSONOutput.data(payload)) ?? Data(#"{"ok":true}"#.utf8)
     return CallTool.Result(content: [.text(text: String(data: data, encoding: .utf8) ?? #"{"ok":true}"#,
                                            annotations: nil, _meta: nil)], isError: false)
 }

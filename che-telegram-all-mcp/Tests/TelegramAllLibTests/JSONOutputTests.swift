@@ -14,11 +14,11 @@ final class JSONOutputTests: XCTestCase {
     /// the string escaped, CJK left as is.
     let expected = #"{"a":{"x":"y z"},"b":[1,2],"text":"收到\n第二行"}"#
 
-    func testJSONOutputIsCompactWithSortedKeys() {
-        XCTAssertEqual(JSONOutput.string(value), expected)
+    func testJSONOutputIsCompactWithSortedKeys() throws {
+        XCTAssertEqual(try JSONOutput.string(value), expected)
     }
 
-    func testLocalReaderJSONIsCompactWithSortedKeys() {
-        XCTAssertEqual(LocalTDLibReader.json(value), expected)
+    func testLocalReaderJSONIsCompactWithSortedKeys() throws {
+        XCTAssertEqual(try LocalTDLibReader.json(value), expected)
     }
 }

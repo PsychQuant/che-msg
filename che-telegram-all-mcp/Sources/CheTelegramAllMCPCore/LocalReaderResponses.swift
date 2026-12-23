@@ -80,7 +80,7 @@ private func holderDescription(_ pid: Int32?) -> String {
 }
 
 private func jsonErrorResult(_ payload: [String: Any]) -> CallTool.Result {
-    let data = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])) ?? Data()
+    let data = (try? JSONOutput.data(payload)) ?? Data()
     return CallTool.Result(content: [.text(text: String(decoding: data, as: UTF8.self), annotations: nil, _meta: nil)],
                            isError: true)
 }
