@@ -92,7 +92,7 @@ public struct LocalTDLibReader {
             objects.append(object)
             freshness.append(try cache.freshness(chatId: chat.id))
         }
-        return Result(json: Self.json(objects), undecodableCount: undecodable, freshness: freshness)
+        return Result(json: try Self.json(objects), undecodableCount: undecodable, freshness: freshness)
     }
 
     // MARK: - Messages
@@ -144,7 +144,7 @@ public struct LocalTDLibReader {
         var users: [Int64: String] = [:]
         for case .user(let userId) in messages.compactMap(\.sender) where users[userId] == nil {
             if let name = try cache.userName(id: userId) {
-                users[userId] = Self.json(["first_name": name.first, "last_name": name.last])
+                users[userId] = try Self.json(["first_name": name.first, "last_name": name.last])
             }
         }
         let senderNames = await resolveSenderNames(in: dictionaries) { userId in
@@ -189,7 +189,7 @@ public struct LocalTDLibReader {
 
     private func messageResult(_ messages: [LocalMessage], chatId: Int64, in cache: TDLibCacheDatabase,
                                undecodable: Int) throws -> Result {
-        Result(json: Self.json(messages.map(\.dictionary)), undecodableCount: undecodable,
+        Result(json: try Self.json(messages.map(\.dictionary)), undecodableCount: undecodable,
                freshness: [try cache.freshness(chatId: chatId)])
     }
 
@@ -205,8 +205,8 @@ public struct LocalTDLibReader {
     private static func date(_ unix: Int32) -> Date { Date(timeIntervalSince1970: TimeInterval(unix)) }
 
     /// Same output as `TDLibClient.toJSON`: both go through `JSONOutput`.
-    static func json(_ value: Any) -> String {
-        JSONOutput.string(value)
+    static func json(_ value: Any) throws -> String {
+        try JSONOutput.string(value)
     }
 }
 

@@ -121,7 +121,7 @@ public struct ChatArchiver {
             if let retryAfterSeconds { object["retry_after_seconds"] = retryAfterSeconds }
             if let bookmarkUnsafeReason { object["bookmark_unsafe_reason"] = bookmarkUnsafeReason }
             if let warning { object["warning"] = warning }
-            let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
+            let data = (try? JSONOutput.data(object)) ?? Data("{}".utf8)
             return String(decoding: data, as: UTF8.self)
         }
     }

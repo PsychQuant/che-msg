@@ -123,7 +123,7 @@ public enum ArchiveMedia {
         var object: [String: Any] = ["message_id": NSNumber(value: messageId), "type": type,
                                      "path": saved.path, "size": NSNumber(value: size)]
         if let warning = ArchiveLocation.gitWorkTreeWarning(chatDir) { object["warning"] = warning }
-        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+        let data = try JSONOutput.data(object, options: [.sortedKeys, .withoutEscapingSlashes])
         return String(decoding: data, as: UTF8.self)
     }
 
