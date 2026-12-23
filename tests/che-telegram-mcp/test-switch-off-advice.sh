@@ -86,20 +86,24 @@ old = [line for line in guide.splitlines() if "disabledMcpjsonServers" in line]
 check("README, which only says that it has no effect", len(old) == 1 and "has no effect" in old[0], old)
 
 print("Test: the user's settings file is named, not the project's")
-for place, text in (("README, personal account only", track_a), ("README, bot only", track_b), ("SessionStart message", hook)):
+for place, text in (("README, personal account only", track_a), ("README, bot only", track_b),
+                    ("README, switching off", section(guide, "Switching off")), ("SessionStart message", hook), ("skill", skill)):
     files = re.findall(r"\S*\.claude/settings\S*\.json", text.replace("`", " "))
     check(place, files and set(files) == {"~/.claude/settings.json"}, files)
 
-print("Test: the README's links to the section about switching off lead there")
+print("Test: the README's links lead to a section")
 headings = [re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.+)$", readme, re.M)]
-links = [link for link in re.findall(r"\]\(#([^)]+)\)", guide) if "switch" in link]
-check("links", len(links) >= 2 and set(links) <= set(headings), links)
+links = re.findall(r"\]\(#([^)]+)\)", guide)
+check("links", sum("switch" in link for link in links) >= 2 and set(links) <= set(headings), sorted(set(links) - set(headings)))
 check("the section names the /mcp panel", "The `/mcp` panel" in section(guide, "Switching off"), "no /mcp panel")
 
-print("Test: bot only denies telegram-all before the plugin is installed")
+print("Test: the steps are in an order that works")
 deny, install = track_b.find("deniedMcpServers"), track_b.find("/plugin install")
 token, reconnect = track_b.find("TELEGRAM_BOT_TOKEN"), track_b.find("\n/mcp\n")
-check("the order of the steps", 0 <= deny < install, f"deniedMcpServers at {deny}, /plugin install at {install}")
+credentials, connect = track_a.find("TELEGRAM_API_HASH"), track_a.find("\n/mcp\n")
+check("telegram-all is reconnected after its credentials are stored, before the login",
+      0 <= credentials < connect < track_a.find("\n/che-telegram-mcp:auth"), f"credentials at {credentials}, /mcp at {connect}")
+check("bot only denies telegram-all before the plugin is installed", 0 <= deny < install, f"deniedMcpServers at {deny}, /plugin install at {install}")
 check("telegram-bot is reconnected after its token is stored", install < token < reconnect, f"token at {token}, /mcp at {reconnect}")
 
 print(f"\n{'FAIL' if failed else 'PASS'}: {failed} failed")

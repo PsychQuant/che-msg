@@ -9,7 +9,7 @@ This plugin ships two independent MCP servers. Both start with Claude Code, and 
 | Server | Identity | What it can do | Binary size | When to use |
 |--------|----------|----------------|-------------|-------------|
 | `telegram-all` | **Your personal Telegram account** (via TDLib) | Read all your private chats, send as you, search full history, manage groups, dump chats to Markdown | ~240 MB | "I want my own Telegram automated" — reading conversations, drafting replies, archiving chats |
-| `telegram-bot` | **A Telegram bot** (via Bot API) | Send/receive messages as a bot, manage chats the bot is in, get updates | ~16 MB | "I want a bot to post updates / take commands" — notifications, integrations, public chat moderation |
+| `telegram-bot` | **A Telegram bot** (via Bot API) | Send/receive messages as a bot, manage chats the bot is in, get updates | ~18 MB | "I want a bot to post updates / take commands" — notifications, integrations, public chat moderation |
 
 Most personal-automation users want **`telegram-all` only**. Bot integrations are a separate use case.
 
@@ -39,9 +39,14 @@ security add-generic-password -a "che-telegram-all-mcp" -s "TELEGRAM_2FA_PASSWOR
 # Optional (0.9.0+): phone number (read the same way, to skip the prompt)
 security add-generic-password -a "che-telegram-all-mcp" -s "TELEGRAM_PHONE" -U -w
 
-# 3. Authenticate (one-time; see below for which values you still type)
+# 3. Reconnect telegram-all: its first start, right after the installation, had no credentials yet
+/mcp
+
+# 4. Authenticate (one-time; see below for which values you still type)
 /che-telegram-mcp:auth
 ```
+
+If telegram-all does not connect in step 3, its binary (about 240 MB) may still be downloading: see [When telegram-all does not start](#when-telegram-all-does-not-start).
 
 From che-telegram-all-mcp 0.9.0, the server reads the phone number and the 2FA password from these Keychain items itself, only while Telegram is waiting for them, and keeps no copy. The wrapper never passes them on. An environment variable of the same name takes precedence; `auth_run`'s own arguments take precedence over both, except that a value passed while the stored or environment value for that step is already being sent is not sent: the call returns the answer to that request. If the stored 2FA password is wrong, every `auth_run` sends it again, so update the Keychain item instead of retrying. Before 0.9.0 these two items were not read at all, and the phone number and the password had to be typed into the conversation; items you stored back then are used from 0.9.0 on, so check that they are still current.
 
