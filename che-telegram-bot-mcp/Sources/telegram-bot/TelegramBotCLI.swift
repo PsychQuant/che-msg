@@ -22,8 +22,7 @@ extension TelegramBot {
     }
 
     static func printJSON(_ value: [String: Any]) throws {
-        let data = try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
-        print(String(data: data, encoding: .utf8) ?? "{}")
+        print(try TelegramJSON.answerText(value))
     }
 }
 

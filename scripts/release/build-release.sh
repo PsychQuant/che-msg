@@ -383,7 +383,8 @@ echo "[5/5] Release files in ${DIST#"$ROOT/"}, built from commit $COMMIT:"
 (cd "$DIST" && for f in *; do [[ "$f" == *.sha256 ]] || printf '  %-28s %s\n' "$f" "$(cat "$f.sha256")"; done)
 echo ""
 case "$MODE" in
-    full)      echo "=== Done: signed and notarized. Next steps are in RELEASING.md (the release targets commit $COMMIT). ===" ;;
+    full)      echo "=== Done: signed and notarized. Next steps are in RELEASING.md (the release targets commit $COMMIT). ==="
+               echo "v$X is not released yet: it exists only in ${DIST#"$ROOT/"} until RELEASING.md's step that creates the release. make release-status shows whether it is released." ;;
     sign-only) echo "=== Done: signed, not notarized. Do not release these files. ===" ;;
     unsigned)  echo "=== Done: not signed. Do not release these files. ===" ;;
 esac

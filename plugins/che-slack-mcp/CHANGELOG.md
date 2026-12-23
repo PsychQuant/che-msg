@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.1.1] - 2026-12-14
 
 ### Changed
-- The wrapper pins `CheSlackMCP` 0.10.0 (`DESIRED_VERSION`), which ships with the che-msg release v0.10.0 ([#133](https://github.com/PsychQuant/che-msg/issues/133)). The binary runs on macOS 26 or later ([#91](https://github.com/PsychQuant/che-msg/issues/91)).
+- The wrapper pins `CheSlackMCP` 0.10.0 (`DESIRED_VERSION`), which ships with the che-msg release v0.10.0 ([#133](https://github.com/PsychQuant/che-msg/issues/133)). The README gives the macOS version the binary needs; this entry first said macOS 26 or later, which is the minimum of the two Telegram binaries only ([#91](https://github.com/PsychQuant/che-msg/issues/91), [#152](https://github.com/PsychQuant/che-msg/issues/152)).
 
 ## [0.1.0] - 2026-11-01
 

@@ -93,6 +93,7 @@ final class AuthStatusNextStepTests: XCTestCase {
 
     // MARK: - last_error serialization (Task 1.6 — telegram-auth-error-reporting)
 
+    // spectra-scenario: telegram-auth-error-reporting / FLOOD_WAIT during auto-fire surfaces in auth_status
     func testFloodWaitErrorSerializedInLastError() throws {
         let err = TDLibClient.TDError.tdlibError(code: 420, message: "FLOOD_WAIT_30")
         let payload = try parsePayload(authStatusResult(state: .waitingForPhoneNumber, lastError: err))
@@ -188,6 +189,7 @@ final class AuthStatusNextStepTests: XCTestCase {
         XCTAssertEqual(payload, expected)
     }
 
+    // spectra-scenario: telegram-auth-coordination / offline at ready is not stalled / response shape
     /// Example "response shape": ready rows.
     func testReadyRowsOfTheResponseShapeExample() throws {
         let short = try parsePayload(authStatusResult(state: .ready, lastError: nil, sync: sync("connectionStateUpdating", 60)))

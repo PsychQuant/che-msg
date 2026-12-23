@@ -25,7 +25,7 @@ slack-all auth import --from-desktop   # or from the Slack desktop app
 
 3. Restart Claude Code (or reconnect with `/mcp`), then ask, for example, "list my Slack workspaces".
 
-The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; the wrapper downloads it on first use (see [How the wrapper works](#how-the-wrapper-works)).
+The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; the wrapper downloads it on first use (see [How the wrapper works](#how-the-wrapper-works)). It is built for macOS 13 or later, and has not been tested on a macOS older than 26 ([#152](https://github.com/PsychQuant/che-msg/issues/152)).
 
 ## Get slack-all
 

@@ -5,6 +5,7 @@ import XCTest
 /// (PsychQuant/che-msg#95): a reason class only, never the value or what
 /// `security` printed.
 final class KeychainMissTests: XCTestCase {
+    // spectra-scenario: telegram-auth-error-reporting / the hint puts the Keychain first / outcome per lookup result
     func testEachLookupWithoutAValueHasAReason() {
         XCTAssertEqual(KeychainMiss(.absent), .notStored)
         XCTAssertEqual(KeychainMiss(.timedOut), .timedOut)
