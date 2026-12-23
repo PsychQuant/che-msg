@@ -241,6 +241,27 @@ final class HistoryLinesTests: XCTestCase {
         ])
     }
 
+    /// What the README says of blanks outside Default_Ignorable_Code_Point: no id follows such a name,
+    /// and the name exactly as the line writes it is still the key of its own sender.
+    func testNamesThatDifferByAnotherBlankStayDifferentKeys() async throws {
+        let source = source(chat: -42, type: "basic_group")
+        let names: [Int64: String] = [
+            1001: "Ada Lovelace", 2003: "Ada Lovelace\u{2800}", 2004: "Ada\u{A0}Lovelace", 2008: "Ada Lovelace\u{07}",
+        ]
+        for (user, name) in names { source.users[user] = ["first_name": name, "last_name": ""] }
+        let users = names.keys.sorted()
+        let answer = try await answer(users.enumerated().map { message(Int64($0.offset + 1), user: $0.element, text("send it")) },
+                                      chat: -42, from: source)
+        let lines = answer.components(separatedBy: "\n")
+        let ids = try senders(lines.first)
+        XCTAssertEqual(ids.count, names.count)
+        for (user, line) in zip(users, lines.dropFirst()) {
+            let name = try XCTUnwrap(names[user])
+            XCTAssertTrue(line.hasSuffix(" in \(name): send it"), line.debugDescription)
+            XCTAssertEqual(ids[name], user)
+        }
+    }
+
     /// The object of a `senders:` line.
     private func senders(_ line: String?) throws -> [String: Int64] {
         let line = try XCTUnwrap(line)

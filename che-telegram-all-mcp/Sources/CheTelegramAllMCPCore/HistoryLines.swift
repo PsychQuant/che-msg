@@ -83,9 +83,10 @@ private func historyLines(_ messages: [[String: Any]], senders: Set<HistorySende
 }
 
 /// One label per sender, as the lines write it and all different. People choose their own names, so a
-/// colon in one is escaped, and the id follows a name that could pass for another sender's: an equal
-/// one, one with a parenthesis (it could end in someone's id) and one with an invisible character.
-/// The labels with an id then end in different ids, and those without have no parenthesis.
+/// colon in one is escaped, and the id follows an equal name, one with a parenthesis (it could end in
+/// someone's id) and one with a default-ignorable character such as U+200B. The labels with an id then
+/// end in different ids, and those without have no parenthesis. Other names that only look alike, by
+/// their letters or by a blank such as U+00A0 or U+2800, get no id; as keys they still differ.
 private func senderLabels(_ senders: Set<HistorySender>, context: SenderContext) -> [HistorySender: String] {
     let names = Dictionary(uniqueKeysWithValues: senders.map { ($0, oneLine($0.name(in: context), escapingColons: true)) })
     let uses = Dictionary(names.values.map { ($0, 1) }, uniquingKeysWith: +)
