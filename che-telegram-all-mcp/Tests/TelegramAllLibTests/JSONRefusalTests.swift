@@ -19,6 +19,7 @@ final class JSONRefusalTests: XCTestCase {
         ]
         for (answer, expected) in answers {
             XCTAssertEqual(text { try JSONOutput.string(answer) }, expected, "\(answer)")
+            XCTAssertEqual(text { try LocalTDLibReader.json(answer) }, expected, "local cache: \(answer)")
         }
     }
 
@@ -33,6 +34,8 @@ final class JSONRefusalTests: XCTestCase {
         let methods = client.components(separatedBy: "\n    public func ").dropFirst()
         let saying = methods.filter { $0.contains("afterChange: true") }.map { $0.prefix { $0 != "(" } }
         XCTAssertEqual(saying, ["sendMessage", "editMessage", "forwardMessages", "createGroup"])
+        XCTAssertTrue(client.contains("        try JSONOutput.string(value, afterChange: afterChange)\n"), "toJSON passes it on")
+        XCTAssertFalse(client.contains("try? toJSON("), "a refused answer is an error, not another answer")
     }
 
     func testNoOtherFileWritesJSONDirectly() throws {
