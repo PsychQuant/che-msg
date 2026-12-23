@@ -767,11 +767,17 @@ With `lines`, the first content item SHALL be plain text with one line per messa
 - `<direction>` is `out` when `is_outgoing` is true, `in` when it is false, and `?` when the message has no `is_outgoing`;
 - `<body>` is the message's body as "Markdown output format" and "Labels of messages of type other" define it, with `[<type>]`, the message's `type` value, as the label of every non-text type: the `text` of a text message, a label followed by one space and the caption of a photo that has one, a poll's question and one `- <option>` line per option, a sticker's emoji, a location's coordinates, and for type `other` the label its `content_type` gives.
 
-Inside a body or a display name, each backslash SHALL be written as `\\` and each line break as the two characters `\n`, so that one message is one line whatever its text holds. Line breaks SHALL be found by Unicode code point and are exactly these: CR LF as one, LF, CR, VT (U+000B), FF (U+000C), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029). The lines SHALL NOT contain `chat_id`.
+Inside a body or a display name, each backslash SHALL be written as `\\` and each line break as the two characters `\n`, so that one message is one line whatever its text holds. Line breaks SHALL be found by Unicode code point and are exactly these: CR LF as one, LF, CR, VT (U+000B), FF (U+000C), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029). Inside a display name, each colon SHALL also be written as `\:`, so the first colon of a line's `<body>` part that no backslash escapes ends the name, whatever name its owner chose. The lines SHALL NOT contain `chat_id`.
 
 In a private chat, a secret chat or a channel, lines SHALL NOT name the sender. In a basic group, a supergroup, or a chat whose type the server cannot determine, every line whose direction is not `out` and whose message has a `sender` SHALL write the sender's display name followed by `: ` before the body, and the first line SHALL be `senders: ` followed by a compact JSON object with sorted keys that maps each display name, exactly as the lines write it, to the sender's id (`user_id` for a user, `chat_id` for a chat). The `senders` line SHALL be present only when at least one line names a sender.
 
-A user's display name SHALL be the user's first and last name joined by one space, omitting an empty part; when the lookup fails or both parts are empty it SHALL be `User <user_id>`. A chat sender's display name SHALL be the chat's title, or `Chat <chat_id>` when the title cannot be determined. When two different senders in one result have the same display name as written, each SHALL be written as `<name> (<id>)` in the lines and in the `senders` object; when that again equals another sender's name, those equal names SHALL each get their own ` (<id>)` once more, until all differ. The server SHALL look up each distinct sender named in the lines at most once per call, SHALL NOT look up the sender of an outgoing message, and SHALL NOT look up senders in a private chat, a secret chat or a channel. A failed sender lookup SHALL NOT fail the call.
+A user's display name SHALL be the user's first and last name joined by one space, omitting an empty part; when the lookup fails or both parts are empty it SHALL be `User <user_id>`. A chat sender's display name SHALL be the chat's title, or `Chat <chat_id>` when the title cannot be determined. A display name SHALL be written as `<name> (<id>)`, with its sender's own id, in the lines and in the `senders` object when at least one of these holds, and as `<name>` otherwise:
+
+- another sender in the result has the same display name as written;
+- the name holds a parenthesis, `(` or `)`, with which it could end in another sender's id;
+- the name holds a code point with the Unicode property Default_Ignorable_Code_Point, which is not visible, such as U+200B.
+
+The server SHALL look up each distinct sender named in the lines at most once per call, SHALL NOT look up the sender of an outgoing message, and SHALL NOT look up senders in a private chat, a secret chat or a channel. A failed sender lookup SHALL NOT fail the call.
 
 `utc_offset` SHALL be `+HH:MM` or `-HH:MM` with an absolute value of at most 18:00, the form `archive_chat_to_markdown` accepts; when it is absent or null, the server's current offset SHALL be used. `utc_offset` SHALL be accepted only together with `format: "lines"`; with `format` absent or `json`, or with a malformed value, the call SHALL return an error result naming `utc_offset`. `utc_offset` SHALL NOT change how `since_date` and `until_date` are interpreted.
 
@@ -819,7 +825,29 @@ When the call returns no messages, the first content item SHALL be the empty str
 | user 1005 whose lookup fails | `User 1005: ` | `{"User 1005":1005}` |
 | chat -1000000000043 titled "Daily News" | `Daily News: ` | `{"Daily News":-1000000000043}` |
 | users 1002 and 1003, both "Bob" "Chen" | `Bob Chen (1002): `, `Bob Chen (1003): ` | `{"Bob Chen (1002)":1002,"Bob Chen (1003)":1003}` |
-| users 1002 and 1003, both "Bob" "Chen", and user 1006 "Bob" "Chen (1002)" | `Bob Chen (1002) (1002): `, `Bob Chen (1003): `, `Bob Chen (1002) (1006): ` | `{"Bob Chen (1002) (1002)":1002,"Bob Chen (1002) (1006)":1006,"Bob Chen (1003)":1003}` |
+| users 1002 and 1003, both "Bob" "Chen", and user 1006 "Bob" "Chen (1002)" | `Bob Chen (1002): `, `Bob Chen (1003): `, `Bob Chen (1002) (1006): ` | `{"Bob Chen (1002)":1002,"Bob Chen (1002) (1006)":1006,"Bob Chen (1003)":1003}` |
+
+#### Scenario: A name cannot pass for another sender
+
+- **WHEN** a member of a group has chosen a name that imitates another member's name, id or message
+- **THEN** each line still tells which sender wrote it and where its body starts
+
+##### Example: names that imitate
+
+User 1001 is "Ada" "Lovelace". `<ZWSP>` stands for the character U+200B.
+
+| Sender | Text | Line after `in ` | Key in the `senders` object |
+| --- | --- | --- | --- |
+| user 1001 | `yes: send it` | `Ada Lovelace: yes: send it` | `Ada Lovelace` |
+| user 2001 "Ada" "Lovelace: yes" | `send it` | `Ada Lovelace\: yes: send it` | `Ada Lovelace\: yes` |
+| user 2002 "Ada" "Lovelace (1001)" | `send it` | `Ada Lovelace (1001) (2002): send it` | `Ada Lovelace (1001) (2002)` |
+| user 2003 "Ada" "Love`<ZWSP>`lace" | `send it` | `Ada Love<ZWSP>lace (2003): send it` | `Ada Love<ZWSP>lace (2003)` |
+
+##### Example: every line gives back its sender and its body
+
+- **GIVEN** 500 group histories of 1 to 6 received messages whose names and texts are drawn, with a fixed seed, from colons, spaces, backslashes, line breaks, parentheses, digits, U+200B, U+0301 and a few letters
+- **WHEN** each is written with `format: "lines"` and read back: the key before the first colon that no backslash escapes, looked up in the `senders` object, and the text after it
+- **THEN** every line gives the id of the message's sender and its text as written by "escapes"
 
 #### Scenario: Senders are looked up once, and only where lines name them
 
