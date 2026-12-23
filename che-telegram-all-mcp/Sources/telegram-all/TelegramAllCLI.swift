@@ -137,6 +137,8 @@ extension TelegramAll {
         var selfLabel: String = "我"
 
         func run() async throws {
+            // Before the credentials, the TDLib lock and the login (#157); the exporter checks again when it writes.
+            if let path = dumpMarkdown { try validateOutputPath(path) }
             try await TelegramAll.withClient { client in
                 try await TelegramAll.waitForAuth(client)
 
