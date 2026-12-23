@@ -909,7 +909,7 @@ public final class TDLibClient {
             "sender": senderToDict(msg.senderId),
             "is_outgoing": msg.isOutgoing,
         ]
-        dict.merge(messageContentFields(msg.content)) { _, fromContent in fromContent }
+        dict = messageObject(dict, addingContentFields: messageContentFields(msg.content))
         if let file = mediaFileInfo(msg.content) { dict["file"] = file }
         return dict
     }
@@ -956,6 +956,12 @@ public final class TDLibClient {
 }
 
 extension TDLibClient: TDLibClosable {}
+
+/// `message`, the message's own fields, with the fields of its content. A content field never
+/// replaces one of the message's own (#123).
+internal func messageObject(_ message: [String: Any], addingContentFields fields: [String: Any]) -> [String: Any] {
+    message.merging(fields) { own, _ in own }
+}
 
 /// The `type` of a message's content and the fields that come with it: text, caption, file name,
 /// a sticker's emoji, a location's coordinates, a poll's question and options (#82). Content it does

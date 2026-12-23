@@ -53,6 +53,16 @@ final class CheTelegramAllMCPTests: XCTestCase {
         }
     }
 
+    // spectra-scenario: telegram-history-export / Tool list names the field / both reading tools describe content_type
+    func testReadingToolsDescribeContentType() throws {
+        for name in ["get_chat_history", "search_messages"] {
+            let tool = try XCTUnwrap(CheTelegramAllMCPServer.defineTools().first { $0.name == name })
+            let description = try XCTUnwrap(tool.description)
+            XCTAssertTrue(description.contains("content_type"), description)
+            XCTAssertTrue(description.contains("type other"), description)
+        }
+    }
+
     func testToolsHaveInputSchema() {
         let tools = CheTelegramAllMCPServer.defineTools()
         for tool in tools {
