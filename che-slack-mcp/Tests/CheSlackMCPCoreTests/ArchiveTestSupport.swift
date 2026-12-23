@@ -182,12 +182,19 @@ func archiveHandler(over transport: any SlackTransport) async throws -> SlackToo
 /// `flock` belongs to the open file description, so this conflicts with the
 /// server's lock exactly as a second process's would.
 enum ArchiveLockProbe {
-    /// A descriptor holding the lock on `directory`; close it to release.
+    /// A descriptor holding the lock on `directory`; `release` it.
     static func hold(_ directory: URL) throws -> Int32 {
         let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         try #require(descriptor >= 0, "could not open \(directory.path)")
         try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0, "could not lock \(directory.path)")
         return descriptor
+    }
+
+    /// Unlocks before closing: a child process another suite starts meanwhile
+    /// has a copy of the descriptor until its `exec`.
+    static func release(_ descriptor: Int32) {
+        flock(descriptor, LOCK_UN)
+        close(descriptor)
     }
 
     /// Whether some descriptor holds the lock on `directory`; false when the

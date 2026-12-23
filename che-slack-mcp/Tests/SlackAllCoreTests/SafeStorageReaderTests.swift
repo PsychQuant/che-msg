@@ -86,17 +86,27 @@ final class SafeStorageReaderTests {
     @Test("a cancelled read stops waiting for output once the child has exited, like the Keychain reader")
     func cancelledStopsWaiting() async throws {
         // The child exits at once, but a background sleep inherits its stdout
-        // and holds the pipe open for 5 s, so EOF does not come: an
-        // uncancelled read waits the full 1 s output grace for it.
-        let fake = try script("printf 'pw\\n'\nsleep 5 &")
-        let reader = SecuritySafeStorageReader(executable: fake, timeout: 10)
+        // and holds the pipe open until this test ends it, so EOF does not
+        // come: a read that ignored the cancellation would wait out the
+        // output grace, never less. The grace is a minute here, not the
+        // production second, so a busy machine cannot take a cancelled read
+        // past it.
+        let holderFile = folder.appendingPathComponent("holder")
+        let fake = try script("printf 'pw\\n'\nsleep 300 &\necho $! > '\(holderFile.path)'")
+        var reader = SecuritySafeStorageReader(executable: fake, timeout: 120)
+        reader.outputGrace = 60
 
-        let task = Task { await reader.readPassword() }
-        task.cancel()
         let start = Date()
-        _ = await task.value
+        let task = Task { [reader] in await reader.readPassword() }
+        task.cancel()
+        let lookup = await task.value
+        let waited = Date().timeIntervalSince(start)
 
-        #expect(Date().timeIntervalSince(start) < 1)
+        let holder = try #require(Int32(String(contentsOf: holderFile, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)), "the child did not run to its end")
+        #expect(kill(holder, SIGKILL) == 0, "the pipe was not held open, so the read may have ended at EOF")
+        #expect(lookup != .timedOut(after: 120), "the read never got to waiting for output")
+        #expect(waited < reader.outputGrace, "the cancelled read waited out the output grace")
     }
 
     @Test("an executable that cannot be started is unavailable")
@@ -116,5 +126,6 @@ final class SafeStorageReaderTests {
         let reader = SecuritySafeStorageReader()
         #expect(reader.executable.path == "/usr/bin/security")
         #expect(reader.timeout == 180)
+        #expect(reader.outputGrace == 1)
     }
 }

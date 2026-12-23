@@ -70,7 +70,7 @@ struct ArchiveConcurrencyTests {
         let descriptor = try ArchiveLockProbe.hold(conversation)
 
         let refused = await ArchiveToolTests.archive(handler, into: output)
-        close(descriptor)
+        ArchiveLockProbe.release(descriptor)
         let after = await ArchiveToolTests.archive(handler, into: output)
 
         expectError(refused, containing: ["Another archive of conversation C01", "running"])

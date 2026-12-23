@@ -1,8 +1,18 @@
 #!/bin/bash
-# Downloading and installing a pinned che-telegram-mcp binary
-# (PsychQuant/che-msg#56). Both wrappers in bin/ source this file. The download
+# Downloading and installing a binary that a plugin's wrapper pins
+# (PsychQuant/che-msg#56). The wrappers in bin/ source this file. The download
 # itself runs in a process of its own, `/bin/bash download.sh fetch …`, so that
 # the lock below names that process and nothing else.
+#
+# che-telegram-mcp and che-slack-mcp each carry a copy of this file
+# (PsychQuant/che-msg#107): a plugin is installed on its own and cannot read
+# another plugin's files. The copies are byte-identical, which
+# tests/che-slack-mcp/test-plugin-layout.sh checks, so a change here goes into
+# both. What differs follows from DOWNLOAD_PLUGIN, the plugin's name, which a
+# wrapper sets before it sources this file: the staging directory
+# ~/bin/.<plugin>-download, the variable for a longer first wait
+# (<PLUGIN>_INSTALL_WAIT, for example CHE_TELEGRAM_MCP_INSTALL_WAIT), and the
+# plugin named in the messages.
 #
 # It runs in the background, off the startup path (PsychQuant/che-msg#67).
 # Claude Code waits about 30 seconds for a server to answer initialize, and
@@ -10,11 +20,11 @@
 # stopped with the wrapper before it could be moved into place, and the next
 # start began again. download_start runs it in a session of its own, so it
 # outlives the wrapper and a signal to the wrapper's process group; its output
-# goes to ~/bin/.che-telegram-mcp-download/<Binary>.log. The wrappers wait for
+# goes to ~/bin/.<plugin>-download/<Binary>.log. The wrappers wait for
 # it a few seconds (download_wait) only when there is no binary they can run
 # meanwhile.
 #
-# Its files live in a private staging directory, ~/bin/.che-telegram-mcp-download
+# Its files live in a private staging directory, ~/bin/.<plugin>-download
 # (created with mode 700; one that is a symbolic link, not a directory, not the
 # user's, or of any other mode is refused, not repaired): the lock, the log, the partial file and the version record's
 # temporary copy. Nothing there is followed if it is a symbolic link: curl
@@ -62,7 +72,15 @@
 # The functions keep to bash 3.2, the /bin/bash the wrappers run with.
 
 DOWNLOAD_LIB="${BASH_SOURCE[0]}"
-DOWNLOAD_STAGE_NAME=".che-telegram-mcp-download"
+# Lowercase letters, digits and dashes only: the name becomes part of a path
+# and of a variable's name.
+if [[ ! "${DOWNLOAD_PLUGIN:-}" =~ ^[a-z][a-z0-9-]*$ ]]; then
+    echo "download.sh: DOWNLOAD_PLUGIN must be set to the plugin's name before this file is read" >&2
+    return 2 2>/dev/null || exit 2
+fi
+DOWNLOAD_STAGE_NAME=".$DOWNLOAD_PLUGIN-download"
+# LC_ALL=C: in an ISO8859 locale macOS tr expands a-z by that locale's order.
+DOWNLOAD_WAIT_VARIABLE="$(printf '%s' "$DOWNLOAD_PLUGIN" | LC_ALL=C tr 'a-z-' 'A-Z_')_INSTALL_WAIT"
 
 # version_at_least <version> <minimum>: true when <version> is x.y.z and not older.
 version_at_least() {
@@ -94,18 +112,19 @@ download_pin_status() {
 # <pin>: starts downloading and installing that version in the background and
 # returns at once; sets DOWNLOAD_PID. It starts nothing, returns 1 and sets
 # DOWNLOAD_START_STATUS without a usable pin (download_pin_status's status),
-# when the staging directory or a file in it is refused (42), and when another
-# download holds the lock (10). perl (which macOS
+# when the install directory cannot be written (41), when the staging directory
+# or a file in it is refused (42), and when another download holds the lock (10). perl (which macOS
 # ships, and which shasum needs anyway) puts the download in a session of its
 # own (macOS has no setsid command), takes the download lock without waiting
 # (exit 10 when it is held: "download already running"), keeps the lock's file
-# descriptor open across exec, and execs `download.sh fetch`.
+# descriptor open across exec, and execs `download.sh fetch`, with
+# DOWNLOAD_PLUGIN in that process's environment only.
 download_start() {
     local stage log lock
     DOWNLOAD_PID=""
     DOWNLOAD_START_STATUS=""
     download_pin_status "$2" "$5" "$6" || { DOWNLOAD_START_STATUS=$?; return 1; }
-    download_stage "$4" || { DOWNLOAD_START_STATUS=42; return 1; }
+    download_stage "$4" || { DOWNLOAD_START_STATUS=$?; return 1; }
     stage=$DOWNLOAD_STAGE
     log="$stage/$1.log"
     lock="$stage/$1.lock"
@@ -122,7 +141,7 @@ download_start() {
         flock($fh, LOCK_EX | LOCK_NB) or exit 10;
         exit 0;' "$lock" 2>/dev/null
     if [[ $? == 10 ]]; then DOWNLOAD_START_STATUS=10; return 1; fi
-    nohup perl -MPOSIX -MFcntl=:flock,F_SETFD,O_WRONLY,O_APPEND,O_CREAT,O_NOFOLLOW -e '
+    DOWNLOAD_PLUGIN="$DOWNLOAD_PLUGIN" nohup perl -MPOSIX -MFcntl=:flock,F_SETFD,O_WRONLY,O_APPEND,O_CREAT,O_NOFOLLOW -e '
         POSIX::setsid();
         my $lock = shift;
         sysopen(my $fh, $lock, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0600) or do { print STDERR "cannot open the download lock $lock: $!\n"; exit 70 };
@@ -166,11 +185,12 @@ download_wait() {
 }
 
 # install_wait_seconds <default>: how long a wrapper with no binary to run
-# waits for its download before answering: CHE_TELEGRAM_MCP_INSTALL_WAIT when
-# it is a whole number of seconds up to 600, otherwise <default>. A longer wait
+# waits for its download before answering: the variable DOWNLOAD_WAIT_VARIABLE
+# names (CHE_TELEGRAM_MCP_INSTALL_WAIT, CHE_SLACK_MCP_INSTALL_WAIT) when it is
+# a whole number of seconds up to 600, otherwise <default>. A longer wait
 # helps only if Claude Code waits longer too (its MCP_TIMEOUT).
 install_wait_seconds() {
-    local v=${CHE_TELEGRAM_MCP_INSTALL_WAIT:-}
+    local v=${!DOWNLOAD_WAIT_VARIABLE:-}
     if [[ "$v" =~ ^[0-9]{1,3}$ ]] && [[ $((10#$v)) -le 600 ]]; then echo $((10#$v)); else echo "$1"; fi
 }
 
@@ -196,10 +216,11 @@ download_failure() {
         21) echo "the server answered with an HTTP error: there is no such release asset (HTTP 404 or 410)" ;;
         25) echo "the server answered with an HTTP error other than 404 or 410 (for example a 5xx, 429, 401 or 403; the download log has the code); what was downloaded is kept and the next start tries again" ;;
         24) echo "the download failed for a reason other than the network (see its log)" ;;
-        30) echo "this plugin has no sha256 for ${v:-this version}, so it downloads nothing it could not check: update or reinstall the che-telegram-mcp plugin" ;;
-        32) echo "the sha256 this plugin pins for ${v:-this version} is malformed (not 64 lowercase hex digits), so it downloads nothing: update or reinstall the che-telegram-mcp plugin" ;;
+        30) echo "this plugin has no sha256 for ${v:-this version}, so it downloads nothing it could not check: update or reinstall the $DOWNLOAD_PLUGIN plugin" ;;
+        32) echo "the sha256 this plugin pins for ${v:-this version} is malformed (not 64 lowercase hex digits), so it downloads nothing: update or reinstall the $DOWNLOAD_PLUGIN plugin" ;;
         31) echo "the downloaded file does not match its sha256, so it was removed" ;;
         40) echo "the downloaded file could not be put in place in ~/bin" ;;
+        41) echo "it cannot write to ~/bin: make ~/bin a directory you can write to (ls -ld ~ ~/bin shows owners and modes) and reconnect" ;;
         42) echo "its staging directory ~/bin/$DOWNLOAD_STAGE_NAME ${DOWNLOAD_STAGE_PROBLEM:-or a file in it is not safe to use}: remove the directory (rm -rf ~/bin/$DOWNLOAD_STAGE_NAME) and reconnect, and the download creates it anew" ;;
         *)  echo "the download stopped with status $1" ;;
     esac
@@ -212,7 +233,7 @@ download_failure() {
 download_manual_hint() {
     local name=$1 version=$2 url=$3 expected="the sha256 shown for $1 on the v$2 release page"
     [[ "$4" == "$2" && -n "$5" ]] && expected=$5
-    echo "  To install it by hand (see Manual install in the che-telegram-mcp README):" >&2
+    echo "  To install it by hand (see Manual install in the $DOWNLOAD_PLUGIN README):" >&2
     echo "    curl -fL -C - $url -o ~/bin/$name.new" >&2
     if [[ "$4" == "$2" && -n "$5" ]]; then
         # The move happens only when the hash matches, so pasting all lines is safe.
@@ -227,8 +248,10 @@ download_manual_hint() {
 # ---------------------------------------------------- the staging directory
 
 # download_stage <install dir>: sets DOWNLOAD_STAGE to the private staging
-# directory <install dir>/.che-telegram-mcp-download, creating it with mode
-# 700. Fails, setting DOWNLOAD_STAGE_PROBLEM (a phrase for the wrappers'
+# directory <install dir>/.<plugin>-download, creating it with mode
+# 700. Returns 41, saying so on stderr, when <install dir> is not a directory
+# the user can write to or the staging directory cannot be created in it.
+# Returns 42, setting DOWNLOAD_STAGE_PROBLEM (a phrase for the wrappers'
 # messages, without double quotes or backslashes) and saying it on stderr,
 # when it is a symbolic link, not a directory, not the user's, or has any mode
 # but 700. Such a directory is refused, never repaired: while it was open to
@@ -242,6 +265,10 @@ download_stage() {
     DOWNLOAD_STAGE_PROBLEM=""
     mkdir -p "$1" 2>/dev/null
     [[ -e "$stage" || -L "$stage" ]] || mkdir -m 700 "$stage" 2>/dev/null
+    if [[ ! -d "$1" || ! -w "$1" ]] || [[ ! -e "$stage" && ! -L "$stage" ]]; then
+        echo "$DOWNLOAD_PLUGIN: cannot write to $1; nothing is downloaded" >&2
+        return 41
+    fi
     if [[ -L "$stage" ]]; then
         DOWNLOAD_STAGE_PROBLEM="is a symbolic link"
     elif [[ ! -d "$stage" ]]; then
@@ -253,8 +280,8 @@ download_stage() {
         [[ "$mode" == 700 ]] || DOWNLOAD_STAGE_PROBLEM="has mode ${mode:-unknown}, not 700, so files in it may not be the download's own"
     fi
     if [[ -n "$DOWNLOAD_STAGE_PROBLEM" ]]; then
-        echo "che-telegram-mcp: $stage $DOWNLOAD_STAGE_PROBLEM; the download does not use it. Remove it (rm -rf ~/bin/$DOWNLOAD_STAGE_NAME) and reconnect: it is created anew." >&2
-        return 1
+        echo "$DOWNLOAD_PLUGIN: $stage $DOWNLOAD_STAGE_PROBLEM; the download does not use it. Remove it (rm -rf ~/bin/$DOWNLOAD_STAGE_NAME) and reconnect: it is created anew." >&2
+        return 42
     fi
     DOWNLOAD_STAGE=$stage
 }
@@ -266,11 +293,11 @@ _dl_regular() { [[ -f "$1" && ! -L "$1" ]]; }
 # anything but a regular file; true when it is now absent or a regular file.
 _dl_clear_nonregular() {
     if [[ -L "$1" ]] || { [[ -e "$1" ]] && ! _dl_regular "$1"; }; then
-        echo "che-telegram-mcp: $1 is not a regular file; removing it" >&2
+        echo "$DOWNLOAD_PLUGIN: $1 is not a regular file; removing it" >&2
         rm -f "$1" 2>/dev/null
     fi
     if [[ -e "$1" || -L "$1" ]] && ! _dl_regular "$1"; then
-        echo "che-telegram-mcp: $1 is not a regular file and cannot be removed; the download does not use it" >&2
+        echo "$DOWNLOAD_PLUGIN: $1 is not a regular file and cannot be removed; the download does not use it" >&2
         return 1
     fi
     return 0
@@ -299,13 +326,14 @@ _dl_sha256() { shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'; }
 #   31  the download does not match its sha256; it was removed
 #   32  the pinned sha256 is malformed; nothing was downloaded
 #   40  the downloaded file could not be put in place
+#   41  the install directory cannot be written; nothing was downloaded
 #   42  the staging directory, or a file in it, is not safe to use
 download_fetch() {
     local name=$1 version=$2 url=$3 dir=$4 pin_version=${5:-} pin=${6:-}
     local binary="$dir/$name" record="$dir/.$name.version"
     local stage part f rc expected checked_against attempt tmp code code_file
 
-    download_stage "$dir" || return 42
+    download_stage "$dir" || return $?
     stage=$DOWNLOAD_STAGE
     part="$stage/$name.$version.part"
     # curl and the pauses between attempts are stopped with this process.
