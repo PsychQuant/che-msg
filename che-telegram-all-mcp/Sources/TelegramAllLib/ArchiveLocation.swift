@@ -16,13 +16,16 @@ public enum ArchiveLocation {
     public enum Inside: Equatable, Sendable {
         /// The path itself goes through one.
         case asGiven
-        /// A symbolic link in the path leads there.
+        /// A symbolic link in the path, or a path by inode (#157), leads there.
         case throughLink
     }
 
     /// Whether `chatDir` is inside a `.claude` directory (in any letter case), as given or with the links
-    /// of its existing part resolved. A path that cannot be resolved is judged as given; it cannot be
-    /// written to either. A directory moved or linked into `.claude` later cannot be seen from here.
+    /// of its existing part resolved and a path by inode (`/.vol/<device>/<inode>`) replaced by the path of
+    /// what it names. A path that cannot be resolved is judged as given: a file link to nothing is replaced
+    /// by the dump, not followed, and nothing can be created below a directory link to nothing. Not seen: a
+    /// directory moved or linked into `.claude` later, and one given by its inode whose own path is longer
+    /// than `PATH_MAX`.
     public static func insideClaudeDirectory(_ chatDir: URL) -> Inside? {
         insideClaudeDirectory(path: chatDir.path)
     }

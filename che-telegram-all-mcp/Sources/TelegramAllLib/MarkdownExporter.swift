@@ -49,13 +49,13 @@ public struct MarkdownExporter {
                 return "\(ExportRoot.environmentVariable) is not an absolute path to an existing directory: \(root)"
             case .insideClaudeDirectory(let path, let how):
                 // The reason first and the path last: a long error is cut off at its end.
-                let leads = how == .asGiven ? "is inside" : "leads through a symbolic link into"
+                let leads = how == .asGiven ? "is inside" : "leads into"
                 return "Output path \(leads) a .claude directory, where Claude Code loads .md files as instructions; "
                     + "a dump is text other people wrote; nothing was written; choose a path outside .claude; got \"\(path)\""
             case .agentInstructionFile(let path, let how):
                 let names = AgentInstructionFile.names
                 let list = names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
-                return "Output path \(how == .asGiven ? "is" : "is a symbolic link to") a file AI agents load as instructions "
+                return "Output path \(how == .asGiven ? "is" : "leads to") a file AI agents load as instructions "
                     + "(\(list)); a dump is text other people wrote; nothing was written; choose another file name; got \"\(path)\""
             case .invalidDateFormat(let value):
                 return "Invalid date format: \(value)"
@@ -162,8 +162,9 @@ public struct MarkdownExporter {
 ///   `exportRoot` (#151, else `ExportError.agentInstructionFile`);
 /// - its parent directory exists and is writable (else
 ///   `ExportError.outputPathNotWritable`).
-/// Shared by both dump write paths: `MarkdownExporter` and `LocalTDLibReader`.
-internal func validateOutputPath(_ path: String, exportRoot: String? = nil) throws {
+/// Shared by both dump write paths, `MarkdownExporter` and `LocalTDLibReader`; the CLI also calls it before it
+/// opens TDLib (#157).
+public func validateOutputPath(_ path: String, exportRoot: String? = nil) throws {
     if let exportRoot {
         guard let root = resolvedExportRoot(exportRoot) else {
             throw MarkdownExporter.ExportError.exportRootUnusable(root: exportRoot)

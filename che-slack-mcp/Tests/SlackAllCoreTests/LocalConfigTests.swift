@@ -61,9 +61,9 @@ struct LocalConfigTests {
         },"lastActiveTeamId":"T01","prefs":[1,2]}
         """
 
-    @Test("each team with string id, domain, name, token and user_id is a candidate, sorted by team id; the others are counted")
+    @Test("each team with string id, domain, name and token is a candidate, sorted by team id; the others are counted, their tokens redacted")
     func candidates() throws {
-        let (candidates, skipped) = try SlackLocalConfig.candidates(from: Self.config)
+        let (candidates, skipped, redaction) = try SlackLocalConfig.candidates(from: Self.config)
 
         #expect(candidates.map(\.workspace) == [
             SlackWorkspace(teamID: "T01", domain: "alpha", name: "Alpha", userID: "U01"),
@@ -71,6 +71,7 @@ struct LocalConfigTests {
         ])
         #expect(candidates.map(\.token) == ["xoxc-test-alpha", "xoxc-test-beta"])
         #expect(skipped == 3)
+        #expect(Set(redaction.secrets) == ["xoxc-test-alpha", "xoxc-test-beta", "xoxc-test-delta"])
     }
 
     @Test("text that is not JSON with a teams object, or lists no complete team, throws without quoting it", arguments: [

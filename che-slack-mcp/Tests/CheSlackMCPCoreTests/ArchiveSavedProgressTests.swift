@@ -102,6 +102,37 @@ struct ArchiveSavedProgressTests {
         #expect(try Set(BudgetedArchive.archived(output)) == conversation.allTS)
     }
 
+    /// The days of a page are written oldest first, and the page is recorded
+    /// once all of them are: a file error between them keeps the days before
+    /// it, but the page is read again. The tool description says so.
+    // spectra-scenario: slack-chat-archive / A day file cannot be used inside the first page / the newest of three days cannot be written
+    @Test("spec: a day file that cannot be written keeps the days before it and records nothing; the next call reads the page again")
+    func fileErrorInsideFirstPage() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: ["1793498700.000100", "1793412300.000100", "1793325900.000100"]
+            .map { .init(ts: $0) })
+        let file = output.url.appendingPathComponent("T01/C01/2026-11-01.md")
+
+        let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
+            if call.method == "users.info" {
+                try? FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+            }
+            return conversation.answer(call)
+        }, into: output)
+
+        expectError(failed.result, containing: ["2026-11-01.md", "(2 messages written) is kept, and calling the tool "
+                                                + "again reads the same range again and leaves it as it is."])
+        #expect(!FileManager.default.fileExists(atPath: output.url.appendingPathComponent("T01/C01/manifest.json").path))
+        try FileManager.default.removeItem(at: file)
+        let next = try await BudgetedArchive(arguments: Self.lookback0).call(conversation.answer, into: output)
+        #expect(next.complete && next.fields["new_messages"] as? Int == 1, "\(next.fields)")
+        #expect(try Set(BudgetedArchive.archived(output)) == conversation.allTS)
+        let tool = try #require(SlackToolHandler.tools.first { $0.name == ArchiveToolTests.tool })
+        #expect(tool.description?.contains("A file that cannot be read or written is an error result too: what was "
+                                           + "written stays, but messages read and not recorded yet are read again") == true)
+    }
+
     /// The manifest cannot be written at all: the messages are kept, and
     /// nothing says where to go on from.
     @Test("a manifest that cannot be written says how many messages are kept")
@@ -122,10 +153,10 @@ struct ArchiveSavedProgressTests {
                                                 + "reads the same range again and leaves it as it is."])
     }
 
-    /// Replies fetched for the lookback window are not recorded when an
-    /// error stops the call, so the message must not promise that the next
-    /// call goes on, and neither may the description.
-    @Test("an error inside the lookback window says the range is read again; the description promises no more")
+    /// Replies fetched for the lookback window are recorded once written,
+    /// so an error on the next page leaves only the threads not read yet to
+    /// the next call.
+    @Test("an error inside the lookback window keeps the replies written before it recorded; the next call reads only the rest")
     func errorInsideWindow() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
@@ -139,8 +170,11 @@ struct ArchiveSavedProgressTests {
             call.parameters["cursor"] == nil ? current.answer(call) : Ending.otherSlackError.answer
         }, into: output)
 
-        expectError(failed.result, containing: ["(2 messages written) is kept, and calling the tool again reads the "
-                                                + "same range again and leaves it as it is."])
+        expectError(failed.result, containing: ["(2 messages written) is kept, and calling the tool again continues "
+                                                + "from there."])
+        let next = try await BudgetedArchive().call(current.answer, into: output)
+        #expect(next.complete && next.lookbackComplete && next.count("conversations.replies") == 1)
+        #expect(try BudgetedArchive.archived(output).count == 9)
         let tool = try #require(SlackToolHandler.tools.first { $0.name == ArchiveToolTests.tool })
         #expect(tool.description?.contains("the message says how many messages were written and whether the next call "
                                            + "continues from there or reads the same range again") == true)
@@ -178,8 +212,9 @@ struct ArchiveSavedProgressTests {
     }
 
     /// The messages listed before the failing thread are written, and the
-    /// parent waits for the next call; so do messages whose names cannot be
-    /// looked up any more, and the first error is the one reported.
+    /// parent's replies wait for the next call. Names are looked up first,
+    /// so when Slack refuses that, the thread is not asked for, the stop is
+    /// a rate limit and nothing is written.
     @Test("an error on a thread's replies writes the messages before it when their names can be looked up",
           arguments: [true, false])
     func errorOnReplies(namesAnswer: Bool) async throws {
@@ -198,14 +233,14 @@ struct ArchiveSavedProgressTests {
             }
         }, into: output)
 
-        expectError(failed.result, containing: [Ending.network.phrase])
         if namesAnswer {
+            expectError(failed.result, containing: [Ending.network.phrase])
             #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
                 "newest_ts": null, "newest_reply_ts": {},
                 "continuation": {"top_ts": "1793498700.000100", "below_ts": "1793498700.000100"}
                 """))
         } else {
-            #expect(!text(failed.result).contains("What this call archived"))
+            #expect(failed.stoppedReason == "rate_limited" && failed.count("conversations.replies") == 0)
             #expect(!FileManager.default.fileExists(atPath: output.path), "created: \(output.listing())")
         }
         let rest = try await BudgetedArchive(arguments: Self.lookback0).untilComplete(conversation.answer, into: output)

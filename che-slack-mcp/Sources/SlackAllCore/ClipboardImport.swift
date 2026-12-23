@@ -35,13 +35,13 @@ struct ClipboardWorkspaces: Sendable {
 }
 
 /// Reading what the user copied. Every error is a fixed phrase, with at most
-/// a number and the names of the five fields: nothing read from the
+/// a number and the names of the fields: nothing read from the
 /// clipboard is ever quoted.
 enum ClipboardImport {
     /// The workspaces in the first read: a JSON array in which at least one
-    /// element is an object with string `id`, `domain`, `name`, `token` and
-    /// `user_id` (other keys are ignored). Incomplete elements are left out
-    /// and counted.
+    /// element is an object with string `id`, `domain`, `name` and `token`
+    /// (`user_id` may be missing; other keys are ignored). Incomplete
+    /// elements are left out and counted.
     ///
     /// - Throws: `SlackAuthCommandError`, a different one for no text, text
     ///   that is not JSON, JSON that is not an array, an empty array, and an

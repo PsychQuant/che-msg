@@ -89,7 +89,7 @@ public struct SlackDesktopImportError: Error, Equatable, Sendable, CustomStringC
 ///   asked, so unreadable data never costs the user a prompt.
 /// - The index is checked to fit one Keychain write before
 ///   `Slack Safe Storage` is read, for the same reason.
-/// - A team entry without one of the five fields is skipped and counted.
+/// - A team entry without an id, domain, name or token is skipped and counted.
 /// - The workspaces are then verified and stored by `ImportVerifier`, the
 ///   clipboard import's own path.
 public struct SlackDesktopImport: Sendable {
@@ -120,6 +120,7 @@ public struct SlackDesktopImport: Sendable {
     private struct DesktopRead {
         let candidates: [ImportCandidate]
         let skipped: Int
+        let redaction: Redaction
         let cookie: EncryptedCookie
     }
 
@@ -140,12 +141,12 @@ public struct SlackDesktopImport: Sendable {
         terminal.say("Reading the Slack desktop app's data in \(folder.path).")
         let read = try readCopies(of: folder)
 
-        var redact = Redaction(secrets: read.candidates.map(\.token))
+        var redact = read.redaction
         let names = read.candidates.map(\.workspace.name).joined(separator: ", ")
         terminal.say(redact("Read \(read.candidates.count) workspace(s) from localConfig_v2: \(names)."))
         if read.skipped > 0 {
             let entries = read.skipped == 1 ? "1 team entry" : "\(read.skipped) team entries"
-            terminal.say("Skipped \(entries) in localConfig_v2 without a string id, domain, name, token and user_id.")
+            terminal.say("Skipped \(entries) in localConfig_v2 without a string id, domain, name and token.")
         }
         let verifier = ImportVerifier(store: store, indexLock: indexLock, client: client, terminal: terminal)
         try verifier.checkIndexFits(read.candidates, existing: existing)
@@ -174,14 +175,14 @@ public struct SlackDesktopImport: Sendable {
         try copyLevelDB(folder.appendingPathComponent(SlackDesktopData.leveldb, isDirectory: true), to: leveldb)
         terminal.say("Copied Cookies and Local Storage/leveldb to \(copies.path); the copies are deleted once read.")
 
-        let (candidates, skipped) = try readLocalConfig(leveldb)
+        let (candidates, skipped, redaction) = try readLocalConfig(leveldb)
         let cookie: EncryptedCookie
         do {
             cookie = try ChromiumCookieDatabase.encryptedCookie(at: cookies, hostKey: Self.cookieHost, name: Self.cookieName)
         } catch let error as DesktopFormatError {
             throw SlackDesktopImportError(.readCookie, "\(Self.sentence(error.reason)) (read from a copy of \(folder.path)/Cookies)")
         }
-        return DesktopRead(candidates: candidates, skipped: skipped, cookie: cookie)
+        return DesktopRead(candidates: candidates, skipped: skipped, redaction: redaction, cookie: cookie)
     }
 
     /// A new folder in `parent` that only the user can open (0700).
@@ -236,7 +237,7 @@ public struct SlackDesktopImport: Sendable {
     }
 
     /// The candidates in the newest `localConfig_v2` of the copied folder.
-    private func readLocalConfig(_ leveldb: URL) throws -> (candidates: [ImportCandidate], skipped: Int) {
+    private func readLocalConfig(_ leveldb: URL) throws -> (candidates: [ImportCandidate], skipped: Int, redaction: Redaction) {
         do {
             guard let value = try LevelDBFolder.newest(in: leveldb, matching: SlackLocalConfig.isKey)?.value else {
                 throw DesktopFormatError("Local Storage/leveldb holds no localConfig_v2 for app.slack.com "

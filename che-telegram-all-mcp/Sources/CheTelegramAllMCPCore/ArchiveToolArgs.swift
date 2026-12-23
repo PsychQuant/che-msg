@@ -89,7 +89,7 @@ private func archiveDirectoryArg(_ args: [String: Value], chatId: Int64) throws 
     guard let inside = ArchiveLocation.insideClaudeDirectory(outputDir.appendingPathComponent(String(chatId))) else {
         return outputDir
     }
-    let leads = inside == .asGiven ? "is inside" : "leads through a symbolic link into"
+    let leads = inside == .asGiven ? "is inside" : "leads into"
     throw HandlerArgError(message: "output_dir \(leads) a .claude directory, where Claude Code loads .md files as "
                           + "instructions; an archive is text other people wrote; choose a directory outside .claude; "
                           + "got \"\(outputDir.path)\"")

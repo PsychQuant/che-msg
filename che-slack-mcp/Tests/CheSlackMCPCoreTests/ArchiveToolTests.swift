@@ -66,9 +66,9 @@ struct ArchiveToolTests {
         #expect(try output.mode("T01/C01/2026-11-01.md") == 0o600)
         #expect(transport.calls.map(\.description) == [
             "conversations.history [(key: \"channel\", value: \"C01\"), (key: \"limit\", value: \"200\")]",
+            "users.info [(key: \"user\", value: \"U02\")]",
             "conversations.replies [(key: \"channel\", value: \"C01\"), (key: \"limit\", value: \"200\"), "
                 + "(key: \"ts\", value: \"1793498700.000100\")]",
-            "users.info [(key: \"user\", value: \"U02\")]",
         ])
     }
 

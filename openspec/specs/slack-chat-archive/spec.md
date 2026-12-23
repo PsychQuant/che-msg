@@ -230,7 +230,7 @@ The tool SHALL keep `<output_dir>/<team_id>/<conversation_id>/manifest.json` hol
 ---
 ### Requirement: Thread replies and lookback
 
-For each thread parent fetched in the run, and for each thread parent whose `ts` is within the last `thread_lookback_days` days and whose `latest_reply` is newer than the reply `ts` recorded in the manifest, the tool SHALL fetch the replies with `conversations.replies` and archive the ones not yet written. When the manifest records a reply `ts` for that parent, the replies SHALL be requested starting after it, passing it to Slack as `oldest`, so that a thread longer than one call's reply page limit is archived over successive calls. A thread whose replies were cut short by that limit, or by the request budget, SHALL keep its reply bookmark in the manifest whatever its parent's age, and later runs SHALL continue it until all its replies are written, also when the parent is older than the lookback window or `thread_lookback_days` is 0; while such a thread remains, a run SHALL report `complete: false`. This holds also when a rate limit or another error then stops the run: a thread cut short in that run whose replies were written before the stop SHALL be recorded with the newest reply written, although the run moves no other reply bookmark. A run the page limit or the request budget stops SHALL record the reply bookmark of every thread it read, as a run that was not stopped does. A thread whose parent Slack answers `thread_not_found` for when it is continued SHALL leave the manifest's record of cut threads, and the call SHALL NOT be an error. Otherwise, replies to thread parents older than the lookback window SHALL NOT be fetched. A thread parent listed only for the lookback window SHALL have its replies fetched only when its block is already in its day file or the thread is recorded as cut; a parent that was never archived, for example because an earlier call started at `since_date` or `after_ts` after it, SHALL NOT have its replies fetched. A reply that was also sent to the conversation appears in the history among its top-level messages and SHALL be archived with them, as a reply block, whether or not its parent is archived.
+For each thread parent fetched in the run, and for each thread parent whose `ts` is within the last `thread_lookback_days` days and whose `latest_reply` is newer than the reply `ts` recorded in the manifest, the tool SHALL fetch the replies with `conversations.replies` and archive the ones not yet written. When the manifest records a reply `ts` for that parent, the replies SHALL be requested starting after it, passing it to Slack as `oldest`, so that a thread longer than one call's reply page limit is archived over successive calls. A thread whose replies were cut short by that limit, or by the request budget, SHALL keep its reply bookmark in the manifest whatever its parent's age, and later runs SHALL continue it until all its replies are written, also when the parent is older than the lookback window or `thread_lookback_days` is 0; while such a thread remains, a run SHALL report `complete: false`. This holds also when a rate limit, a cancellation or another error then stops the run: each thread whose replies were written before the stop SHALL be recorded with the newest reply written, and as cut when it was cut short. A thread stopped while the names its replies need are looked up SHALL have the replies before that one written, and SHALL be recorded as cut after them. A run the page limit or the request budget stops SHALL record the reply bookmark of every thread it read, as a run that was not stopped does. A thread whose parent Slack answers `thread_not_found` for when it is continued SHALL leave the manifest's record of cut threads, and the call SHALL NOT be an error. Otherwise, replies to thread parents older than the lookback window SHALL NOT be fetched. A thread parent listed only for the lookback window SHALL have its replies fetched only when its block is already in its day file or the thread is recorded as cut; a parent that was never archived, for example because an earlier call started at `since_date` or `after_ts` after it, SHALL NOT have its replies fetched. A reply that was also sent to the conversation appears in the history among its top-level messages and SHALL be archived with them, as a reply block, whether or not its parent is archived.
 
 #### Scenario: Late reply outside the window is not fetched
 
@@ -273,10 +273,21 @@ For each thread parent fetched in the run, and for each thread parent whose `ts`
 - **WHEN** the tool is called until a result has `complete` and `lookback_complete` true
 - **THEN** the first call reads the replies of the newest parent only and reports `complete: true` and `lookback_complete: false`, and the two calls after it read one parent each
 
+#### Scenario: A call cancelled inside one thread
+
+- **WHEN** a call is cancelled while it looks up the name of a reply's sender, after the names for earlier replies of that thread were found
+- **THEN** the parent and those earlier replies are written, each with its sender's name, the thread is recorded as cut after the newest of them, and the next call goes on with the reply after it
+
+##### Example: a thread with 40 senders and calls cancelled at request 12
+
+- **GIVEN** a first archive of one parent with 40 replies, each from another sender
+- **WHEN** a call is cancelled at its 12th request, after 1 history page, the parent's sender, 1 reply page and 8 of the senders
+- **THEN** the parent and 8 replies are written, the manifest records the thread as cut with its 8th reply, and calling again, cancelled at the 12th request each time, ends with all 41 messages written once
+
 ---
 ### Requirement: Archive concurrency and partial progress
 
-Two calls archiving the same `conversation_id` of the same workspace into the same `output_dir` SHALL NOT run at the same time: the second SHALL fail with `isError: true` saying another archive of that conversation is running, and SHALL NOT write any file. When the client gives up on a `rateLimited` error during a run, the tool SHALL keep every day file written so far, SHALL leave the manifest's newest top-level `ts` unchanged, because Slack lists messages newest first and the unread range below the written ones would otherwise be skipped for good, SHALL record the oldest top-level `ts` written as the point the next run continues below (requirement "Incremental archive and manifest"), and SHALL return a result that is not an error and reports that the run stopped early, how many messages were written, and that calling the tool again continues from there. The manifest SHALL be written after every history page and every continued thread merged into the day files when that moved what the next run continues from, so that a run ended at any later moment, by an error or by the end of the process, leaves the same record as a rate limit there. A run ended by an error before that SHALL leave the manifest as it was. An error on a thread's replies SHALL NOT keep the messages listed before it from being written when their names can be looked up. An error other than a rate limit, a cancelled call and a day file or manifest that cannot be read or written included, SHALL remain an error result, and when the run had archived something the message SHALL say how many messages were written and whether calling the tool again continues from there.
+Two calls archiving the same `conversation_id` of the same workspace into the same `output_dir` SHALL NOT run at the same time: the second SHALL fail with `isError: true` saying another archive of that conversation is running, and SHALL NOT write any file. When the client gives up on a `rateLimited` error during a run, the tool SHALL keep every day file written so far, SHALL leave the manifest's newest top-level `ts` unchanged, because Slack lists messages newest first and the unread range below the written ones would otherwise be skipped for good, SHALL record the oldest top-level `ts` written as the point the next run continues below (requirement "Incremental archive and manifest"), and SHALL return a result that is not an error and reports that the run stopped early, how many messages were written, and that calling the tool again continues from there. The manifest SHALL be written after every history page and every continued thread merged into the day files when that moved what the next run continues from, so that a run ended at any later moment, by an error or by the end of the process, leaves the same record as a rate limit there. A run ended by an error before that SHALL leave the manifest as it was. The names a message needs, its sender's and those of the users it mentions, SHALL be looked up when the message is read, before the next message or thread is asked for, so that writing what was read needs no request. An error from Slack or the network, a rate limit or a cancellation part way through a page or a thread SHALL NOT keep the messages and replies read before it from being written and recorded, and after a cancellation no request SHALL be sent for that. A message whose names could not all be looked up, because an error, a rate limit or a cancellation came first, SHALL NOT be written, so calls that all end during the lookups of the same message keep nothing beyond the messages before it. When writing the messages of a history page or a continued thread stops at a day file or manifest that cannot be read or written, the day files written before it SHALL stay, and that page or thread, with the replies read for it, SHALL NOT be recorded, so that the next call reads it again. An error other than a rate limit, a cancelled call and a day file or manifest that cannot be read or written included, SHALL remain an error result, and when the run had archived something the message SHALL say how many messages were written and whether calling the tool again continues from there.
 
 #### Scenario: Rate limit stops a run midway
 
@@ -305,10 +316,57 @@ Two calls archiving the same `conversation_id` of the same workspace into the sa
 - **WHEN** the tool is called, the file is removed, and the tool is called again
 - **THEN** the first result names `2026-10-31.md` and says that 1 message written is kept and that calling again continues from there, and the second call sends `latest` `1793498700.000100` and writes the other message
 
+#### Scenario: A day file cannot be used inside the first page
+
+- **WHEN** a first archive reads one history page with messages of several days, and the day file of one of those days cannot be used
+- **THEN** the day files of the days before it are written, no manifest is written, the result has `isError: true`, names that file and says how many messages were written and that calling the tool again reads the same range again, and the next call, with the file moved aside, writes the messages left
+
+##### Example: the newest of three days cannot be written
+
+- **GIVEN** a first archive whose only page holds `1793498700.000100`, `1793412300.000100` and `1793325900.000100`, and `2026-11-01.md` made during the call as a directory
+- **WHEN** the tool is called, the directory is removed, and the tool is called again
+- **THEN** the first result names `2026-11-01.md` and says that 2 messages written are kept and that calling again reads the same range again, there is no `manifest.json`, and the second call writes the third message and is complete
+
+#### Scenario: A call cancelled inside its first page
+
+- **WHEN** a first archive is cancelled after it has read some of the threads of its first history page
+- **THEN** the messages and replies read before that are written, the result has `isError: true` and says how many messages were written and that calling the tool again continues from there, no request is sent after the cancellation, and the next call continues below them
+
+##### Example: 200 threads and calls cancelled at request 191
+
+- **GIVEN** 200 thread parents from one sender on one history page, each with one reply from another sender
+- **WHEN** the tool is called until a result is complete, and every call is cancelled at its 191st request
+- **THEN** the first call writes 188 parents and 187 replies, and the third call is complete, with all 400 messages written once
+
+#### Scenario: Calls always cancelled at the same request
+
+- **WHEN** every call is cancelled at the same request, and in every call that request comes after the call has read a message that starts no thread, or a reply, not recorded yet, and has looked up its sender and every user it mentions
+- **THEN** calling the tool again with the same arguments ends, with every message written once
+
+##### Example: cancelled at request 9 or 14
+
+| 20 threads of 6 replies, 2 per reply page | Archived before |
+| --- | --- |
+| a first archive | nothing |
+| the same, called with an `after_ts` below them | nothing |
+| inside the lookback window | the parents and the first reply of each |
+| 60 days old and recorded as cut threads | the parents and the first reply of each |
+
+#### Scenario: Calls always cancelled while one message's names are looked up
+
+- **WHEN** every call is cancelled while it looks up the users one message mentions
+- **THEN** the messages before it are written once, none of the calls writes that message or an older one, and a later call that gets through its lookups goes on with it
+
+##### Example: a message that mentions 30 users
+
+- **GIVEN** 5 top-level messages from one sender on one history page, the second newest mentioning 30 other users
+- **WHEN** three calls are cancelled at their 20th request, and the calls after them at their 33rd
+- **THEN** after each of the three calls only the newest message is written, and the calls after them end with all 5 messages written once
+
 ---
 ### Requirement: Archive request budget
 
-One archive call SHALL have a budget of 1000 Slack requests. Each `conversations.history` page, each `conversations.replies` page and each `users.info` lookup SHALL count once; the client's retries after a rate limit SHALL NOT count. The lookups that messages already read still need SHALL count as used. Before each history page, each thread it would read and each message that needs a name not looked up yet, a run whose budget is used up SHALL stop. A thread SHALL be read with at most the requests left, and at least one, and is recorded as cut when that was not enough. The names of messages already read SHALL be looked up although the budget is used up, because a message is written only with its sender's name and would otherwise be read again by the next call: every sender's name, before any mentioned user's, and a mentioned user's only while the call has made fewer than 1000 requests more than its budget. A mentioned user not looked up for that reason SHALL be written as `@` and the user id, as one Slack does not know. The budget SHALL NOT stop a run that has not yet read a message to write or moved a thread's record, so that calling the tool again with the same arguments ends, and SHALL NOT keep a run that wrote no new message from continuing one cut thread, also when that run only recorded its range over one recorded with another lower bound. A run the budget stops SHALL write every message read, SHALL record where it stopped as the page limit does (requirement "Incremental archive and manifest"), and SHALL return a result that is not an error, with `stopped_reason` `request_budget`, no `retry_after_seconds`, and a note saying how many messages were written and that calling the tool again continues. Its `complete` SHALL be false, except when every new message and every cut thread is written and only the rest of the lookback window was not checked (requirement "Thread replies and lookback").
+One archive call SHALL have a budget of 1000 Slack requests. Each `conversations.history` page, each `conversations.replies` page and each `users.info` lookup SHALL count once; the client's retries after a rate limit SHALL NOT count. Before each history page, each thread it would read and each message that needs a name not looked up yet, a run whose budget is used up SHALL stop. A thread SHALL be read with at most the requests left, and at least one, and is recorded as cut when that was not enough. The names of messages already read SHALL be looked up although the budget is used up, because a message is written only with its sender's name and would otherwise be read again by the next call: every sender's name, and a mentioned user's only while the requests made, together with those the senders of the thread just read still need, are fewer than 1000 more than its budget. A mentioned user not looked up for that reason SHALL be written as `@` and the user id, as one Slack does not know. The budget SHALL NOT stop a run that has not yet read a message to write or moved a thread's record, so that calling the tool again with the same arguments ends, and SHALL NOT keep a run that wrote no new message from continuing one cut thread, also when that run only recorded its range over one recorded with another lower bound. A run the budget stops SHALL write every message read, SHALL record where it stopped as the page limit does (requirement "Incremental archive and manifest"), and SHALL return a result that is not an error, with `stopped_reason` `request_budget`, no `retry_after_seconds`, and a note saying how many messages were written and that calling the tool again continues. Its `complete` SHALL be false, except when every new message and every cut thread is written and only the rest of the lookback window was not checked (requirement "Thread replies and lookback").
 
 #### Scenario: A first archive larger than one call's budget
 

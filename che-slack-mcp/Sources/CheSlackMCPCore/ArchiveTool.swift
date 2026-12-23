@@ -82,14 +82,17 @@ extension SlackToolHandler {
              too: a call made while another runs is an error and writes nothing. When Slack keeps rate limiting \
              after the client's retries, or asks for a wait over \(SlackWebClient.maxRetryAfterSeconds) s, the call stops early and is not an error: the day files written so far \
              stay, the manifest's newest ts does not move, the point to continue below is recorded when the walk \
-             stopped above its lower bound, a thread cut short in this call is recorded with the newest reply \
-             written (other reply records do not move), and the result has complete false, stopped_reason \
+             stopped above its lower bound, each thread read in this call is recorded with the newest reply \
+             written, and the result has complete false, stopped_reason \
              rate_limited, retry_after_seconds and a note; calling again later continues from there, or reads the \
              same range again when nothing was recorded, and keeps the blocks already written as they are. Any \
-             other Slack error, a file that cannot be read or written, or cancelling the call, is an error result; what \
-             was written stays, and the message says how many messages were written and whether the next call \
-             continues from there or reads the same range again (as it does for the lookback window and for threads \
-             that were only continued, whose replies an error leaves unrecorded). \
+             other Slack or network error, or cancelling the call, is an error result; what was read before it is \
+             written and recorded the same way, without another request, so calling again after a cancelled call \
+             goes on, except that calls always cancelled before the names of the next message or reply are \
+             looked up, its sender's and every mentioned user's, a request each, keep nothing more. A file that \
+             cannot be read or written is an error result too: what was written stays, but messages read and not \
+             recorded yet are read again. In each case the message says how many messages were written and whether \
+             the next call continues from there or reads the same range again. \
              Returns the day files changed (relative to output_dir) and message counts, never message text, and a \
              warning when the archive is inside a git work tree, where it could be committed by accident.
              """,
@@ -286,12 +289,11 @@ struct ConversationArchiver {
         /// Parents whose replies the reply page limit cut: the manifest's
         /// list, plus the threads cut in this run, less those finished.
         var unfinished: Set<String>
-        /// Threads cut in this run whose replies are read but not yet
-        /// written, with the newest reply read.
-        var cutPending: [String: String] = [:]
-        /// Threads cut in this run whose replies were written into the day
-        /// files, with the newest reply written: what a stopped run records.
-        var cutWritten: [String: String] = [:]
+        /// `replyBookmarks` and `unfinished` as of the last batch merged
+        /// into the day files, so that every reply they count is written:
+        /// what a stopped run records.
+        var writtenBookmarks: [String: String]
+        var writtenUnfinished: Set<String>
         var budget: ArchiveRequestBudget
         /// Whether the budget kept the run from something it still had to
         /// do: a page, a message, a thread, or the rest of a thread.
@@ -305,14 +307,14 @@ struct ConversationArchiver {
         var dayAnchors: [String: Set<String>] = [:]
 
         /// Records a batch merged into the day files: its top-level ts, and
-        /// the cut threads whose replies it held.
+        /// the threads read up to now, whose replies it held.
         mutating func wrote(_ topLevel: [String]) {
             for ts in topLevel {
                 walkNewest = ArchiveScope.newer(walkNewest, ts)
                 walkOldest = ArchiveScope.older(walkOldest, ts)
             }
-            cutWritten.merge(cutPending) { $1 }
-            cutPending = [:]
+            writtenBookmarks = replyBookmarks
+            writtenUnfinished = unfinished
         }
     }
 
@@ -329,26 +331,25 @@ struct ConversationArchiver {
     ///   the unread range below the written messages would be skipped;
     /// - the manifest records the continuation (or the range's) below the
     ///   oldest top-level message written, and is written only when one of
-    ///   them or a cut thread's record moved, so a stop that wrote nothing
+    ///   them or a thread's record moved, so a stop that wrote nothing
     ///   to continue from leaves it byte-identical;
-    /// - reply bookmarks and the unfinished threads are not moved, even for
-    ///   a thread written whole before the stop: the next run fetches it
-    ///   again, writing only the replies not yet in the day files, at the
-    ///   cost of a request, rather than trust a run that stopped part way.
-    ///   The exception is a thread cut short in this run whose replies were written before the stop: it
-    ///   is listed as unfinished with the newest reply written (spec:
-    ///   "Thread replies and lookback"), because the walk continues below
-    ///   the oldest message written, so a cut parent above that is not
-    ///   listed again and nothing else would bring the rest of its replies
-    ///   back;
+    /// - each thread whose replies were written before the stop is recorded
+    ///   with the newest one written, and as unfinished when some are left
+    ///   (spec: "Thread replies and lookback"). The walk continues below the
+    ///   oldest message written, so a cut parent above that is not listed
+    ///   again and nothing else would bring the rest of its replies back;
+    ///   and a call that is always stopped at the same request would
+    ///   otherwise read the same threads of the lookback window every time;
     /// - `last_run` describes this run when the manifest is written.
     func run(in directory: ArchiveDirectory) async throws -> Summary {
         let previous = try directory.readManifest()
         let scope = ArchiveScope(request: request, manifest: previous, now: now)
+        let bookmarks = previous?.newest_reply_ts ?? [:]
+        let unfinished = Set(previous?.unfinished_threads ?? [])
         var progress = Progress(summary: Summary(team_id: directory.teamID, conversation_id: request.conversationID,
                                                  utc_offset: request.utcOffset),
-                                replyBookmarks: previous?.newest_reply_ts ?? [:],
-                                unfinished: Set(previous?.unfinished_threads ?? []),
+                                replyBookmarks: bookmarks, unfinished: unfinished,
+                                writtenBookmarks: bookmarks, writtenUnfinished: unfinished,
                                 budget: ArchiveRequestBudget(limit: requestBudget), saved: previous)
         do {
             try await walk(scope, previous: previous, into: directory, progress: &progress)
@@ -390,12 +391,13 @@ struct ConversationArchiver {
 
     /// Reads the history newest first by cursor within `scope`, and merges
     /// each page into the day files, and saves the manifest, before reading
-    /// the next. An error on a message, such as a rate limit on a thread's
-    /// replies, ends the page there: the messages listed before it, that
-    /// parent included, are still written if their names can be looked up
-    /// (`users.info` is limited apart), then the error is thrown on. A page
-    /// whose name lookup fails is not written: a message is written only
-    /// with its sender's name. A continued walk lists only below the
+    /// the next. The names a message needs are looked up as it is read, so
+    /// writing needs no request. An error on a message, such as a rate
+    /// limit on a thread's replies, ends the page there: the messages and
+    /// replies before it, that parent included, are still written, also
+    /// after a cancellation, when nothing more may be sent; then the error
+    /// is thrown on. A message whose names cannot be looked up is not
+    /// written: it is written only with its sender's name. A continued walk lists only below the
     /// continuation's `below_ts`. The page limit and the request budget make
     /// the call incomplete only when they stop the walk above its bound;
     /// stopping it inside the lookback window leaves `lookback_complete`
@@ -442,27 +444,24 @@ struct ConversationArchiver {
                     let readsThread = try isNew ? ArchiveScope.isThreadParent(message)
                         : needsReplies(message, scope: scope, in: directory, progress: &progress)
                     let users = isNew ? usersToLookUp([message], names: progress.names) : []
-                    if readsThread || progress.budget.hasUncounted(users), progress.budget.isUsedUp {
+                    if readsThread || !users.isEmpty, progress.budget.isUsedUp {
                         leftOver = true
                         break messages
                     }
                     if isNew {
+                        try await lookUpNames(for: message, progress: &progress)
                         batch.append(message)
                         progress.budget.movedForward()
-                        progress.budget.awaitNames(of: users)
                     }
-                    if readsThread { batch += try await replies(of: message.ts, progress: &progress) }
+                    if readsThread { try await readReplies(of: message.ts, into: &batch, progress: &progress) }
                 } catch {
                     stop = error
                     break messages
                 }
                 if isNew { topLevel.append(message.ts) }
             }
-            do {
-                try await write(batch, into: directory, progress: &progress)
-            } catch {
-                throw Self.reported(stop, orFrom: error)
-            }
+            // A file that cannot be written is named even after a `stop`.
+            try write(batch, into: directory, progress: &progress)
             progress.wrote(topLevel)
             try save(scope: scope, previous: previous, into: directory, progress: &progress)
             if let stop { throw stop }
@@ -484,30 +483,23 @@ struct ConversationArchiver {
         }
     }
 
-    /// The error a page ends with when it was stopped by `stop` and the
-    /// messages before that could not be written either: `stop`, the first,
-    /// because a rate limit met while looking up their names would turn the
-    /// call into one that is not an error. A rate limit gives way to what
-    /// came after it, and a file that could not be written is always named.
-    private static func reported(_ stop: (any Error)?, orFrom writing: any Error) -> any Error {
-        guard let stop, !(writing is ToolFailure) else { return writing }
-        if case SlackError.rateLimited = stop { return writing }
-        return stop
-    }
-
-    /// The replies of the thread `parent` not yet seen in this run, oldest
-    /// first; only those after the reply bookmark when one is recorded
+    /// Adds to `batch` the replies of the thread `parent` not yet seen in
+    /// this run, oldest first; only those after the reply bookmark when one is recorded
     /// (spec: "Thread replies and lookback"), the parent Slack still
     /// returns first being left out. The bookmark becomes the newest reply
     /// Slack returned (all of them are written now or were before). A
     /// thread longer than one walk, or one whose replies Slack says have
     /// more without a cursor to follow, leaves `complete` false and is
     /// listed as unfinished; its bookmark is then the newest reply read, so
-    /// the next run continues after it, and it waits in `cutPending` until
-    /// its replies are written. A thread read to its end leaves the list.
+    /// the next run continues after it. A thread read to its end leaves the list.
     /// At most the requests left in the budget are made, and at least one;
     /// a thread that cuts short is listed the same way.
-    private func replies(of parent: String, progress: inout Progress) async throws -> [SlackMessage] {
+    ///
+    /// Each reply's names are looked up before it is added. When a lookup
+    /// throws, `batch` holds the replies before that one and the thread is
+    /// left as cut after them, so that a thread with more senders than one
+    /// call gets to look up is still archived over successive calls.
+    private func readReplies(of parent: String, into batch: inout [SlackMessage], progress: inout Progress) async throws {
         let bookmark = progress.replyBookmarks[parent]
         let wasUnfinished = progress.unfinished.contains(parent)
         let maxPages = progress.budget.replyPages
@@ -516,6 +508,25 @@ struct ConversationArchiver {
                                                           credential: credential)
         progress.budget.spend(thread.pagesRead)
         progress.fetched.insert(parent)
+        let replies = thread.messages.filter { $0.ts != parent && SlackDayFile.seconds(ofTS: $0.ts) != nil }
+            .sorted { SlackDayFile.precedes($0.ts, $1.ts) }
+        progress.summary.skipped_messages += thread.messages.filter { $0.ts != parent }.count - replies.count
+        let unseen = replies.filter { !progress.seen.contains($0.ts) }
+        let senders = Set(unseen.compactMap(\.user))
+        progress.budget.awaitSenders(usersToLookUp(unseen, names: progress.names).filter(senders.contains))
+        for reply in replies {
+            if !progress.seen.contains(reply.ts) {
+                do {
+                    try await lookUpNames(for: reply, progress: &progress)
+                } catch {
+                    if progress.replyBookmarks[parent] != bookmark { progress.unfinished.insert(parent) }
+                    throw error
+                }
+                progress.seen.insert(reply.ts)
+                batch.append(reply)
+            }
+            progress.replyBookmarks[parent] = ArchiveScope.newer(progress.replyBookmarks[parent], reply.ts)
+        }
         if thread.hasMore {
             progress.summary.complete = false
             progress.unfinished.insert(parent)
@@ -523,21 +534,9 @@ struct ConversationArchiver {
         } else {
             progress.unfinished.remove(parent)
         }
-        var replies: [SlackMessage] = []
-        for reply in thread.messages where reply.ts != parent {
-            guard SlackDayFile.seconds(ofTS: reply.ts) != nil else {
-                progress.summary.skipped_messages += 1
-                continue
-            }
-            progress.replyBookmarks[parent] = ArchiveScope.newer(progress.replyBookmarks[parent], reply.ts)
-            if progress.seen.insert(reply.ts).inserted { replies.append(reply) }
-        }
-        if thread.hasMore { progress.cutPending[parent] = progress.replyBookmarks[parent] }
         if progress.replyBookmarks[parent] != bookmark || progress.unfinished.contains(parent) != wasUnfinished {
             progress.budget.movedForward()
         }
-        progress.budget.awaitNames(of: usersToLookUp(replies, names: progress.names))
-        return replies
     }
 
     /// Continues each thread the manifest lists as unfinished, oldest first,
@@ -546,7 +545,8 @@ struct ConversationArchiver {
     /// after its bookmark are written into the day files of their own days,
     /// and recorded, one thread at a time, until the budget is used up, but
     /// at least until one has moved when the walk wrote no new message; the
-    /// parent is not written again. An error is thrown on, as in the walk.
+    /// parent is not written again. An error is thrown on once the replies
+    /// before it are written, as in the walk.
     /// Spec silent, chosen: a thread Slack answers `thread_not_found` for (its
     /// parent deleted, or removed by a retention policy) has no replies
     /// left to write, so it leaves the list instead of failing every later
@@ -562,18 +562,21 @@ struct ConversationArchiver {
                 progress.budgetStopped = true
                 return
             }
-            let replies: [SlackMessage]
+            var replies: [SlackMessage] = []
+            var stop: (any Error)?
             do {
-                replies = try await self.replies(of: parent, progress: &progress)
+                try await readReplies(of: parent, into: &replies, progress: &progress)
             } catch SlackError.slackError(let code) where code == "thread_not_found" {
                 progress.budget.spend(1)
                 progress.budget.movedForward()
                 progress.unfinished.remove(parent)
-                continue
+            } catch {
+                stop = error
             }
-            try await write(replies, into: directory, progress: &progress)
+            try write(replies, into: directory, progress: &progress)
             progress.wrote([])
             try save(scope: scope, previous: previous, into: directory, progress: &progress)
+            if let stop { throw stop }
         }
     }
 
@@ -631,22 +634,21 @@ struct ConversationArchiver {
 
     /// The manifest a run an error stops at this point leaves (see
     /// `run(in:)`): `newest_ts` stays; the continuation or range records
-    /// where the walk stopped; reply bookmarks and unfinished threads stay
-    /// as they were, plus the threads cut in this run whose replies were
-    /// written, each with the newest reply written. A thread the manifest
-    /// already lists keeps its old bookmark unless it is one of those.
+    /// where the walk stopped; reply bookmarks and unfinished threads are
+    /// those of the replies written, kept as in `manifest`, and no recorded
+    /// bookmark is dropped.
     private func stoppedManifest(scope: ArchiveScope, progress: Progress,
                                  previous: ArchiveManifest?) -> ArchiveManifest {
         let continuation = continuation(scope: scope, progress: progress, previous: previous, stopped: true)
         let range = range(scope: scope, progress: progress, previous: previous, stopped: true)
-        let listed = previous?.unfinished_threads ?? []
-        let cut = progress.cutWritten
-        let unfinished = cut.isEmpty ? listed : Set(listed).union(cut.keys).sorted(by: SlackDayFile.precedes)
-        let newReplyTS = (previous?.newest_reply_ts ?? [:]).merging(cut) { $1 }
+        let unfinished = progress.writtenUnfinished
+        let bookmarks = progress.writtenBookmarks.filter {
+            scope.isInWindow($0.key) || unfinished.contains($0.key) || previous?.newest_reply_ts[$0.key] != nil
+        }
         return ArchiveManifest(
             teamID: progress.summary.team_id, conversationID: progress.summary.conversation_id,
-            newestTS: scope.bookmark, newestReplyTS: newReplyTS, continuation: continuation, range: range,
-            unfinishedThreads: unfinished, lastRun: lastRun(progress.summary))
+            newestTS: scope.bookmark, newestReplyTS: bookmarks, continuation: continuation, range: range,
+            unfinishedThreads: unfinished.sorted(by: SlackDayFile.precedes), lastRun: lastRun(progress.summary))
     }
 
     /// `newest_ts` after a run no error stopped (spec: "Incremental
@@ -745,17 +747,17 @@ struct ConversationArchiver {
               new_messages: summary.new_messages)
     }
 
-    /// Merges `batch` into the day files, names looked up first, and counts
-    /// it in the summary; every message of the batch has a block afterwards,
+    /// Merges `batch`, whose names are looked up already, into the day files
+    /// and counts it in the summary; every message of the batch has a block afterwards,
     /// which `progress.dayAnchors` records for a day it holds.
     private func write(_ batch: [SlackMessage], into directory: ArchiveDirectory,
-                       progress: inout Progress) async throws {
+                       progress: inout Progress) throws {
         guard !batch.isEmpty else { return }
-        let known = try await resolveNames(batch, progress: &progress)
+        let names = progress.names
         let archived = batch.map { message in
-            ArchivedMessage(ts: message.ts, parentTS: parentTS(message), sender: sender(message, known),
+            ArchivedMessage(ts: message.ts, parentTS: parentTS(message), sender: sender(message, names),
                             body: SlackMarkup.body(text: message.text, files: message.files ?? [],
-                                                   userName: { known[$0] }))
+                                                   userName: { names.knownName(of: $0) }))
         }
         try directory.createDirectories()
         let days = SlackDayFile.byDay(archived, offsetSeconds: request.offsetSeconds)
@@ -771,29 +773,20 @@ struct ConversationArchiver {
         progress.summary.top_level_messages += archived.count - replies
     }
 
-    /// Names for the senders (other than the user) and the mentioned users
-    /// of `batch`, looked up although the budget is used up, the mentioned
+    /// Looks up the sender of `message` (other than the user) and then the
+    /// users it mentions, also when the budget is used up, the mentioned
     /// ones only until `takesMentions` ends: one message can mention
-    /// thousands. The senders come first, so that mentions never cost a
-    /// message its sender's name, which its block would then lack for good.
-    /// A user Slack does not know has no name; any other failure stops the
-    /// call.
-    private func resolveNames(_ batch: [SlackMessage], progress: inout Progress) async throws -> [String: String] {
-        var known: [String: String] = [:]
-        let senders = Set(batch.compactMap(\.user))
-        let users = namedUsers(batch)
-        for user in users.filter(senders.contains) + users.filter({ !senders.contains($0) }) where known[user] == nil {
-            if !progress.names.isKnown(user) {
-                guard senders.contains(user) || progress.budget.takesMentions else { continue }
-                progress.budget.spend(1)
-            }
-            let name = try await progress.names.name(of: user) {
+    /// thousands. The sender's lookup never depends on that, because the
+    /// block would lack the name for good. A user Slack does not know has no
+    /// name; any other failure stops the call.
+    private func lookUpNames(for message: SlackMessage, progress: inout Progress) async throws {
+        for user in usersToLookUp([message], names: progress.names) where !progress.names.isKnown(user) {
+            guard user == message.user || progress.budget.awaits(user) || progress.budget.takesMentions else { continue }
+            progress.budget.spendName(of: user)
+            _ = try await progress.names.name(of: user) {
                 try await client.userInfo(user: user, credential: credential)
             }
-            known[user] = name.value
         }
-        progress.budget.namesResolved()
-        return known
     }
 
     /// The users whose names `messages` are written with.
@@ -820,9 +813,9 @@ struct ConversationArchiver {
     /// spec: `我` for the user's own messages, the display name when known,
     /// `Bot <bot_id>` for a bot message, `User <user_id>` otherwise. Spec
     /// silent, chosen: `Unknown` for a message with neither.
-    private func sender(_ message: SlackMessage, _ known: [String: String]) -> String {
+    private func sender(_ message: SlackMessage, _ names: DirectMessageNames) -> String {
         if let user = message.user, user == selection.workspace.userID { return "我" }
-        if let user = message.user, let name = known[user] { return name }
+        if let user = message.user, let name = names.knownName(of: user) { return name }
         if let bot = message.botID, !bot.isEmpty { return "Bot \(bot)" }
         if let user = message.user, !user.isEmpty { return "User \(user)" }
         return "Unknown"

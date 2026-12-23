@@ -103,9 +103,9 @@ code:
 ---
 ### Requirement: Clipboard import
 
-`slack-all auth import` SHALL print a one-line browser console command that copies, as JSON, the `id`, `domain`, `name`, `token` and `user_id` of every workspace in `localStorage.localConfig_v2` of `app.slack.com`, wait for the user to press Enter, and read the clipboard. Before that command it SHALL say that the line goes into the browser's JavaScript console and not into the terminal, and that a user who is signed in only in the Slack desktop app can run `slack-all auth import --from-desktop` instead. It SHALL then ask the user to copy the `d` cookie value, wait for Enter, and read the clipboard again. For each workspace it SHALL call `auth.test` with that token and cookie; once every workspace has been checked, it SHALL store only those whose call succeeded, update `SLACK_WORKSPACES`, and print one line per workspace with its name and the result. The `user_id` in `SLACK_WORKSPACES` SHALL be the one `auth.test` answered. The `domain` SHALL be the first label of the host in the `url` that `auth.test` answered, in lower case, when that host is exactly one label of ASCII letters, digits and hyphens followed by `.slack.com`, percent escapes decoded; for any other host, or without a `url`, it SHALL be the domain in the copied list. The `name` SHALL be the one in the copied list. The update SHALL merge the stored workspaces into `SLACK_WORKSPACES` as read immediately before it is written, not as read when the import started, so that a workspace another import added, or `slack-all auth remove` removed, while this import waited is kept, or stays removed. It SHALL clear the clipboard after the second read. It SHALL NOT print any token or cookie value.
+`slack-all auth import` SHALL print a one-line browser console command that copies, as JSON, the `id`, `domain`, `name`, `token` and `user_id` of every workspace in `localStorage.localConfig_v2` of `app.slack.com`, wait for the user to press Enter, and read the clipboard. Before that command it SHALL say that the line goes into the browser's JavaScript console and not into the terminal, and that a user who is signed in only in the Slack desktop app can run `slack-all auth import --from-desktop` instead. It SHALL then ask the user to copy the `d` cookie value, wait for Enter, and read the clipboard again. For each workspace it SHALL call `auth.test` with that token and cookie; once every workspace has been checked, it SHALL store only those whose call succeeded, update `SLACK_WORKSPACES`, and print one line per workspace with its name and the result. The `user_id` in `SLACK_WORKSPACES` SHALL be the one `auth.test` answered. The `domain` SHALL be the first label of the host in the `url` that `auth.test` answered, in lower case, when that host is exactly one label of ASCII letters, digits and hyphens followed by `.slack.com`, percent escapes decoded; for any other host, or without a `url`, it SHALL be the domain in the copied list. The `name` SHALL be the one in the copied list. The update SHALL merge the stored workspaces into `SLACK_WORKSPACES` as read immediately before it is written, not as read when the import started, so that a workspace another import added, or `slack-all auth remove` removed, while this import waited is kept, or stays removed. When `SLACK_WORKSPACES` cannot be read at that point, the error SHALL name the problem with the index and say that the credentials were written, and SHALL NOT tell the user to run the import again, since that would stop at the same problem; when it cannot be written, the error SHALL name both ways on: running the import again, and `slack-all auth remove <team id>`. It SHALL clear the clipboard after the second read. It SHALL NOT print any token or cookie value.
 
-When the first clipboard read gives no workspace to import, it SHALL stop with an error before asking for the cookie. The error SHALL be a different fixed phrase for each of these cases, and SHALL NOT quote the clipboard: the clipboard holds no text; the text is not JSON; the JSON is not an array; the array is empty; no element of the array is complete. An element is complete when it is an object whose `id`, `domain`, `name`, `token` and `user_id` are all strings. When some elements are complete and others are not, the import SHALL go on with the complete ones and print how many it skipped and which of those five fields were missing or not a string among them; it SHALL NOT print any value of a skipped element.
+When the first clipboard read gives no workspace to import, it SHALL stop with an error before asking for the cookie. The error SHALL be a different fixed phrase for each of these cases, and SHALL NOT quote the clipboard: the clipboard holds no text; the text is not JSON; the JSON is not an array; the array is empty; no element of the array is complete. An element is complete when it is an object whose `id`, `domain`, `name` and `token` are all strings; a `user_id` that is missing or not a string SHALL NOT make it incomplete, because the one stored comes from `auth.test`. When some elements are complete and others are not, the import SHALL go on with the complete ones and print how many it skipped and which of those four fields were missing or not a string among them; it SHALL NOT print any value of a skipped element.
 
 #### Scenario: One of two workspaces fails verification
 
@@ -162,9 +162,31 @@ When the first clipboard read gives no workspace to import, it SHALL stop with a
 
 ##### Example: two of three workspaces are incomplete
 
-- **GIVEN** the clipboard holds `alpha` complete, a workspace whose `user_id` is `null`, and one without `token` whose `name` is a number
+- **GIVEN** the clipboard holds `alpha` complete, a workspace whose `domain` is `null`, and one without `token` whose `name` is a number
 - **WHEN** the import runs and `auth.test` accepts alpha's token
-- **THEN** `alpha` is imported, the output says 2 workspaces were skipped and names `name`, `token` and `user_id`, and it contains neither the id, the domain nor the token of a skipped workspace
+- **THEN** `alpha` is imported, the output says 2 workspaces were skipped and names `domain`, `name` and `token`, and it contains neither the id, the user id nor the token of a skipped workspace
+
+#### Scenario: A workspace without a user id is imported
+
+- **WHEN** a workspace in the copied list has an id, a domain, a name and a token, and no string `user_id`
+- **THEN** it is verified and stored like the others, with the user id from `auth.test`
+
+##### Example: alpha's user_id is missing or not a string
+
+- **GIVEN** the copied `alpha` has no `user_id`, or one that is `null` or the number 7
+- **WHEN** the import runs and `auth.test` answers user `U01`
+- **THEN** the index entry of `T01` has user id `U01`, and no workspace is reported as skipped
+
+#### Scenario: Index unreadable after the credentials are written
+
+- **WHEN** an import has written a workspace's credentials and `SLACK_WORKSPACES` can then no longer be read
+- **THEN** the error says what is wrong with `SLACK_WORKSPACES` and that the credentials are written, and does not suggest running the import again
+
+##### Example: the index turns invalid during an import
+
+- **GIVEN** `SLACK_WORKSPACES` becomes a value that is not base64 while `T01`'s cookie is written
+- **WHEN** the import reads it again
+- **THEN** the error contains `SLACK_WORKSPACES is not valid base64` and `The credentials of Alpha (alpha, T01) were written`, and not the word `again`
 
 #### Scenario: Identity comes from auth.test
 
@@ -193,39 +215,28 @@ When the first clipboard read gives no workspace to import, it SHALL stop with a
 ---
 ### Requirement: Desktop import
 
-`slack-all auth import --from-desktop` SHALL look for the Slack desktop app's data under `~/Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack` and then under `~/Library/Application Support/Slack`, read the `d` cookie for host `.slack.com` from its `Cookies` database decrypted with the Keychain item `Slack Safe Storage`, read `localConfig_v2` from its `Local Storage/leveldb`, and then verify and store the workspaces exactly as the clipboard import does. Before reading `Slack Safe Storage` it SHALL tell the user to answer the macOS prompt with Allow and not Always Allow. It SHALL read the databases from temporary copies and delete the copies before exiting, whether or not the import succeeded. When neither data folder exists, or the cookie or `localConfig_v2` cannot be read or decrypted, it SHALL stop with an error that names the step that failed and suggests `slack-all auth import`.
+`slack-all auth import --from-desktop` SHALL look for the Slack desktop app's data under `~/Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack` and then under `~/Library/Application Support/Slack`, read the `d` cookie for host `.slack.com` from its `Cookies` database decrypted with the Keychain item `Slack Safe Storage`, read `localConfig_v2` from its `Local Storage/leveldb`, and then verify and store the workspaces exactly as the clipboard import does. A team entry that the clipboard import would skip as incomplete SHALL be skipped here too, and its token SHALL NOT appear in the output. Before reading `Slack Safe Storage` it SHALL tell the user to answer the macOS prompt with Allow and not Always Allow. It SHALL read the databases from temporary copies and delete the copies before exiting, whether or not the import succeeded. When neither data folder exists, or the cookie or `localConfig_v2` cannot be read or decrypted, it SHALL stop with an error that names the step that failed and suggests `slack-all auth import`.
 
 #### Scenario: Slack desktop app is not installed
 
 - **WHEN** neither Slack data folder exists
 - **THEN** the command exits non-zero with a message saying no Slack desktop data was found and suggesting `slack-all auth import`, and no Keychain item is changed
 
+#### Scenario: A skipped team's token is not printed
 
-<!-- @trace
-source: add-che-slack-mcp
-updated: 2026-10-31
-code:
-  - .agents/skills/spectra-ingest/SKILL.md
-  - .agents/skills/spectra-drift/SKILL.md
-  - .agents/skills/spectra-archive/SKILL.md
-  - AGENTS.md
-  - .agents/skills/spectra-commit/SKILL.md
-  - .agents/skills/spectra-discuss/SKILL.md
-  - .agents/skills/spectra-debug/SKILL.md
-  - CLAUDE.md
-  - .agents/skills/spectra-review/SKILL.md
-  - che-msg.code-workspace
-  - .agents/skills/spectra-propose/SKILL.md
-  - .agents/skills/spectra-audit/SKILL.md
-  - .agents/skills/spectra-apply/SKILL.md
-  - .agents/skills/spectra-analyze/SKILL.md
-  - .agents/skills/spectra-verify/SKILL.md
--->
+- **WHEN** `localConfig_v2` holds a team entry that is skipped, and its token occurs in the name of a workspace that is imported
+- **THEN** the token is redacted in every line printed
+
+##### Example: a name holds a skipped team's token
+
+- **GIVEN** `T03` has only an id and a token, and the name of `T01` is `Alpha ` followed by that token
+- **WHEN** the desktop import runs and `auth.test` accepts `T01`'s token
+- **THEN** the line `Alpha <redacted> (alpha, T01): imported` is printed, one team entry is reported as skipped, and no line contains `T03`'s token
 
 ---
 ### Requirement: Workspace removal
 
-`slack-all auth remove <workspace>` SHALL accept a team id or a domain, delete that workspace's `SLACK_TOKEN_<team_id>` and `SLACK_COOKIE_<team_id>` items, and remove its entry from `SLACK_WORKSPACES` as read after those items are deleted, not as read when the command started, so that a workspace another `slack-all` imported or removed meanwhile is kept, or stays removed. A workspace that does not match SHALL produce an error listing the imported workspaces and SHALL change nothing. When `SLACK_WORKSPACES` cannot be read after the items are deleted, the error SHALL name the problem with the index, say that both items are deleted and that the index entry was not removed, and SHALL NOT tell the user to run the command again, since that would stop at the same problem.
+`slack-all auth remove <workspace>` SHALL accept a team id or a domain, delete that workspace's `SLACK_TOKEN_<team_id>` and `SLACK_COOKIE_<team_id>` items, and remove its entry from `SLACK_WORKSPACES` as read after those items are deleted, not as read when the command started, so that a workspace another `slack-all` imported or removed meanwhile is kept, or stays removed. When no listed workspace matches and the argument, in upper case, is a team id whose token or cookie item is in the Keychain or cannot be read, the command SHALL delete both of those items and say which it deleted; an import that could not write `SLACK_WORKSPACES`, or was killed, leaves such items. Any other argument that does not match SHALL produce an error listing the imported workspaces and SHALL change nothing. When `SLACK_WORKSPACES` cannot be read after the items are deleted, the error SHALL name the problem with the index, say that both items are deleted and that the index entry was not removed, and SHALL NOT tell the user to run the command again, since that would stop at the same problem.
 
 #### Scenario: Remove by domain
 
@@ -248,10 +259,21 @@ code:
 - **WHEN** the removal reads it again
 - **THEN** the error contains `SLACK_WORKSPACES is not valid base64` and `Deleted SLACK_TOKEN_T01 and SLACK_COOKIE_T01`, and not `auth remove T01 again`
 
+#### Scenario: Credentials the index does not list
+
+- **WHEN** the Keychain holds a token or a cookie of `T09`, `SLACK_WORKSPACES` does not list `T09`, and the user runs `slack-all auth remove T09`
+- **THEN** neither item of `T09` exists afterwards, and `SLACK_WORKSPACES` and every other item are unchanged
+
+##### Example: the items an import left without an entry
+
+- **GIVEN** both items of `T09`, or only its cookie, are in the Keychain, and the index lists `T01` and `T02` or does not exist
+- **WHEN** `slack-all auth remove T09` or `slack-all auth remove t09` runs
+- **THEN** it prints `Deleted SLACK_TOKEN_T09 and SLACK_COOKIE_T09. SLACK_WORKSPACES listed no workspace T09.`, and the index is not written
+
 ---
 ### Requirement: A token and its cookie are stored as a pair
 
-Before an import writes a workspace's `SLACK_TOKEN_<team_id>` and `SLACK_COOKIE_<team_id>`, it SHALL read the values both items hold. When either write fails or may have failed, it SHALL write both earlier values back, trying the second also when the first fails. When writing one back fails, it SHALL read both items again and keep them when both hold the earlier values, because a write that keeps failing may have changed nothing. When the workspace did not have both items, or when after a failed write back the items do not hold the earlier values or cannot be read, it SHALL delete both items. The workspace SHALL be reported as not stored, and the report SHALL say which of these the two items now are: holding the earlier session, or both deleted; or that deleting failed too and they may not belong together. When an earlier value cannot be read before the first write, the import SHALL write neither item, say that nothing was changed for that workspace, and name both ways to clear the item: `slack-all auth remove <team_id>`, and deleting it in Keychain Access when that command does not list the workspace. No report SHALL contain an earlier or a new value. A process that is killed between the two writes is not covered: the Keychain has no transaction across two items.
+Before an import writes a workspace's `SLACK_TOKEN_<team_id>` and `SLACK_COOKIE_<team_id>`, it SHALL read the values both items hold. When either write fails or may have failed, it SHALL write both earlier values back, trying the second also when the first fails. When writing one back fails, it SHALL read both items again and keep them when both hold the earlier values, because a write that keeps failing may have changed nothing. When the workspace did not have both items, or when after a failed write back the items do not hold the earlier values or cannot be read, it SHALL delete both items. The workspace SHALL be reported as not stored, and the report SHALL say which of these the two items now are: holding the earlier session, or both deleted; or that deleting failed too and they may not belong together. When an earlier value cannot be read before the first write, the import SHALL write neither item, say that nothing was changed for that workspace, and name both ways to clear the item: `slack-all auth remove <team_id>`, and, for when that fails too, deleting it in Keychain Access. No report SHALL contain an earlier or a new value. A process that is killed between the two writes is not covered: the Keychain has no transaction across two items.
 
 #### Scenario: Cookie write fails for a workspace that was imported before
 

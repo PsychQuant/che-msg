@@ -144,6 +144,30 @@ final class ArchiveToolTests: XCTestCase {
         }
     }
 
+    /// `/.vol/<device>/<inode>` names a directory too, and `realpath` cannot resolve it (#157).
+    // spectra-scenario: telegram-chat-archive / Output directory inside a .claude directory / an output directory given by its inode
+    func testOutputDirByInodeInsideAClaudeDirectoryIsRefused() async throws {
+        let root = cache.deletingLastPathComponent()
+        reader.messages = [message(20, at: 1_791_676_900)]
+        for (directory, refused) in [("project/.claude/rules", true), ("project/chats", false)] {
+            let url = root.appendingPathComponent(directory)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            var info = stat()
+            XCTAssertEqual(stat(url.path, &info), 0)
+            let path = "/.vol/\(info.st_dev)/\(info.st_ino)"
+
+            let result = try await archive(["chat_id": .int(777), "output_dir": .string(path), "utc_offset": .string("+08:00")])
+            let download = Result { try parseDownloadMediaArgs(["chat_id": .int(777), "message_id": .int(5),
+                                                                "output_dir": .string(path)]) }
+
+            XCTAssertEqual(result.isError, refused, "\(directory): \(texts(result))")
+            XCTAssertEqual(FileManager.default.fileExists(atPath: url.path + "/777"), !refused, directory)
+            guard refused else { XCTAssertNoThrow(try download.get(), directory); continue }
+            XCTAssertTrue(texts(result).joined().contains("output_dir leads into a .claude directory"), "\(texts(result))")
+            XCTAssertThrowsError(try download.get(), directory) { XCTAssertTrue("\($0)".contains(".claude"), "\($0)") }
+        }
+    }
+
     func testMalformedArgumentsAreRefused() async throws {
         let base: [String: Value] = ["chat_id": .int(777), "output_dir": .string(out.path)]
         let cases: [(String, Value)] = [

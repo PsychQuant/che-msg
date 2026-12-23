@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `archive-telegram`: the manifest's `warning` about a git work tree, which binaries after 0.10.0 add, is not a finding when it names the repository `output_dir` is in, because the skill has already checked that git ignores the archive there. A warning about any other work tree (a chat directory linked into another repository, or a repository made below `output_dir`) is reported ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
 
 ### Fixed
+- The plugin and marketplace descriptions say telegram-all has 32 tools; they said 30, which was right before 0.10.0 ([#160](https://github.com/PsychQuant/che-msg/issues/160)).
 - When `~/bin` cannot be written, the wrappers say so. Before, they blamed the download's staging directory and advised removing it, which could not help ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
 
 ### Internal

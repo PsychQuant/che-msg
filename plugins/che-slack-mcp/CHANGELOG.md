@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With nothing to start, the wrapper answers a first request other than `initialize` with "method not found", and says when the plugin's own files are incomplete.
 - What earlier wrappers left in `~/bin` when they were killed (`.CheSlackMCP.lock`, `CheSlackMCP.` plus six letters or digits) is removed once it is an hour old.
 - README: how the download works, the reasons a start can fail and where to read them, and a manual install that checks the sha256 before moving the file into place.
+- README: an import whose index would not fit can also stop after `auth.test`, not only before it, and `slack-all auth remove` takes the team id of a workspace the index does not list ([#153](https://github.com/PsychQuant/che-msg/issues/153)).
 - README: what pre-approving the read tools means. Text that anyone in those conversations can write reaches Claude without a prompt, so the ask rules for `send_message` and `archive_conversation_to_markdown` matter most then; the Risks section and the pre-approval table say so, and the Archiving section says to keep `output_dir` out of every `.claude` directory ([#111](https://github.com/PsychQuant/che-msg/issues/111)).
 
 ### Fixed
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 - `lib/download.sh` and `lib/startup-error.sh` are byte-identical copies of che-telegram-mcp's; the layout test compares them. `check-versions.sh` requires the wrapper's sha256 pin as it does the Telegram wrappers'.
+- `check-versions.sh` reports a wrapper that pins a new `CheSlackMCP` while the plugin version was not raised: the section of the plugin version here must name the pinned version ([#164](https://github.com/PsychQuant/che-msg/issues/164)).
 
 ## [0.1.1] - 2026-12-14
 
