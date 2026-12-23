@@ -1,0 +1,59 @@
+﻿分類,功能,Telegram 個人版,Telegram Bot,Slack,LINE,建議工具名稱（提案）,命名建議,功能限制與差異,必填參數與型別,選填參數,操作影響,版本與啟動條件
+聊天室,列出聊天室,get_chats,—,list_conversations,get_chats,get_chats,相容別名,個人版列近期聊天。Slack 列出工作區中已加入且未封存的頻道及私訊，可能有 has_more。LINE 可列出匯出檔與已確認的片段，--background 限單一原檔。,無,個人版（limit）／Slack（workspace）／LINE（account_id、cursor、limit）,讀取,個人版 3568a07 與 9c94c40｜Slack 9c94c40（多工作區時須指定 workspace）｜LINE 0.6.0-dev --exports、--background 或驗證通過的 --native
+聊天室,取得單一聊天室,get_chat,get_chat,—,get_chat,get_chat,沿用同名,個人版用整數 ID，Bot 可用字串 ID 或 @channel_username。LINE 只回傳本機檔案能確認的欄位。Slack 沒有單獨的詳情工具。,個人版（chat_id 整數）／Bot、LINE（chat_id 字串）,個人版、Bot（無）／LINE（account_id）,讀取,個人版、Bot 3568a07 與 9c94c40｜LINE 0.6.0-dev --exports、--background 或驗證通過的 --native
+聊天室,依名稱搜尋聊天室,search_chats,—,—,search_chats,search_chats,沿用同名,兩者預設 20 筆。LINE 缺少標題時回報 title_unavailable，不能憑檔名推斷。Slack 的清單可由呼叫端篩選，但沒有專用搜尋工具。,query 字串,個人版（limit）／LINE（account_id、cursor、limit）,讀取,個人版 3568a07 與 9c94c40｜LINE 0.6.0-dev --exports、--background 或驗證通過的 --native
+訊息查詢,讀取聊天室歷史,get_chat_history,—,get_conversation_history,get_chat_history,get_chat_history,相容別名,個人版用訊息 ID 或日期定位。Slack 只列頂層訊息，limit 為 1–200，回覆另查。LINE 支援游標，限本機資料。Bot 沒有歷史回查工具。,個人版（chat_id 整數）／Slack（conversation_id 字串）／LINE（chat_id 字串）,個人版（limit、from_message_id、since_date、until_date、max_messages）／Slack（workspace、limit、oldest、latest）／LINE（account_id、cursor、from_message_id、limit、max_messages、since_date、until_date）,讀取,個人版 3568a07 與 9c94c40｜Slack 9c94c40（多工作區時須指定 workspace）｜LINE 0.6.0-dev --exports、--background 或驗證通過的 --native
+訊息查詢,在指定聊天室搜尋訊息,search_messages,—,—,search_messages,search_messages,沿用同名,兩者都必須指定 chat_id 和 query，預設 50 筆。LINE 依字面比對並忽略大小寫，範圍取決於本機檔案。Slack 的同名工具另列。,個人版（chat_id 整數、query 字串）／LINE（chat_id 字串、query 字串）,個人版（limit）／LINE（account_id、cursor、limit、since_date、until_date）,讀取,個人版 3568a07 與 9c94c40｜LINE 0.6.0-dev --exports、--background 或驗證通過的 --native
+訊息查詢,在工作區搜尋訊息,—,—,search_messages,—,search_workspace_messages,分開命名,Slack 依工作區搜尋，支援 in:、from: 等原生語法。count 預設 20，上限 100。不能把缺少 chat_id 的呼叫自動擴大為全工作區搜尋。,query 字串,workspace、count,讀取,Slack 9c94c40（多工作區時須指定 workspace）
+訊息查詢,取得討論串及回覆,—,—,get_thread_replies,—,get_thread_replies,專屬保留,需指定父訊息的 thread_ts。先列父訊息，再依時間由舊至新列出回覆，has_more 表示仍有未列出的資料。,conversation_id 字串、thread_ts 字串,workspace,讀取,Slack 9c94c40（多工作區時須指定 workspace）
+訊息查詢,接收機器人更新事件,—,get_updates,—,—,get_updates,分開命名,只取得這個 Bot 收到的更新事件，包含訊息和回呼。limit 為 1–100，timeout 以秒計。不能回查個人帳號的聊天室歷史。,無,offset、limit、timeout,接收事件,Bot 3568a07 與 9c94c40
+身分與工作區,列出已匯入的工作區,—,—,list_workspaces,—,list_workspaces,專屬保留,只讀本機已匯入的 Slack 工作區索引，回傳團隊 ID、網域與名稱，不檢查工作階段是否有效。,無,無,本機讀取,Slack 9c94c40
+身分與工作區,取得目前身分,get_me,get_me,—,—,get_me,沿用同名,個人版回傳使用者本人，Bot 回傳機器人本身。LINE 匯出檔無法可靠核實本人身分。,無,無,讀取,個人版、Bot 3568a07 與 9c94c40
+身分與工作區,依 ID 查使用者,get_user,—,get_user,—,get_user,沿用同名,個人版使用整數 ID，Slack 使用指定工作區的字串 ID。Bot 的 get_chat_member 需要先指定聊天室。,個人版（user_id 整數）／Slack（user_id 字串）,個人版（無）／Slack（workspace）,讀取,個人版 3568a07 與 9c94c40｜Slack 9c94c40（多工作區時須指定 workspace）
+身分與工作區,列出聯絡人,get_contacts,—,—,—,get_contacts,專屬保留,"本分支不接受 limit，主分支版本預設 200 筆、上限 10,000 筆。LINE 的歷來發言者不能當成好友清單。",無,limit（僅 9c94c40）,讀取,個人版 3568a07 與 9c94c40
+身分與工作區,列出聊天室成員,get_chat_members,—,—,—,get_chat_members,分開命名,個人版查群組或超級群組成員，預設 200 筆。Bot 查單一成員、人數或管理員的工具不能代替完整名單。,chat_id 整數,limit,讀取,個人版 3568a07 與 9c94c40
+身分與工作區,查詢單一聊天室成員,—,get_chat_member,—,—,get_chat_member,分開命名,一次查一名成員在指定聊天室的狀態，不能用來列出所有成員。,chat_id 字串、user_id 整數,無,讀取,Bot 3568a07 與 9c94c40
+身分與工作區,查詢聊天室成員人數,—,get_chat_member_count,—,—,get_chat_member_count,專屬保留,只回傳人數，不含成員名單。,chat_id 字串,無,讀取,Bot 3568a07 與 9c94c40
+身分與工作區,列出聊天室管理員,—,get_chat_administrators,—,—,get_chat_administrators,專屬保留,只查管理員，無法據此取得一般成員名單。,chat_id 字串,無,讀取,Bot 3568a07 與 9c94c40
+傳送與回覆,傳送文字或回覆訊息,send_message,send_message,send_message,—,send_message,沿用同名,個人版、Slack 使用本人身分，Bot 使用機器人身分。Telegram 用 reply_to_message_id，Slack 用父訊息的 thread_ts，不能直接互換。LINE 目前唯讀。,個人版（chat_id 整數、text 字串）／Bot（chat_id 字串、text 字串）／Slack（conversation_id 字串、text 字串）,個人版（reply_to_message_id）／Bot（parse_mode、reply_to_message_id）／Slack（workspace、thread_ts）,對外傳送,個人版、Bot 3568a07 與 9c94c40｜Slack 9c94c40（多工作區時須指定 workspace）
+傳送與回覆,轉傳單則訊息,—,forward_message,—,—,forward_message,分開命名,以 Bot 身分轉傳單則訊息。chat_id 指目的地，from_chat_id 指來源，保留轉傳標示。,chat_id 字串、from_chat_id 字串、message_id 整數,無,對外傳送,Bot 3568a07 與 9c94c40
+傳送與回覆,批次轉傳訊息,forward_messages,—,—,—,forward_messages,分開命名,個人版使用 message_ids 陣列。單則轉傳不能直接宣稱支援批次或相同的失敗處理。,chat_id 整數、from_chat_id 整數、message_ids 整數陣列,無,對外傳送,個人版 3568a07 與 9c94c40
+傳送與回覆,複製單則訊息,—,copy_message,—,—,copy_message,分開命名,將訊息複製到目的地，不附原轉傳標示。應與 forward_message 分開。,chat_id 字串、from_chat_id 字串、message_id 整數,無,對外傳送,Bot 3568a07 與 9c94c40
+傳送與回覆,編輯訊息文字,edit_message,edit_message_text,—,—,edit_message,相容別名,個人版限自己發送的訊息。Bot 舊名稱明示只改文字，可另指定 parse_mode。共用介面不能承諾可編輯附件。,個人版（chat_id 整數、message_id 整數、text 字串）／Bot（chat_id 字串、message_id 整數、text 字串）,個人版（無）／Bot（parse_mode）,修改訊息,個人版、Bot 3568a07 與 9c94c40
+傳送與回覆,刪除單則訊息,—,delete_message,—,—,delete_message,分開命名,Bot 只接受單一 message_id，未提供個人版的 revoke 選項。,chat_id 字串、message_id 整數,無,刪除訊息,Bot 3568a07 與 9c94c40
+傳送與回覆,批次刪除訊息,delete_messages,—,—,—,delete_messages,分開命名,傳入 message_ids 陣列。revoke 預設為 true，可能刪除所有人看到的訊息，呼叫前須確認範圍。,chat_id 整數、message_ids 整數陣列,revoke,刪除訊息,個人版 3568a07 與 9c94c40
+傳送與回覆,標示為已讀,mark_as_read,—,—,—,mark_as_read,專屬保留,必須指定聊天室與訊息 ID 陣列，會改變已讀狀態。查詢歷史不能隱含執行此動作。,chat_id 整數、message_ids 整數陣列,無,變更已讀狀態,個人版 3568a07 與 9c94c40
+媒體與其他訊息,傳送圖片,send_photo,send_photo,—,—,send_photo,沿用同名,個人版用本機圖片絕對路徑陣列，可設 compress。Bot 每次用 photo 指定一個網址或 file_id。來源、筆數和回傳結果不同。,個人版（chat_id 整數、paths 字串陣列）／Bot（chat_id 字串、photo 字串）,個人版（caption、reply_to_message_id、timeout_seconds、compress）／Bot（caption、parse_mode）,對外傳送,個人版僅見於 9c94c40｜Bot 3568a07 與 9c94c40
+媒體與其他訊息,傳送文件,send_document,send_document,—,—,send_document,沿用同名,個人版用 paths 傳本機原檔，提供逐檔結果。Bot 每次用 document 指定一個網址或 file_id。不可直接互換輸入。,個人版（chat_id 整數、paths 字串陣列）／Bot（chat_id 字串、document 字串）,個人版（caption、reply_to_message_id、timeout_seconds）／Bot（caption、parse_mode）,對外傳送,個人版僅見於 9c94c40｜Bot 3568a07 與 9c94c40
+媒體與其他訊息,傳送影片,—,send_video,—,—,send_video,專屬保留,video 使用網址或 file_id。個人版傳文件不等同於以影片形式傳送。,chat_id 字串、video 字串,caption、parse_mode,對外傳送,Bot 3568a07 與 9c94c40
+媒體與其他訊息,傳送音訊,—,send_audio,—,—,send_audio,專屬保留,audio 使用網址或 file_id。此工具沒有錄音或傳送語音便條的參數。,chat_id 字串、audio 字串,caption、parse_mode,對外傳送,Bot 3568a07 與 9c94c40
+媒體與其他訊息,傳送貼圖,—,send_sticker,—,—,send_sticker,專屬保留,sticker 使用網址或 file_id。LINE 匯出檔的貼圖文字標記不能直接用來傳送。,chat_id 字串、sticker 字串,無,對外傳送,Bot 3568a07 與 9c94c40
+媒體與其他訊息,傳送位置,—,send_location,—,—,send_location,專屬保留,需要經緯度數值，介面只提供一個固定座標，未提供即時位置追蹤。,chat_id 字串、latitude 數值、longitude 數值,無,對外傳送,Bot 3568a07 與 9c94c40
+媒體與其他訊息,建立投票,—,send_poll,—,—,send_poll,專屬保留,options 為字串陣列。介面可指定匿名與投票類型，未提供設定正確答案的參數。,chat_id 字串、question 字串、options 字串陣列,is_anonymous、type,對外傳送,Bot 3568a07 與 9c94c40
+檔案與歸檔,背景下載與切換聊天室,—,—,—,download_chat_history,download_chat_history,專屬保留,只擷取已載入的訊息。指定完整名稱時可在背景切換並嘗試還原。重疊唯一才接續，資料不足明確回報。無儲存視窗、滑鼠或鍵盤操作，無法保證完整歷史。,無,LINE（chat_title，完整名稱，最多 256 個 Unicode 純量）,切換可能觸發已讀，寫入本機私有片段,LINE 0.6.0-dev --exports，使用預設私有目錄、已授權且 LINE 在背景。指定路徑或 --read-only 時不提供。
+檔案與歸檔,匯出單一 Markdown 檔,dump_chat_to_markdown,—,—,—,dump_chat_to_markdown,分開命名,"指定絕對檔案路徑，max_messages 預設 5,000，回傳摘要。LINE 的文字匯出由獨立指令執行。",chat_id 整數、output_path 字串,max_messages、since_date、until_date、self_label,寫入本機,個人版 3568a07 與 9c94c40
+檔案與歸檔,按日增量歸檔為 Markdown,archive_chat_to_markdown,—,archive_conversation_to_markdown,—,archive_chat_to_markdown,相容別名,個人版以訊息 ID 合併，可下載媒體，快取模式有限制。Slack 以 ts 合併，討論串有回溯期限，附件僅保留連結。兩者續傳條件不同。,個人版（chat_id 整數、output_dir 字串）／Slack（conversation_id 字串、output_dir 字串）,個人版（after_message_id、since_date、utc_offset、max_media_bytes、retry_media_message_ids）／Slack（workspace、after_ts、since_date、utc_offset、thread_lookback_days）,寫入本機,個人版 3568a07 與 9c94c40｜Slack 9c94c40（多工作區時須指定 workspace）
+檔案與歸檔,下載單則訊息的媒體,download_message_media,—,—,—,download_message_media,專屬保留,需有聊天室 ID、訊息 ID 和絕對輸出目錄。檔案已存在時可重用。Slack 歸檔的附件連結及 LINE 匯出文字不含附件本體。,chat_id 整數、message_id 整數、output_dir 字串,無,寫入本機,個人版 3568a07 與 9c94c40
+群組與管理,釘選指定訊息,pin_message,pin_chat_message,—,—,pin_message,相容別名,兩者都要求 message_id，支援 disable_notification。chat_id 型別及可執行的身分、權限不同。,個人版（chat_id 整數、message_id 整數）／Bot（chat_id 字串、message_id 整數）,disable_notification,變更釘選,個人版、Bot 3568a07 與 9c94c40
+群組與管理,取消釘選指定訊息,unpin_message,unpin_chat_message,—,—,unpin_message,相容別名,個人版必填 message_id，Bot 可以省略。共用名稱只適用於明確指定一則訊息的情境，Bot 原名保留省略參數的行為。,個人版（chat_id 整數、message_id 整數）／Bot（chat_id 字串）,個人版（無）／Bot（message_id）,變更釘選,個人版、Bot 3568a07 與 9c94c40
+群組與管理,取消全部釘選,—,unpin_all_chat_messages,—,—,unpin_all_chat_messages,分開命名,範圍是整個聊天室的釘選，不可把省略 message_id 解讀為全部取消。,chat_id 字串,無,變更釘選,Bot 3568a07 與 9c94c40
+群組與管理,設定聊天室名稱,set_chat_title,set_chat_title,—,—,set_chat_title,沿用同名,兩者會變更實際聊天室設定，需對應管理權限。Bot 定義的 title 長度為 1–128 字元。,個人版（chat_id 整數、title 字串）／Bot（chat_id 字串、title 字串）,無,修改聊天室,個人版、Bot 3568a07 與 9c94c40
+群組與管理,設定聊天室說明,set_chat_description,set_chat_description,—,—,set_chat_description,沿用同名,兩者都會更改聊天室說明。Bot 定義的說明長度為 0–255 字元，空字串可能清除現有說明。,個人版（chat_id 整數、description 字串）／Bot（chat_id 字串、description 字串）,無,修改聊天室,個人版、Bot 3568a07 與 9c94c40
+群組與管理,建立基本群組,create_group,—,—,—,create_group,專屬保留,需指定群組標題與初始成員 ID 陣列，建立基本群組。Slack 此版本未提供建立頻道的工具。,title 字串、user_ids 整數陣列,無,建立聊天室,個人版 3568a07 與 9c94c40
+群組與管理,加入一名成員,add_chat_member,—,—,—,add_chat_member,專屬保留,需指定一個使用者 ID 和聊天室 ID，能否加入取決於實際權限。,chat_id 整數、user_id 整數,無,變更成員,個人版 3568a07 與 9c94c40
+群組與管理,封鎖聊天室成員,—,ban_chat_member,—,—,ban_chat_member,專屬保留,以 Bot 身分對指定成員執行，until_date 是 Unix 時間戳記，並非歷史查詢的日期字串。,chat_id 字串、user_id 整數,until_date,變更成員,Bot 3568a07 與 9c94c40
+群組與管理,解除成員封鎖,—,unban_chat_member,—,—,unban_chat_member,專屬保留,指定聊天室及使用者，解除封鎖和主動將成員加入群組是不同動作。,chat_id 字串、user_id 整數,無,變更成員,Bot 3568a07 與 9c94c40
+群組與管理,限制成員權限,—,restrict_chat_member,—,—,restrict_chat_member,專屬保留,用於超級群組，可限制傳送訊息、媒體、投票等權限。until_date 以 Unix 時間戳記指定。,chat_id 字串、user_id 整數,can_send_messages、can_send_media_messages、can_send_polls、can_send_other_messages、can_add_web_page_previews、can_change_info、can_invite_users、can_pin_messages、until_date,變更權限,Bot 3568a07 與 9c94c40
+群組與管理,設定管理員權限,—,promote_chat_member,—,—,promote_chat_member,專屬保留,用於超級群組或頻道，可授予或移除多項管理權限，操作前需核對權限清單。,chat_id 字串、user_id 整數,can_manage_chat、can_post_messages、can_edit_messages、can_delete_messages、can_manage_video_chats、can_restrict_members、can_promote_members、can_change_info、can_invite_users、can_pin_messages,變更權限,Bot 3568a07 與 9c94c40
+群組與管理,讓 Bot 離開聊天室,—,leave_chat,—,—,leave_chat,專屬保留,離開的是目前的 Bot，不會讓 Telegram 個人帳號退出。,chat_id 字串,無,變更成員,Bot 3568a07 與 9c94c40
+機器人指令,讀取 Bot 指令清單,—,get_my_commands,—,—,get_my_commands,專屬保留,列出目前 Bot 的斜線指令。MCP 的工具清單應透過 tools/list 取得。,無,無,讀取,Bot 3568a07 與 9c94c40
+機器人指令,設定 Bot 指令清單,—,set_my_commands,—,—,set_my_commands,專屬保留,commands 是物件陣列，每項包含 command 與 description。設定範圍是整份 Bot 指令清單。,commands 物件陣列,無,變更 Bot 設定,Bot 3568a07 與 9c94c40
+機器人指令,刪除 Bot 指令清單,—,delete_my_commands,—,—,delete_my_commands,專屬保留,不帶單一指令名稱，作用於 Bot 的指令清單。,無,無,變更 Bot 設定,Bot 3568a07 與 9c94c40
+驗證與狀態,檢查驗證狀態,auth_status,—,auth_status,—,auth_status,沿用同名,個人版回報登入階段與同步狀態。Slack 省略 workspace 時會檢查所有已匯入工作區，需逐項判讀有效性。,無,個人版（無）／Slack（workspace）,狀態查詢,個人版 3568a07 與 9c94c40｜Slack 9c94c40
+驗證與狀態,檢查 LINE 本機可讀性,—,—,—,get_local_status,get_local_status,分開命名,只反映本機資料與讀取器狀態，不能證明線上登入有效。匯出檔和背景查詢模式都不註冊此工具。,無,無,本機讀取,LINE 0.6.0-dev 預設或 --native
+驗證與狀態,推進個人帳號驗證流程,auth_run,—,—,—,auth_run,專屬保留,每次只推進一個階段，實際所需欄位由登入狀態決定。Bot 和 Slack 沒有這套 MCP 登入流程。,無,phone、code、password,登入驗證,個人版 3568a07 與 9c94c40
+驗證與狀態,設定 Telegram API 參數,auth_set_parameters,—,—,—,auth_set_parameters,專屬保留,只適用 Telegram 個人版。API 參數不能在 Bot、Slack 或 LINE 間共用。,api_id 整數、api_hash 字串,無,登入驗證,個人版 3568a07 與 9c94c40
+驗證與狀態,提交電話號碼,auth_send_phone,—,—,—,auth_send_phone,專屬保留,只在個人帳號等待電話號碼時提交，可能觸發驗證碼通知。,phone_number 字串,無,登入驗證,個人版 3568a07 與 9c94c40
+驗證與狀態,提交驗證碼,auth_send_code,—,—,—,auth_send_code,專屬保留,只適用等待驗證碼的階段。驗證碼不得寫入日誌或比較表。,code 字串,無,登入驗證,個人版 3568a07 與 9c94c40
+驗證與狀態,提交兩步驟驗證密碼,auth_send_password,—,—,—,auth_send_password,專屬保留,僅在帳號需要兩步驟驗證且正等待密碼時使用。,password 字串,無,登入驗證,個人版 3568a07 與 9c94c40
+驗證與狀態,重設本機工作階段,logout,—,—,—,logout,專屬保留,此實作會關閉 TDLib 並移開本機工作階段資料。遠端裝置授權仍可能有效，不宜當成跨平台撤銷授權工具。,無,無,重設本機工作階段,個人版 3568a07 與 9c94c40

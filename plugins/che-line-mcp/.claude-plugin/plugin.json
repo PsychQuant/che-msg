@@ -1,0 +1,16 @@
+{
+  "name": "che-line-mcp",
+  "version": "0.6.0-dev",
+  "description": "LINE macOS 背景擷取與五項本機查詢。可指定聊天室，切換後嘗試還原。只處理已載入的訊息，不操作儲存視窗。",
+  "author": {
+    "name": "Che Cheng"
+  },
+  "license": "MIT",
+  "keywords": [
+    "line",
+    "messaging",
+    "mcp",
+    "macos",
+    "accessibility"
+  ]
+}

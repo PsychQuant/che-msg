@@ -1,0 +1,7 @@
+!Package.resolved
+*.edb
+*.edb-wal
+*.edb-shm
+*.sqlite*
+*.db
+[[]LINE[]]*.txt
