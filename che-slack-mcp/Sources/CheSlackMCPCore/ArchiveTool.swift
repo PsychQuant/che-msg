@@ -86,10 +86,13 @@ extension SlackToolHandler {
              written, and the result has complete false, stopped_reason \
              rate_limited, retry_after_seconds and a note; calling again later continues from there, or reads the \
              same range again when nothing was recorded, and keeps the blocks already written as they are. Any \
-             other Slack error, a file that cannot be read or written, or cancelling the call, is an error result; what \
-             was read before it is written and recorded the same way, without another request, so calling again \
-             after a cancelled call goes on, and the message says how many messages were written and whether the \
-             next call continues from there or reads the same range again. \
+             other Slack or network error, or cancelling the call, is an error result; what was read before it is \
+             written and recorded the same way, without another request, so calling again after a cancelled call \
+             goes on, except that calls always cancelled before the names of the next message or reply are \
+             looked up, its sender's and every mentioned user's, a request each, keep nothing more. A file that \
+             cannot be read or written is an error result too: what was written stays, but messages read and not \
+             recorded yet are read again. In each case the message says how many messages were written and whether \
+             the next call continues from there or reads the same range again. \
              Returns the day files changed (relative to output_dir) and message counts, never message text, and a \
              warning when the archive is inside a git work tree, where it could be committed by accident.
              """,

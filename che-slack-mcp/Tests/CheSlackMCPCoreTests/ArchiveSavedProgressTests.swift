@@ -102,6 +102,37 @@ struct ArchiveSavedProgressTests {
         #expect(try Set(BudgetedArchive.archived(output)) == conversation.allTS)
     }
 
+    /// The days of a page are written oldest first, and the page is recorded
+    /// once all of them are: a file error between them keeps the days before
+    /// it, but the page is read again. The tool description says so.
+    // spectra-scenario: slack-chat-archive / A day file cannot be used inside the first page / the newest of three days cannot be written
+    @Test("spec: a day file that cannot be written keeps the days before it and records nothing; the next call reads the page again")
+    func fileErrorInsideFirstPage() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: ["1793498700.000100", "1793412300.000100", "1793325900.000100"]
+            .map { .init(ts: $0) })
+        let file = output.url.appendingPathComponent("T01/C01/2026-11-01.md")
+
+        let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
+            if call.method == "users.info" {
+                try? FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+            }
+            return conversation.answer(call)
+        }, into: output)
+
+        expectError(failed.result, containing: ["2026-11-01.md", "(2 messages written) is kept, and calling the tool "
+                                                + "again reads the same range again and leaves it as it is."])
+        #expect(!FileManager.default.fileExists(atPath: output.url.appendingPathComponent("T01/C01/manifest.json").path))
+        try FileManager.default.removeItem(at: file)
+        let next = try await BudgetedArchive(arguments: Self.lookback0).call(conversation.answer, into: output)
+        #expect(next.complete && next.fields["new_messages"] as? Int == 1, "\(next.fields)")
+        #expect(try Set(BudgetedArchive.archived(output)) == conversation.allTS)
+        let tool = try #require(SlackToolHandler.tools.first { $0.name == ArchiveToolTests.tool })
+        #expect(tool.description?.contains("A file that cannot be read or written is an error result too: what was "
+                                           + "written stays, but messages read and not recorded yet are read again") == true)
+    }
+
     /// The manifest cannot be written at all: the messages are kept, and
     /// nothing says where to go on from.
     @Test("a manifest that cannot be written says how many messages are kept")

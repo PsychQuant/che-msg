@@ -7,7 +7,8 @@ import SlackWebLib
 /// spec: slack-chat-archive, "Archive concurrency and partial progress" and
 /// "Thread replies and lookback": a call cancelled part way through a page
 /// keeps what it read, so calls that are always cancelled at the same
-/// request still end. Nothing is sent after a cancellation, so what is kept
+/// request still end, when that is past the names of the next message.
+/// Nothing is sent after a cancellation, so what is kept
 /// must not need a request. Runs are at 2026-11-01 11:05 (`1793502300`).
 @Suite("archive_conversation_to_markdown cancelled inside a page")
 struct ArchiveCancelledPageTests {
@@ -91,6 +92,35 @@ struct ArchiveCancelledPageTests {
         #expect(archived.count == Set(archived).count)
         #expect(Set(archived) == conversation.allTS)
         #expect(try !output.read("T01/C01/2026-11-01.md").contains(" User U"))
+    }
+
+    /// A message is written only with every name in it, and the names one
+    /// call found are gone with it, so calls that all end inside the lookups
+    /// of one message do not get past it. The tool description says so.
+    // spectra-scenario: slack-chat-archive / Calls always cancelled while one message's names are looked up / a message that mentions 30 users
+    @Test("spec: calls always cancelled inside the lookups of a message with 30 mentions keep nothing more; one that gets through them goes on")
+    func insideOneMessagesNames() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        var posts = Conversation.posts(5, newest: 1_793_502_240)
+        posts[1].text = (0..<30).map { "<@U\(100 + $0)>" }.joined(separator: " ")
+        let conversation = Conversation(posts: posts)
+
+        for _ in 1...3 {
+            let outcome = try await Self.call(cancelledAt: 20, conversation, into: output)
+            #expect(outcome.result.isError == true && outcome.calls.count == 20)
+            #expect(try BudgetedArchive.archived(output) == [posts[0].ts])
+        }
+        // 1 history page, the sender and 30 mentioned users.
+        let outcomes = try await Self.untilComplete(cancelledAt: 33, conversation, into: output)
+
+        #expect(outcomes.last?.complete == true)
+        let archived = try BudgetedArchive.archived(output)
+        #expect(archived.count == 5 && Set(archived) == conversation.allTS)
+        let tool = try #require(SlackToolHandler.tools.first { $0.name == ArchiveToolTests.tool })
+        #expect(tool.description?.contains("calls always cancelled before the names of the next message or reply are "
+                                           + "looked up, its sender's and every mentioned user's, a request each, "
+                                           + "keep nothing more") == true)
     }
 
     enum Shape: String, CaseIterable, CustomTestStringConvertible {
