@@ -5,9 +5,8 @@
 # (telegram-all and telegram-bot). Output mirrors what the wrappers will look
 # for at runtime, so a green checkmark here means the wrapper will succeed.
 #
-# Note: this hook does NOT read disabledMcpjsonServers from settings.json. If
-# you've intentionally disabled one server, ignore its warnings (the footer
-# note explains how).
+# Note: this hook does not look at which servers are switched off. If you have
+# switched one off (the footer says how), ignore its warnings.
 
 GITHUB_REPO="PsychQuant/che-msg"
 
@@ -128,7 +127,9 @@ LATEST=$(fetch_latest_tag)
 notify_if_outdated "CheTelegramAllMCP" "telegram-all" "$LATEST"
 notify_if_outdated "CheTelegramBotMCP" "telegram-bot" "$LATEST"
 
-# Footer: how to silence warnings for a server you don't use.
-echo "ℹ  Using only one server? Add the other to disabledMcpjsonServers in"
-echo "    ~/.claude/settings.json or .claude/settings.json (project), e.g."
-echo "    {\"disabledMcpjsonServers\": [\"telegram-bot\"]}  ← suppresses bot."
+# Footer: how to switch off a server you don't use. Claude Code needs the full
+# name, and disabledMcpjsonServers has no effect on a plugin's servers (#169).
+echo "ℹ  Using only one server? Switch the other off for this project in /mcp, or"
+echo "    for every project in ~/.claude/settings.json, e.g. for the bot:"
+echo "    {\"deniedMcpServers\": [{\"serverName\": \"plugin:che-telegram-mcp:telegram-bot\"}]}"
+echo "    This check still lists both servers."

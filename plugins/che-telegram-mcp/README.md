@@ -52,17 +52,29 @@ What to expect once the items are stored:
 - With the phone number stored, while the account is logged out, the first tool call that opens TDLib sends the stored phone number, and Telegram sends you a login code. That is the same as having `TELEGRAM_PHONE` in the environment. The `telegram-all` CLI never reads the Keychain ([#96](https://github.com/PsychQuant/che-msg/issues/96)).
 - If the Keychain is locked, macOS may ask you to unlock it. The server waits up to 10 seconds for the value, so that first call can be slow; after that it carries on without the value.
 
-Don't want the bot server spawning at startup? Add this to `.claude/settings.json` in your project (or `~/.claude/settings.json` for user-wide):
+Don't want the bot server to start? Add this to `~/.claude/settings.json` (if `deniedMcpServers` is already there, add the entry to its list):
 
 ```json
 {
-  "disabledMcpjsonServers": ["telegram-bot"]
+  "deniedMcpServers": [{ "serverName": "plugin:che-telegram-mcp:telegram-bot" }]
 }
 ```
+
+See [Switching off a server you don't use](#switching-off-a-server-you-dont-use) for how to do it in one project only, and how to undo it.
 
 ### Track B — Bot only
 
 You want a **bot** to post messages or receive commands. No personal account.
+
+Before you install the plugin, keep the personal-account server from starting, because its first start downloads the TDLib binary (about 240 MB). Add this to `~/.claude/settings.json` (if `deniedMcpServers` is already there, add the entry to its list):
+
+```json
+{
+  "deniedMcpServers": [{ "serverName": "plugin:che-telegram-mcp:telegram-all" }]
+}
+```
+
+Then:
 
 ```bash
 # 1. Add the marketplace and install the plugin
@@ -71,23 +83,28 @@ You want a **bot** to post messages or receive commands. No personal account.
 
 # 2. Store bot token (get one from @BotFather in Telegram)
 security add-generic-password -a "che-telegram-bot-mcp" -s "TELEGRAM_BOT_TOKEN" -U -w
-
-# 3. Disable the personal-account server (skip TDLib download entirely)
 ```
 
-Add to `.claude/settings.json`:
-
-```json
-{
-  "disabledMcpjsonServers": ["telegram-all"]
-}
-```
-
-That's it — bot tools are now available without ever fetching the 223 MB TDLib binary.
+That's it — bot tools are now available, and the TDLib binary is never downloaded.
 
 ### Track C — Both servers
 
-You actually use both. Run all three keychain commands from Track A **plus** the one from Track B, then `/che-telegram-mcp:auth`. No `disabledMcpjsonServers` needed.
+You actually use both. Run all three keychain commands from Track A **plus** the one from Track B, then `/che-telegram-mcp:auth`. Leave both servers on.
+
+### Switching off a server you don't use
+
+There are two ways. Both were tried on Claude Code 2.1.357 ([#169](https://github.com/PsychQuant/che-msg/issues/169)):
+
+| | In every project | In the current project only |
+|---|---|---|
+| How | `deniedMcpServers` in `~/.claude/settings.json`, as in the tracks above | The `/mcp` panel: select the server and disable it |
+| When | Any time, also before the plugin is installed; the server then never starts | Once the server is listed, so it has already started once |
+| In `/mcp` | Not listed any more | Listed as disabled |
+| Undo | Remove the entry and restart Claude Code | Enable it in the same panel |
+
+The name must be complete: `plugin:che-telegram-mcp:telegram-bot`, not `telegram-bot`.
+
+Up to version 1.10.0, this README said to use `disabledMcpjsonServers`. That setting is for the servers in a project's `.mcp.json` and has no effect on a plugin's servers: both kept starting. If you added it for one of these two servers, replace it with one of the ways above.
 
 ### Installed it from psychquant-claude-plugins before?
 
@@ -136,7 +153,7 @@ A **SessionStart hook** (`hooks/check-mcp.sh`) verifies on every session that:
 - Required Keychain entries exist
 - Compares the sidecar against `releases/latest` and prints `⬆️` when a newer release is available (silent when offline / rate-limited), `ℹ` when the installed binary is newer than the latest release, and `⚠️` when the sidecar is not a plain `x.y.z` version
 
-It prints `⚠️` warnings with copy-pasteable fix commands when something is missing. If you've disabled a server via `disabledMcpjsonServers`, you can ignore its warnings (the hook checks both servers regardless of disable state).
+It prints `⚠️` warnings with copy-pasteable fix commands when something is missing. If you have [switched off a server](#switching-off-a-server-you-dont-use), you can ignore its warnings: the hook checks both servers either way.
 
 #### A slow link
 
