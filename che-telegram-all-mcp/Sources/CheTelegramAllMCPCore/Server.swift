@@ -275,7 +275,7 @@ public final class CheTelegramAllMCPServer {
                     "format": prop("string", "json (default): an array of message objects. lines: one line per message, "
                         + "`id time in|out body`, much shorter; a line break in a message is written \\n and a backslash \\\\. "
                         + "In a group the lines name the sender (`Ada Lovelace: hello`) and a first line, `senders: {...}`, "
-                        + "maps each name to its id"),
+                        + "maps each name to its id; a colon in a name is written \\:"),
                     "utc_offset": prop("string", "Offset the times of format lines are written in, +HH:MM or -HH:MM "
                         + "(default: the server's current one). Only with format lines; does not affect since_date and until_date"),
                  ],

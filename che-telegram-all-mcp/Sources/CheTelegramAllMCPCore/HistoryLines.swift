@@ -82,23 +82,26 @@ private func historyLines(_ messages: [[String: Any]], senders: Set<HistorySende
     return (["senders: " + compactJSON(ids)] + lines).joined(separator: "\n")
 }
 
-/// One label per sender, as the lines write it and all different. Equal ones each get their id; people
-/// choose their own names, so the result can equal a third one's name and those get theirs once more.
-/// Every round marks a sender that had no id yet: two that end in their own ids already differ.
+/// One label per sender, as the lines write it and all different. People choose their own names, so a
+/// colon in one is escaped, and the id follows a name that could pass for another sender's: an equal
+/// one, one with a parenthesis (it could end in someone's id) and one with an invisible character.
+/// The labels with an id then end in different ids, and those without have no parenthesis.
 private func senderLabels(_ senders: Set<HistorySender>, context: SenderContext) -> [HistorySender: String] {
-    var labels = Dictionary(uniqueKeysWithValues: senders.map { ($0, oneLine($0.name(in: context))) })
-    while true {
-        let shared = Dictionary(grouping: labels.keys) { labels[$0] ?? "" }.values.filter { $0.count > 1 }.joined()
-        if shared.isEmpty { return labels }
-        let marked = shared.map { ($0, "\(labels[$0] ?? "") (\($0.id))") }
-        labels.merge(marked) { $1 }
-    }
+    let names = Dictionary(uniqueKeysWithValues: senders.map { ($0, oneLine($0.name(in: context), escapingColons: true)) })
+    let uses = Dictionary(names.values.map { ($0, 1) }, uniquingKeysWith: +)
+    return Dictionary(uniqueKeysWithValues: names.map { sender, name in
+        let needsId = uses[name] != 1 || name.unicodeScalars.contains {
+            $0 == "(" || $0 == ")" || $0.properties.isDefaultIgnorableCodePoint
+        }
+        return (sender, needsId ? "\(name) (\(sender.id))" : name)
+    })
 }
 
 /// `text` on one line, each backslash as `\\` and each line break as `\n`. More than CR and LF count as
 /// breaks, since some readers end a line at the others too: a message must not be able to look like two.
-/// By scalar, so that a combining mark after a break does not hide it (#76).
-private func oneLine(_ text: String) -> String {
+/// By scalar, so that a combining mark after a break does not hide it (#76). In a name each colon is
+/// written `\:`, so that the first bare one ends the name.
+private func oneLine(_ text: String, escapingColons: Bool = false) -> String {
     var out = String.UnicodeScalarView()
     var afterCR = false
     for scalar in text.unicodeScalars {
@@ -107,6 +110,7 @@ private func oneLine(_ text: String) -> String {
         case "\n" where afterCR: continue   // the LF of a CR LF
         case "\n", "\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}": out.append(contentsOf: #"\n"#.unicodeScalars)
         case "\\": out.append(contentsOf: #"\\"#.unicodeScalars)
+        case ":" where escapingColons: out.append(contentsOf: #"\:"#.unicodeScalars)
         default: out.append(scalar)
         }
     }
