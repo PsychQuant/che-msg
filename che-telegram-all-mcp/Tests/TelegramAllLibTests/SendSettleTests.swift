@@ -19,7 +19,7 @@ final class SendSettleTests: XCTestCase {
                        (key(202), SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0)))),
                        (key(203), SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0))))],
             waiter: waiter, timeout: .seconds(1))
-        await waiter.record(.sent(messageId: 6002), for: key(202))
+        waiter.record(.sent(messageId: 6002), for: key(202))
         let got = await outcomes
         XCTAssertEqual(got, [.sent(messageId: 201), .sent(messageId: 6002), .unconfirmed])
         // Message 203 is waited for until the timeout.

@@ -71,7 +71,7 @@ final class ForwardAnswerFuzzTests: XCTestCase {
                     texts.append(text)
                     let outcomes: [SendOutcome?] = [nil, .sent(messageId: id + 5000), .failed(code: 403, message: "Y"), .deleted]
                     let outcome = outcomes.randomElement(using: &random)!
-                    if let outcome { await waiter.record(outcome, for: SendKey(chatId: 42, messageId: id)) }
+                    if let outcome { waiter.record(outcome, for: SendKey(chatId: 42, messageId: id)) }
                     switch state.kind {
                     case .sent: items.append(.sent(id))
                     case .failed: items.append(.failed)

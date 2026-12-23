@@ -34,7 +34,7 @@ final class ForwardResultTests: XCTestCase {
     private func entries(_ ids: [Int64], messages: String, updates: [(SendKey, SendOutcome)] = [],
                          fields: @escaping (Message) -> [String: Any] = { _ in ["text": "forwarded"] }) async -> [[String: Any]] {
         let waiter = SendResultWaiter()
-        for (key, outcome) in updates { await waiter.record(outcome, for: key) }
+        for (key, outcome) in updates { waiter.record(outcome, for: key) }
         return await ForwardResult.report(
             answer: Data(#"{"@type":"messages","total_count":\#(ids.count),"messages":\#(messages)}"#.utf8),
             sourceIds: ids, waiter: waiter, timeout: .milliseconds(50), fields: fields)

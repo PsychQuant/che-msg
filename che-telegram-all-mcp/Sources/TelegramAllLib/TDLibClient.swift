@@ -572,13 +572,13 @@ public final class TDLibClient {
             let chat = try await tdlibCall { try await openClient.getChat(chatId: chatId) }
             chats.append(chatToDict(chat))
         }
-        return toJSON(chats)
+        return try toJSON(chats)
     }
 
     public func getChat(chatId: Int64) async throws -> String {
         try requireOpen(authorized: true)
         let chat = try await knownChat(chatId)
-        return toJSON(chatToDict(chat))
+        return try toJSON(chatToDict(chat))
     }
 
     public func getChatHistory(
@@ -603,7 +603,7 @@ public final class TDLibClient {
                 onlyLocal: false
             ) }
             let messages = result.messages?.map { messageToDict($0) } ?? []
-            return toJSON(messages)
+            return try toJSON(messages)
         }
 
         // Single-page + date-filter path: one TDLib call, client-side date filter applied.
@@ -617,7 +617,7 @@ public final class TDLibClient {
             ) }
             let rawBatch = result.messages?.map { messageToDict($0) } ?? []
             let filtered = filterMessagesByDate(rawBatch, since: sinceDate, until: untilDate)
-            return toJSON(filtered)
+            return try toJSON(filtered)
         }
 
         // Bulk pagination path: iterate TDLib calls until termination condition met.
@@ -660,13 +660,13 @@ public final class TDLibClient {
             nextFromId = next
         }
 
-        return toJSON(accumulated)
+        return try toJSON(accumulated)
     }
 
     public func searchChats(query: String, limit: Int = 20) async throws -> ChatSearchAnswer {
         try requireOpen(authorized: true)
         let found = try await findChats(query: query, limit: limit, in: self)
-        return ChatSearchAnswer(json: toJSON(found.chats.map(chatToDict)), incomplete: found.incomplete)
+        return ChatSearchAnswer(json: try toJSON(found.chats.map(chatToDict)), incomplete: found.incomplete)
     }
 
     // MARK: - Message Operations
@@ -702,7 +702,7 @@ public final class TDLibClient {
         ) }
         let outcome = await SendSettle.settle(
             messages: [(SendKey(chatId: result.chatId, messageId: result.id), SendState(result.sendingState))], waiter: sendResults, timeout: timeout)
-        return toJSON(try SendSettle.respond(messageToDict(result), outcome: outcome.first ?? .unconfirmed))
+        return try toJSON(SendSettle.respond(messageToDict(result), outcome: outcome.first ?? .unconfirmed), afterChange: true)
     }
 
     public func editMessage(chatId: Int64, messageId: Int64, text: String) async throws -> String {
@@ -721,7 +721,7 @@ public final class TDLibClient {
             messageId: messageId,
             replyMarkup: nil
         ) }
-        return toJSON(messageToDict(result))
+        return try toJSON(messageToDict(result), afterChange: true)
     }
 
     public func deleteMessages(chatId: Int64, messageIds: [Int64], revoke: Bool = true) async throws -> String {
@@ -744,9 +744,9 @@ public final class TDLibClient {
         let query = ForwardMessages(chatId: chatId, fromChatId: fromChatId, messageIds: messageIds,
                                     options: nil, removeCaption: false, sendCopy: false, topicId: nil)
         let answer = try await tdlibCall { try await openClient.rawAnswer(to: query) }
-        return toJSON(await ForwardResult.report(
+        return try toJSON(await ForwardResult.report(
             answer: answer, sourceIds: messageIds, waiter: sendResults, timeout: timeout,
-            fields: messageToDict))
+            fields: messageToDict), afterChange: true)
     }
 
     public func searchMessages(chatId: Int64, query: String, limit: Int = 50) async throws -> String {
@@ -763,7 +763,7 @@ public final class TDLibClient {
             topicId: nil
         ) }
         let messages = result.messages.map { messageToDict($0) }
-        return toJSON(messages)
+        return try toJSON(messages)
     }
 
     // MARK: - Contact / User Operations
@@ -771,13 +771,13 @@ public final class TDLibClient {
     public func getMe() async throws -> String {
         try requireOpen(authorized: true)
         let me = try await tdlibCall { try await openClient.getMe() }
-        return toJSON(userToDict(me))
+        return try toJSON(userToDict(me))
     }
 
     public func getUser(userId: Int64) async throws -> String {
         try requireOpen(authorized: true)
         let user = try await tdlibCall { try await openClient.getUser(userId: userId) }
-        return toJSON(userToDict(user))
+        return try toJSON(userToDict(user))
     }
 
     public func getContacts(limit: Int = 200) async throws -> String {
@@ -791,7 +791,7 @@ public final class TDLibClient {
             let user = try await tdlibCall { try await openClient.getUser(userId: userId) }
             users.append(userToDict(user))
         }
-        return toJSON(users)
+        return try toJSON(users)
     }
 
     // MARK: - Group Management
@@ -808,11 +808,11 @@ public final class TDLibClient {
                 supergroupId: sg.supergroupId
             ) }
             let members = result.members.map { memberToDict($0) }
-            return toJSON(members)
+            return try toJSON(members)
         case .chatTypeBasicGroup(let bg):
             let info = try await tdlibCall { try await openClient.getBasicGroupFullInfo(basicGroupId: bg.basicGroupId) }
             let members = info.members.map { memberToDict($0) }
-            return toJSON(members)
+            return try toJSON(members)
         default:
             return "[]"
         }
@@ -861,7 +861,7 @@ public final class TDLibClient {
             userIds: userIds
         ) }
         let chat = try await tdlibCall { try await openClient.getChat(chatId: created.chatId) }
-        return toJSON(chatToDict(chat))
+        return try toJSON(chatToDict(chat), afterChange: true)
     }
 
     public func addChatMember(chatId: Int64, userId: Int64) async throws -> String {
@@ -957,8 +957,9 @@ public final class TDLibClient {
         return dict
     }
 
-    private func toJSON(_ value: Any) -> String {
-        JSONOutput.string(value)
+    /// `afterChange` for a call that has already changed something on Telegram (#102).
+    private func toJSON(_ value: Any, afterChange: Bool = false) throws -> String {
+        try JSONOutput.string(value, afterChange: afterChange)
     }
 }
 

@@ -101,10 +101,8 @@ public enum ForwardResult {
         let decoder = makeUpdateDecoder()
         return list.map { item in
             if item is NSNull { return .notForwarded }
-            // Checked first: `data(withJSONObject:)` raises an exception Swift cannot catch
-            // for an item that is not an object or array.
-            guard JSONSerialization.isValidJSONObject(item),
-                  let data = try? JSONSerialization.data(withJSONObject: item),
+            // An item that is not an object or array is refused with an error (#102).
+            guard let data = try? JSONOutput.data(item),
                   let keys = try? JSONDecoder().decode(Keys.self, from: data),
                   keys.type ?? "message" == "message" else { return .unreadable }
             return .forwarded(key: SendKey(chatId: keys.chatId, messageId: keys.id), state: keys.sendingState?.state ?? .sent,

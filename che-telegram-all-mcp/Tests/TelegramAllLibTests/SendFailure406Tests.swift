@@ -22,7 +22,7 @@ final class SendFailure406Tests: XCTestCase {
     /// `state`, with `update` arriving afterwards.
     private func reportedError(state: MessageSendingState, update: Data? = nil) async -> SendReport.ErrorEntry? {
         let waiter = SendResultWaiter()
-        for result in update.map(SendResultUpdate.read) ?? [] { await waiter.record(result.outcome, for: result.key) }
+        for result in update.map(SendResultUpdate.read) ?? [] { waiter.record(result.outcome, for: result.key) }
         let outcomes = await SendSettle.settle(
             messages: [(SendKey(chatId: 42, messageId: 103), SendState(state))], waiter: waiter, timeout: .milliseconds(50))
         let file = PlannedFile(index: 0, path: "/tmp/a.txt", resolvedPath: "/tmp/a.txt", form: .document, image: nil,

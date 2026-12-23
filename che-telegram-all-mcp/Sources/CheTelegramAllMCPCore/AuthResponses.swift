@@ -43,7 +43,7 @@ internal func authStatusResult(
         "unsynced_seconds": sync.unsyncedSeconds,
         "sync_stalled": stalled,
     ]
-    let data = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]))
+    let data = (try? JSONOutput.data(payload))
         ?? Data(#"{"state":"unknown","next_step":null,"last_error":null,"connection_state":null,"unsynced_seconds":0,"sync_stalled":false,"keychain_lookup":null}"#.utf8)
     let json = String(data: data, encoding: .utf8) ?? ""
     return CallTool.Result(

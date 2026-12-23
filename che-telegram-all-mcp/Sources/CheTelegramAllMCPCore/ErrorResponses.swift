@@ -23,7 +23,7 @@ internal func tdlibErrorResult(code: Int, message: String, hint: String? = nil) 
         "message": message,
     ]
     if let hint { payload["hint"] = hint }
-    let data = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]))
+    let data = (try? JSONOutput.data(payload))
         ?? Data(#"{"type":"tdlib_error","code":0,"message":""}"#.utf8)
     let json = String(data: data, encoding: .utf8) ?? ""
     return CallTool.Result(
