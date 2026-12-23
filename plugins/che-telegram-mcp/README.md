@@ -4,11 +4,11 @@ Claude Code plugin for Telegram — bundles **personal account (TDLib)** and **B
 
 ## Two paths, one plugin
 
-This plugin ships two independent MCP servers. Pick the one(s) you need — wrappers lazy-download binaries, so an unused server costs you nothing.
+This plugin ships two independent MCP servers. Both start with Claude Code, and each downloads its binary at its first start, so [switch off](#switching-off-a-server-you-dont-use) the one you do not need.
 
 | Server | Identity | What it can do | Binary size | When to use |
 |--------|----------|----------------|-------------|-------------|
-| `telegram-all` | **Your personal Telegram account** (via TDLib) | Read all your private chats, send as you, search full history, manage groups, dump chats to Markdown | ~223 MB | "I want my own Telegram automated" — reading conversations, drafting replies, archiving chats |
+| `telegram-all` | **Your personal Telegram account** (via TDLib) | Read all your private chats, send as you, search full history, manage groups, dump chats to Markdown | ~240 MB | "I want my own Telegram automated" — reading conversations, drafting replies, archiving chats |
 | `telegram-bot` | **A Telegram bot** (via Bot API) | Send/receive messages as a bot, manage chats the bot is in, get updates | ~16 MB | "I want a bot to post updates / take commands" — notifications, integrations, public chat moderation |
 
 Most personal-automation users want **`telegram-all` only**. Bot integrations are a separate use case.
@@ -83,13 +83,16 @@ Then:
 
 # 2. Store bot token (get one from @BotFather in Telegram)
 security add-generic-password -a "che-telegram-bot-mcp" -s "TELEGRAM_BOT_TOKEN" -U -w
+
+# 3. Reconnect telegram-bot: its first start, right after the installation, had no token yet
+/mcp
 ```
 
-That's it — bot tools are now available, and the TDLib binary is never downloaded.
+The bot tools are then available, and the TDLib binary is never downloaded. If telegram-bot still does not connect, its binary may still be downloading: see [When telegram-bot does not start](#when-telegram-bot-does-not-start).
 
 ### Track C — Both servers
 
-You actually use both. Run all three keychain commands from Track A **plus** the one from Track B, then `/che-telegram-mcp:auth`. Leave both servers on.
+You actually use both. Follow Track A up to the keychain commands (the two marked optional can be left out), run the keychain command from Track B, reconnect both servers in `/mcp`, then run `/che-telegram-mcp:auth`. Leave both servers on.
 
 ### Switching off a server you don't use
 
@@ -100,7 +103,8 @@ There are two ways. Both were tried on Claude Code 2.1.357 ([#169](https://githu
 | How | `deniedMcpServers` in `~/.claude/settings.json`, as in the tracks above | The `/mcp` panel: select the server and disable it |
 | When | Any time, also before the plugin is installed; the server then never starts | Once the server is listed, so it has already started once |
 | In `/mcp` | Not listed any more | Listed as disabled |
-| Undo | Remove the entry and restart Claude Code | Enable it in the same panel |
+| Takes effect | At once, also in sessions that are open | At once |
+| Undo | Remove the entry | Enable it in the same panel |
 
 The name must be complete: `plugin:che-telegram-mcp:telegram-bot`, not `telegram-bot`.
 

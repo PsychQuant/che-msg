@@ -130,6 +130,6 @@ notify_if_outdated "CheTelegramBotMCP" "telegram-bot" "$LATEST"
 # Footer: how to switch off a server you don't use. Claude Code needs the full
 # name, and disabledMcpjsonServers has no effect on a plugin's servers (#169).
 echo "ℹ  Using only one server? Switch the other off for this project in /mcp, or"
-echo "    for every project in ~/.claude/settings.json, e.g. for the bot:"
+echo "    for every project in ~/.claude/settings.json. To switch off the bot:"
 echo "    {\"deniedMcpServers\": [{\"serverName\": \"plugin:che-telegram-mcp:telegram-bot\"}]}"
 echo "    This check still lists both servers."

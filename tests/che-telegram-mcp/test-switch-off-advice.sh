@@ -43,7 +43,16 @@ def section(text, title):
     return match.group(0) if match else ""
 
 def denied(text):
-    return re.findall(r'"serverName":\s*"([^"]*)"', text)
+    """The servers that the settings examples in `text` deny. An example that is
+    not JSON, or has another key, denies nothing, as in Claude Code."""
+    names = []
+    for example in re.findall(r"^[ ]*(\{.*?^\}|\{.*\})[ ]*$", text, re.M | re.S):
+        try:
+            entries = json.loads(example).get("deniedMcpServers", [])
+        except ValueError:
+            continue
+        names += [entry.get("serverName") for entry in entries]
+    return names
 
 # The hook's own words, without its checks: HOME is empty, and the commands it
 # looks things up with find nothing.
@@ -63,7 +72,7 @@ print("Test: each example names the server in full")
 check("README, personal account only", denied(track_a) == [full["telegram-bot"]], denied(track_a))
 check("README, bot only", denied(track_b) == [full["telegram-all"]], denied(track_b))
 check("SessionStart message", denied(hook) == [full["telegram-bot"]], denied(hook) or hook[-300:])
-others = [n for text in (guide, skill) for n in denied(text) if n not in full.values()]
+others = [n for text in (guide, skill) for n in re.findall(r'"serverName":\s*"([^"]*)"', text) if n not in full.values()]
 check("no other name anywhere", not others, others)
 
 print("Test: both ways are named in all three places")
@@ -73,12 +82,25 @@ for place, text in (("README", guide), ("SessionStart message", hook), ("skill",
 print("Test: the setting that has no effect is not recommended")
 check("SessionStart message", "disabledMcpjsonServers" not in hook, "it names disabledMcpjsonServers")
 check("skill", "disabledMcpjsonServers" not in skill, "it names disabledMcpjsonServers")
-examples = [block for block in re.findall(r"```.*?```", guide, re.S) if "disabledMcpjsonServers" in block]
-check("README examples", not examples, examples)
+old = [line for line in guide.splitlines() if "disabledMcpjsonServers" in line]
+check("README, which only says that it has no effect", len(old) == 1 and "has no effect" in old[0], old)
+
+print("Test: the user's settings file is named, not the project's")
+for place, text in (("README, personal account only", track_a), ("README, bot only", track_b), ("SessionStart message", hook)):
+    files = re.findall(r"\S*\.claude/settings\S*\.json", text.replace("`", " "))
+    check(place, files and set(files) == {"~/.claude/settings.json"}, files)
+
+print("Test: the README's links to the section about switching off lead there")
+headings = [re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.+)$", readme, re.M)]
+links = [link for link in re.findall(r"\]\(#([^)]+)\)", guide) if "switch" in link]
+check("links", len(links) >= 2 and set(links) <= set(headings), links)
+check("the section names the /mcp panel", "The `/mcp` panel" in section(guide, "Switching off"), "no /mcp panel")
 
 print("Test: bot only denies telegram-all before the plugin is installed")
 deny, install = track_b.find("deniedMcpServers"), track_b.find("/plugin install")
+token, reconnect = track_b.find("TELEGRAM_BOT_TOKEN"), track_b.find("\n/mcp\n")
 check("the order of the steps", 0 <= deny < install, f"deniedMcpServers at {deny}, /plugin install at {install}")
+check("telegram-bot is reconnected after its token is stored", install < token < reconnect, f"token at {token}, /mcp at {reconnect}")
 
 print(f"\n{'FAIL' if failed else 'PASS'}: {failed} failed")
 sys.exit(1 if failed else 0)
