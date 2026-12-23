@@ -43,12 +43,23 @@ internal func syncNote(_ state: TDLibSyncState.Snapshot) -> String? {
     return lines.joined(separator: "\n")
 }
 
-/// Appends the sync note to a successful read-tool answer while authorization
-/// is ready and TDLib is not synced; returns every other result unchanged.
+/// Adds the sync note to a successful read-tool answer, as its second item, while
+/// authorization is ready and TDLib is not synced; returns every other result unchanged.
 internal func withSyncNote(_ result: CallTool.Result, tool: String, authReady: Bool,
                            snapshot: TDLibSyncState.Snapshot) -> CallTool.Result {
     guard result.isError != true, authReady, shouldAttachSyncNote(tool: tool),
           let note = syncNote(snapshot) else { return result }
-    return CallTool.Result(content: result.content + [.text(text: note, annotations: nil, _meta: nil)],
-                           isError: result.isError)
+    return CallTool.Result(content: result.content.prefix(1) + [.text(text: note, annotations: nil, _meta: nil)]
+                           + result.content.dropFirst(), isError: result.isError)
+}
+
+/// The result of `search_chats` in TDLib mode: the chats and, when the search is incomplete, a note that
+/// says why (#100). An empty answer without it would read as "there is no such chat".
+internal func chatSearchResult(_ answer: ChatSearchAnswer) -> CallTool.Result {
+    let note = answer.incomplete.map {
+        "search: incomplete\nTDLib found no chat for this query, and the server's own search of the private chats by name "
+            + "stopped early: \($0). Chats can be missing from this result; try again later."
+    }
+    return CallTool.Result(content: ([answer.json] + [note].compactMap { $0 }).map { .text(text: $0, annotations: nil, _meta: nil) },
+                           isError: false)
 }

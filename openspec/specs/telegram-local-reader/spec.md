@@ -468,7 +468,7 @@ code:
 ---
 ### Requirement: Reader answers five tools with the TDLib-mode JSON fields
 
-The local reader SHALL answer `get_chats`, `search_chats`, `get_chat_history`, `search_messages` and `dump_chat_to_markdown`. Chat objects SHALL use the fields `id`, `title`, `type` and, when the cache holds a message for the chat, `last_message` (the newest cached message; one that cannot be decoded appears as "Undecodable records are reported, not guessed" describes). Message objects SHALL use the fields `id`, `chat_id`, `date`, `sender`, `is_outgoing`, `type`, `text` or `caption` when present, and `content_type` when present. A field the reader cannot determine SHALL be omitted rather than filled with a placeholder value. A message whose decoded internal content type is `Audio` SHALL have `type` `audio`, as in TDLib mode. A message whose `type` is `other` SHALL carry `content_type`, the TDLib API constructor name that TDLib 1.8.60's `get_message_content_object` returns for its internal content type (for example `messageContact` for `Contact`, `messageBasicGroupChatCreate` for `ChatCreate`), when that function returns one constructor for that internal type whatever the payload. For the 12 internal content types where it chooses between constructors, `content_type` SHALL be what the requirement "Names of content types that depend on the stored record" gives, or omitted where that requirement says so. The `type` of a decoded message SHALL follow from its internal content type alone. For a named internal content type that is the `type` TDLib mode gives for most messages of that type, but not for all, because TDLib mode also looks at the payload: for example, it reports a `Text` message that is a single emoji, when the emoji has an animation or is a custom emoji, as `other` (`messageAnimatedEmoji`), and it replaces content it rejects as invalid when it loads the message, such as a `Photo` message whose photo is empty, with `other` (`messageUnsupported`). The reader does not check the payload for either, so it reports those messages as `text` and `photo`. A message whose `type` is not `other` SHALL NOT carry `content_type`. `get_chat_history` SHALL accept the same arguments as in TDLib mode, including its date range filters. `dump_chat_to_markdown` SHALL produce the Markdown format defined by the `telegram-history-export` capability. Message text SHALL come from decoding the message `data`, not from the `text` column. `search_messages` SHALL return the messages whose decoded text contains the query as a case-insensitive substring.
+The local reader SHALL answer `get_chats`, `search_chats`, `get_chat_history`, `search_messages` and `dump_chat_to_markdown`. Chat objects SHALL use the fields `id`, `title`, `type` and, when the cache holds a message for the chat, `last_message` (the newest cached message; one that cannot be decoded appears as "Undecodable records are reported, not guessed" describes). Message objects SHALL use the fields `id`, `chat_id`, `date`, `sender`, `is_outgoing`, `type`, `text` or `caption` when present, and `content_type` when present. A field the reader cannot determine SHALL be omitted rather than filled with a placeholder value. A message whose decoded internal content type is `Audio` SHALL have `type` `audio`, as in TDLib mode. A message whose `type` is `other` SHALL carry `content_type`, the TDLib API constructor name that TDLib 1.8.60's `get_message_content_object` returns for its internal content type (for example `messageContact` for `Contact`, `messageBasicGroupChatCreate` for `ChatCreate`), when that function returns one constructor for that internal type whatever the payload. For the 12 internal content types where it chooses between constructors, `content_type` SHALL be what the requirement "Names of content types that depend on the stored record" gives, or omitted where that requirement says so. The `type` of a decoded message SHALL follow from its internal content type alone. For a named internal content type that is the `type` TDLib mode gives for most messages of that type, but not for all, because TDLib mode also looks at the payload: for example, it reports a `Text` message that is a single emoji, when the emoji has an animation or is a custom emoji, as `other` (`messageAnimatedEmoji`), and it replaces content it rejects as invalid when it loads the message, such as a `Photo` message whose photo is empty, with `other` (`messageUnsupported`). The reader does not check the payload for either, so it reports those messages as `text` and `photo`. A message whose `type` is not `other` SHALL NOT carry `content_type`. `get_chat_history` SHALL accept the same arguments as in TDLib mode, including its date range filters, `format` and `utc_offset`. Without `format`, or with `format: "json"`, the message objects SHALL be exactly as above. With `format: "lines"`, the reader's messages SHALL be written in the line format defined by the `telegram-history-export` capability, taking the chat type from the cache, user display names from the user records in the cache, and chat titles from the chat records in the cache; a name the cache does not hold SHALL fall back to `User <user_id>` or `Chat <chat_id>`, and a chat whose type the cache does not hold SHALL be treated as a group. `search_chats` SHALL match chats as the `telegram-chat-search` capability defines. `dump_chat_to_markdown` SHALL produce the Markdown format defined by the `telegram-history-export` capability. Message text SHALL come from decoding the message `data`, not from the `text` column. `search_messages` SHALL return the messages whose decoded text contains the query as a case-insensitive substring.
 
 #### Scenario: Search matches decoded text
 
@@ -535,6 +535,39 @@ The local reader SHALL answer `get_chats`, `search_chats`, `get_chat_history`, `
 - **GIVEN** chat 777 holds messages 5242880, 6291456 and 7340032 in the cache
 - **WHEN** `get_chat_history` is called with `chat_id` 777, `limit` 1, and `from_message_id` set each time to the lowest id of the previous page (0 at first)
 - **THEN** the pages are `[7340032]`, `[6291456]`, `[5242880]`, then `[]`, and no message appears twice
+
+#### Scenario: Chat history as lines from the local cache
+
+- **WHEN** `get_chat_history` is called with `format: "lines"` while another process holds TDLib
+- **THEN** the first content item is in the line format, with sender names taken from the cache, the second content item is the local-cache source note, and the last is the message-text notice
+
+##### Example: basic group from the cache
+
+- **GIVEN** the cache holds basic group -42 titled "Study Group" with message 2097152 from user 777 (cached name "Bob" "Chen") at Unix time 1760000200 with text "bye" and message 1048576 from user 1001 (cached name "Ada" "Lovelace") at 1760000100 with text "hello there"
+- **WHEN** `get_chat_history` is called with `chat_id` -42, `format: "lines"` and `utc_offset: "+08:00"`
+- **THEN** the first content item is the three lines `senders: {"Ada Lovelace":1001,"Bob Chen":777}`, `2097152 2025-10-09T16:56:40+08:00 in Bob Chen: bye` and `1048576 2025-10-09T16:55:00+08:00 in Ada Lovelace: hello there`
+
+#### Scenario: Sender missing from the cache
+
+- **WHEN** a group message in a `format: "lines"` result was sent by user 1009, whose record the cache does not hold
+- **THEN** its line names the sender `User 1009` and the `senders` object maps `User 1009` to 1009
+
+##### Example: user 1009 is not in the cache
+
+- **GIVEN** the cache holds basic group -42 with one message, 1048576 from user 1009 at Unix time 1760000100 with text "hi", and no record for user 1009
+- **WHEN** `get_chat_history` is called with `chat_id` -42, `format: "lines"` and `utc_offset: "+08:00"`
+- **THEN** the first content item is the two lines `senders: {"User 1009":1009}` and `1048576 2025-10-09T16:55:00+08:00 in User 1009: hi`
+
+#### Scenario: Chat type missing from the cache
+
+- **WHEN** `get_chat_history` with `format: "lines"` reads a chat whose record the cache does not hold
+- **THEN** its lines name the senders, as in a group
+
+##### Example: chat 1009 has messages but no record
+
+- **GIVEN** the cache holds message 1048576 in chat 1009 from user 1001 (cached name "Ada" "Lovelace") at Unix time 1760000100 with text "hi", and no record for chat 1009
+- **WHEN** `get_chat_history` is called with `chat_id` 1009, `format: "lines"` and `utc_offset: "+08:00"`
+- **THEN** the first content item is the two lines `senders: {"Ada Lovelace":1001}` and `1048576 2025-10-09T16:55:00+08:00 in Ada Lovelace: hi`
 
 #### Scenario: Unread count omitted
 

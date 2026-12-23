@@ -25,6 +25,9 @@ final class ArchiveToolTests: XCTestCase {
         func searchMessages(chatId: Int64, query: String, limit: Int) throws -> LocalTDLibReader.Result {
             throw LocalReaderError.keyNotFound
         }
+        func senderContext(chatId: Int64, userIds: [Int64], chatIds: [Int64]) throws -> SenderContext {
+            throw LocalReaderError.keyNotFound
+        }
         func dumpChatToMarkdown(chatId: Int64, outputPath: String, maxMessages: Int, sinceDate: Date?,
                                 untilDate: Date?, selfLabel: String, exportRoot: String?) async throws -> LocalTDLibReader.Result {
             throw LocalReaderError.keyNotFound

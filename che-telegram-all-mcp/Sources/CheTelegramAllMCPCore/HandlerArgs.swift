@@ -7,12 +7,20 @@ import TelegramAllLib
 /// logic (including the #3 fromMsgId==0 auto-pagination rule) without a
 /// live TDLib connection.
 internal struct GetChatHistoryArgs {
+    /// How the answer is written (#100): the message JSON, or one line per message with times at an
+    /// offset in seconds east of UTC.
+    enum Format: Equatable {
+        case json
+        case lines(offsetSeconds: Int)
+    }
+
     let chatId: Int64
     let limit: Int
     let fromMessageId: Int64
     let maxMessages: Int?
     let sinceDate: Date?
     let untilDate: Date?
+    let format: Format
 }
 
 /// Thrown when an MCP tool argument fails validation (required field missing,
@@ -94,6 +102,7 @@ internal func preflightArgumentError(name: String, arguments args: [String: Valu
 ///   first-page issue (#3).
 /// - `since_date` / `until_date` parse via `parseISODate` / `parseUntilDate`
 ///   which throw `DateParseError` on invalid format (#5).
+/// - `format` and `utc_offset`: see `parseHistoryFormat` (#100)
 /// `timeZone` is the zone `since_date` / `until_date` are read in: the
 /// server's in production, fixed in tests (#16, #19).
 internal func parseGetChatHistoryArgs(_ args: [String: Value], timeZone: TimeZone = .current) throws -> GetChatHistoryArgs {
@@ -118,8 +127,25 @@ internal func parseGetChatHistoryArgs(_ args: [String: Value], timeZone: TimeZon
         fromMessageId: fromMessageId,
         maxMessages: maxMessages,
         sinceDate: sinceDate,
-        untilDate: untilDate
+        untilDate: untilDate,
+        format: try parseHistoryFormat(args, timeZone: timeZone)
     )
+}
+
+/// `format` and `utc_offset` of `get_chat_history` (#100). `utc_offset` only decides how the times of
+/// `lines` are written, so it is refused without them rather than ignored; absent, it is the offset
+/// `timeZone` has now.
+private func parseHistoryFormat(_ args: [String: Value], timeZone: TimeZone) throws -> GetChatHistoryArgs.Format {
+    let format = try optionalStringArg(args, "format") ?? "json"
+    guard ["json", "lines"].contains(format) else {
+        throw HandlerArgError(message: "format must be json or lines; got \"\(format)\"")
+    }
+    let offset = try utcOffsetArg(args)
+    guard format == "lines" else {
+        guard offset == nil else { throw HandlerArgError(message: "utc_offset is used only with format lines") }
+        return .json
+    }
+    return .lines(offsetSeconds: offset?.seconds ?? timeZone.secondsFromGMT(for: Date()))
 }
 
 /// Parsed arguments for the `dump_chat_to_markdown` MCP tool (#13).

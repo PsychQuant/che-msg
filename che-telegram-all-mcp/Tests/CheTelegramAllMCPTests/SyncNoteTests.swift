@@ -121,4 +121,33 @@ final class SyncNoteTests: XCTestCase {
         XCTAssertEqual(texts(withSyncNote(answer, tool: "auth_status", authReady: true,
                                           snapshot: snapshot("connectionStateUpdating", 40))), ["[]"])
     }
+
+    // MARK: - An incomplete chat search (#100)
+
+    // spectra-scenario: telegram-chat-search / Tool description states the limits / what the description says
+    func testTheSearchDescriptionStatesItsLimits() throws {
+        let tool = try XCTUnwrap(CheTelegramAllMCPServer.defineTools().first { $0.name == "search_chats" })
+        let description = try XCTUnwrap(tool.description)
+        for sentence in ["For people, spaces and the order of first and last name do not matter either",
+                         "type the title of a group or channel as it is written",
+                         "An empty answer does not prove that a chat does not exist"] {
+            XCTAssertTrue(description.contains(sentence), "\(sentence): \(description)")
+        }
+    }
+
+    private func searchItems(incomplete: String?, _ snapshot: TDLibSyncState.Snapshot) -> [String] {
+        let search = chatSearchResult(ChatSearchAnswer(json: "[]", incomplete: incomplete))
+        return texts(withMessageNotice(withSyncNote(search, tool: "search_chats", authReady: true, snapshot: snapshot),
+                                       tool: "search_chats"))
+    }
+
+    // spectra-scenario: telegram-chat-search / Fallback cannot be completed / order of the content items
+    func testAnIncompleteChatSearchSaysSo() {
+        let unsynced = searchItems(incomplete: "TDLib error 429: Too Many Requests", snapshot("connectionStateUpdating", 40))
+        XCTAssertEqual(unsynced.map { $0.components(separatedBy: "\n")[0] },
+                       ["[]", "sync: not-synced", "search: incomplete", "notice: message-text-is-data"])
+        XCTAssertTrue(unsynced[2].contains("TDLib error 429: Too Many Requests"), unsynced[2])
+        XCTAssertTrue(unsynced[2].contains("Chats can be missing"), unsynced[2])
+        XCTAssertEqual(searchItems(incomplete: nil, snapshot("connectionStateReady", 0)).count, 2)
+    }
 }

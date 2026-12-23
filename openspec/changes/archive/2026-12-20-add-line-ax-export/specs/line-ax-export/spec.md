@@ -1,0 +1,244 @@
+## Purpose
+
+Capture the requested LINE chat using macOS accessibility without controlling the pointer. Allow explicit read-only queries over the saved text while keeping native Path 0 independent.
+
+## ADDED Requirements
+
+### Requirement: Control only the selected chat without the pointer
+
+The helper SHALL NOT issue mouse events, use a clipboard, capture pixels, switch chats without an explicit title, launch LINE or type into the composer. It SHALL require an unambiguous target and check focus for each keyboard action. Inspection SHALL perform no interface action.
+
+#### Scenario: Refuse ambiguous targets
+
+- **WHEN** the menu does not identify a unique enabled save-chat control
+- **THEN** the helper stops without invoking a command or key
+
+##### Example: Duplicate save commands
+
+- **GIVEN** two enabled controls labeled 儲存聊天
+- **WHEN** panel is requested
+- **THEN** no command is invoked
+
+#### Scenario: Stop before unverified activation
+
+- **WHEN** the menu disappears or loses focus during keyboard navigation
+- **THEN** the helper stops before any additional key or action
+
+##### Example: Focus moved to composer
+
+- **GIVEN** focus moves to the chat composer after one navigation key
+- **WHEN** the next transition runs
+- **THEN** no activation is sent
+
+### Requirement: Confirm a new chat export
+
+The explicit interactive export SHALL use a new private name, refuse overwriting, and report success only for a verified new export. Panel mode SHALL stop before entering or saving a filename.
+
+#### Scenario: Verify the destination
+
+- **WHEN** the save sheet does not confirm its location or a replacement prompt appears
+- **THEN** no save or replace action is invoked
+
+##### Example: Missing path evidence
+
+- **GIVEN** a save sheet with no verifiable directory
+- **WHEN** save is requested
+- **THEN** it reports that manual intervention is needed
+
+#### Scenario: Wait for a delayed panel
+
+- **WHEN** accessibility is temporarily unavailable after activating the save-chat command
+- **THEN** the helper waits for a verified panel without sending the command again and stops on confirmed focus loss
+
+##### Example: Delayed foreground attribute
+
+- **GIVEN** the helper has focused the unique command and sent Space
+- **WHEN** the foreground attribute is unavailable before the save panel appears
+- **THEN** the helper waits without action and panel mode stops at the verified panel
+
+#### Scenario: Resume a verified save panel
+
+- **WHEN** the user explicitly resumes a LINE save panel
+- **THEN** the helper rejects a chat or unverified destination, verifies the panel and focus before navigating, and never replaces a previous export
+
+##### Example: Wrong destination
+
+- **GIVEN** an existing save panel without confirmed destination information
+- **WHEN** the helper cannot verify the requested location
+- **THEN** the helper stops before changing the file name or pressing Save
+
+### Requirement: Parse and query an explicit local export
+
+The export reader SHALL read only designated regular text files, distinguish gaps from empty answers, preserve repeated messages and invalidate stale cursors. It SHALL identify the source as line-export and never report it as a native synchronized chat.
+
+#### Scenario: Preserve chat history
+
+- **WHEN** the caller reads a chat with repeated messages and multiline messages
+- **THEN** the reader preserves the sequence, bodies, and distinct identities
+
+##### Example: Duplicate messages
+
+- **GIVEN** two messages 好 in the same minute
+- **WHEN** the history page size is 1
+- **THEN** the pages contain two different IDs
+
+#### Scenario: Reject unrelated input
+
+- **WHEN** a non-chat text file, symlink or oversized input is selected
+- **THEN** the reader refuses to return its content
+
+##### Example: Symbolic link
+
+- **GIVEN** a symbolic link to another text file
+- **WHEN** a query is attempted
+- **THEN** the target content does not appear
+
+### Requirement: Keep exports independent from native access
+
+The export server SHALL expose five read-only queries over designated exports without AX, network or native-store access. Only the default private export mode SHALL also expose the separate download_chat_history action. Other modes SHALL NOT read exports as a fallback.
+
+#### Scenario: Discover and query exports
+
+- **WHEN** an export session with an explicit source lists tools and searches one configured chat
+- **THEN** only five read-only tools are listed and the result identifies the export source
+
+##### Example: Search by text
+
+- **GIVEN** an exported message containing 集合
+- **WHEN** search_messages is called with 集合
+- **THEN** get_chat_history contains the same message ID
+
+### Requirement: Request permission explicitly
+
+The CLI SHALL request accessibility access only during explicit setup, target only LINE when supported and check the current grant on each use. It SHALL NOT start a capture or report success based on requesting permission.
+
+#### Scenario: Check without prompting
+
+- **WHEN** permission is missing and the caller checks access or requests a download
+- **THEN** it reports the need for setup without prompting or controlling LINE
+
+#### Scenario: Request access to LINE
+
+- **WHEN** the user runs --setup on a system supporting per-application grants
+- **THEN** it requests only jp.naver.line.mac if needed and distinguishes a pending request from a grant
+
+#### Scenario: Guide a user without a system prompt
+
+- **WHEN** interactive CheLineMCP setup requests permission and access remains unavailable
+- **THEN** a visible setup window offers to open System Settings and rechecks the grant without granting access on the user's behalf
+
+### Requirement: Recognize the LINE chat menu
+
+The helper SHALL keep legacy controls, match the unique exact title 其他功能 inside structural split groups and recognize an AXDialog containing a unique save-chat command before classifying a save panel. It SHALL prefer AXPress.
+
+#### Scenario: Distinguish adjacent controls
+
+- **WHEN** the split group contains 撥號 and 其他功能
+- **THEN** only the latter is eligible and duplicate matches block the action
+
+#### Scenario: Classify the dialog menu
+
+- **WHEN** a dialog contains the unique enabled 儲存聊天 command with AXPress
+- **THEN** it is treated as a chat menu and invoked without a key
+
+### Requirement: Download a single chat in the background
+
+Plain save and download_chat_history SHALL use only stable, loaded rows via accessibility while LINE remains in the background. Neither SHALL open the native save panel, activate an app, send keys, scroll, overlap captures or fall back to another source. Loss of foreground protection SHALL interrupt the operation. The separate interactive export and panel tests SHALL NOT be callable through MCP.
+
+#### Scenario: Background save
+
+- **WHEN** the selected chat, stable loaded rows and background state are verified
+- **THEN** the download completes with aggregate counts only and no keyboard, pointer or focus operations
+
+#### Scenario: Detect activation while closing
+
+- **WHEN** LINE activates briefly during a capture or panel test
+- **THEN** the operation fails even if a different app is frontmost again
+
+#### Scenario: Cancel unsafe panels
+
+- **WHEN** an explicitly requested panel test has an unknown location or a replacement alert appears
+- **THEN** only an unambiguous cancel action on that panel is allowed
+
+#### Scenario: Publish the new file privately
+
+- **WHEN** an independently authorized new random file under verified Downloads becomes stable and parses as a LINE export
+- **THEN** it is moved without overwriting into the private exports directory with owner-only access and no unrelated files are read
+
+#### Scenario: Discover the download action
+
+- **WHEN** the default --exports session lists tools
+- **THEN** it exposes five queries and one non-read-only loaded-history action callable without arguments, with no UI interaction until explicitly invoked
+
+#### Scenario: Forbid custom download targets
+
+- **WHEN** a client supplies a custom path or an unsupported argument to the download action
+- **THEN** it is rejected before the operation starts
+
+### Requirement: Address an open LINE window by title
+
+The download action SHALL accept an optional chat_title to select one open chat by exact title without activating the window. Omitted titles SHALL keep the original behavior. It SHALL refuse ambiguity, changed windows and unsupported targets without falling back to another chat. It SHALL NOT log window titles or query previews.
+
+#### Scenario: Choose a window in the background
+
+- **WHEN** a caller explicitly names an open chat
+- **THEN** only that exact window is eligible and the foreground application remains unchanged
+
+##### Example: Two open windows
+
+- **GIVEN** open chat windows 讀書會 and 讀書會二
+- **WHEN** chat_title is 讀書會
+- **THEN** the first window alone is selected
+
+#### Scenario: Reject ambiguous or changed windows
+
+- **WHEN** the title is blank, absent from both the windows and addressable sidebar, duplicated or changes before action
+- **THEN** the request stops without using another chat
+
+### Requirement: Register the local che-msg plugin
+
+The che-msg marketplace SHALL provide a che-line-mcp entry that starts a local stdio export server without initiating a download, granting permission or installing software.
+
+#### Scenario: Discover tools through the plugin
+
+- **WHEN** the local plugin starts with a built executable
+- **THEN** the client discovers the same five read queries and one download action as --exports
+
+### Requirement: Switch to one named chat and restore
+
+If an explicitly named chat has no open window, the server SHALL select only a unique matching sidebar control in the background and verify the exact header before capturing. It SHALL keep a verified route back to the original chat and restore it on success or failure unless interrupted by a foreground change, an unexpected panel or manual selection. It SHALL report failure on unconfirmed restoration and disclose potential read receipts. It SHALL NOT synthesize input events, select by position or read message previews to guess a title.
+
+#### Scenario: Restore the original conversation
+
+- **WHEN** a uniquely named conversation is selected and confirmed
+- **THEN** capture runs once and the previously selected conversation is restored even on a capture failure
+
+##### Example: Switch then restore
+
+- **GIVEN** original chat A and an available chat B
+- **WHEN** the user requests B
+- **THEN** the sequence is select B, verify B, capture B, select A, verify A
+
+#### Scenario: Respect manual intervention
+
+- **WHEN** the selected conversation changes unexpectedly, the app becomes active or the original chat cannot be confirmed
+- **THEN** do not force another selection or report a successful transaction
+
+### Requirement: Store and query verified loaded rows
+
+The default private export library SHALL keep original text files unchanged. It SHALL publish only confirmed observations, report partial coverage explicitly, avoid assigning send dates and allow later queries. It SHALL only append when an overlap uniquely identifies the previous history. Ambiguous, missing or insufficient evidence SHALL be reported without a GUI fallback.
+
+#### Scenario: Save the first loaded portion
+
+- **WHEN** there is no existing history and the selected chat provides stable supported messages
+- **THEN** the library stores a private partial snapshot and queries distinguish observed and sent time
+
+#### Scenario: Append a unique overlap
+
+- **WHEN** exactly one prior history has a verified overlap with the loaded messages
+- **THEN** only the new tail is added and a repeated read adds nothing
+
+#### Scenario: Reject a gap or ambiguity
+
+- **WHEN** prior data cannot be joined safely or the selected view changes
+- **THEN** no unverified messages are attached to previous history and the user is told the limitation

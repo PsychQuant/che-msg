@@ -215,3 +215,129 @@ extension LocalReaderFixture {
         exec(db, "INSERT INTO messages (dialog_id, message_id, sender_user_id, data) VALUES (\(chat), \(id), \(sender), \(blob(data)))", line: line)
     }
 }
+
+/// Records with usernames (#100), in the order of `User::store`, `Channel::store`, `Usernames::store`,
+/// `store(DialogPhoto)` and `FileManager::store_file` in TDLib 1.8.60, version 57.
+extension LocalReaderRecords {
+    enum StoredUsernames {
+        case empty
+        case one(String)
+        case many([String])
+        case onlyDisabled([String])
+        /// The username the owner can edit is among the disabled ones.
+        case editableDisabled(active: [String], disabled: [String])
+
+        func store(in w: inout TLWriter) {
+            func vector(_ names: [String]) { w.int32(Int32(names.count)); names.forEach { w.string($0) } }
+            switch self {
+            case .empty: w.uint32(0)
+            case .one(let name): w.uint32(flags(2, 3)); w.string(name)
+            case .many(let names): w.uint32(flags(0, 2, 3)); vector(names); w.int32(0)
+            case .onlyDisabled(let names): w.uint32(flags(1)); vector(names)
+            case .editableDisabled(let active, let disabled):
+                w.uint32(flags(1, 2, 4) | (active.count > 1 ? flags(0) : 0) | (active.isEmpty ? 0 : flags(3)))
+                if !active.isEmpty { vector(active) }
+                w.int32(0); vector(disabled)
+            }
+        }
+    }
+
+    enum StoredPhoto {
+        /// Both sizes on Telegram's servers, with a minithumbnail; as TDLib stores one it received.
+        case remote
+        /// The same with a file reference and a 64-bit size, its sources in the older form.
+        case remoteOlderSource
+        /// A photo set from a message or by the account owner: the sources are thumbnails.
+        case remoteThumbnail
+        case withoutFiles, emptyFiles
+        case localFile, webLocation, encrypted, stickerSource, unknownFlag
+
+        static let decodable: [StoredPhoto?] = [nil, .remote, .remoteOlderSource, .remoteThumbnail, .withoutFiles, .emptyFiles]
+
+        /// `store(DialogPhoto)`; a user's `ProfilePhoto` has its id after it.
+        func store(in w: inout TLWriter) {
+            switch self {
+            case .withoutFiles: return w.uint32(0)
+            case .unknownFlag: w.uint32(flags(0, 2, 9))
+            default: w.uint32(flags(0, 2))
+            }
+            storeFile(in: &w); storeFile(in: &w)
+            w.string([1, 40, 40, 7, 7, 7])
+        }
+
+        private func storeFile(in w: inout TLWriter) {
+            if self == .emptyFiles { return w.int32(0) }
+            if self == .localFile { w.int32(3); w.uint32(0); w.uint32(1); w.string("photo.jpg"); return w.int32(0) }
+            let older = self == .remoteOlderSource
+            w.int32(4)
+            w.uint32(self == .encrypted ? flags(0) : older ? flags(3) : 0)
+            let type: UInt32 = self == .remoteThumbnail ? 2 : 1  // Photo, or ProfilePhoto
+            w.uint32(type | (self == .webLocation ? flags(24) : 0) | (older ? flags(25) : 0))
+            w.int32(2)
+            if older { w.string([1, 2, 3, 4, 5]) }
+            w.int64(1234); w.int64(0)
+            switch self {
+            case .remoteOlderSource: w.int32(6); w.int64(1001); w.int64(99); w.int64(5); w.int32(6)
+            case .remoteThumbnail: w.int32(1); w.int32(2); w.int32(97)
+            case .stickerSource: w.int32(4); w.int64(1); w.int64(2)
+            default: w.int32(2); w.int64(1001); w.int64(99)
+            }
+            if older { w.int64(1 << 33) } else { w.int32(0) }
+            w.string("")
+            w.int64(0)
+        }
+    }
+
+    /// Restriction reasons: platform, reason and description of each.
+    private static func storeReasons(in w: inout TLWriter) {
+        w.int32(2)
+        for platform in ["all", "ios"] { w.string(platform); w.string("reason"); w.string("A longer description.") }
+    }
+
+    /// `User::store`. `bits` adds optional fields: bot 3, inline bot 6, language 12, access hash 13,
+    /// cache version 17, contact 18, restriction reasons 21, emoji status 27; without 18, the two
+    /// link states of older records. Bit 8 follows `last`; another bit is set without a field.
+    static func user(_ first: String, _ last: String? = nil, usernames: StoredUsernames, photo: StoredPhoto? = nil,
+                     bits: Set<Int> = [13, 18]) -> [UInt8] {
+        var w = TLWriter()
+        w.int32(57)
+        w.uint32(bits.reduce(flags(28)) { $0 | flags($1) } | (last == nil ? 0 : flags(8)) | (photo == nil ? 0 : flags(10)))
+        w.uint32(flags(1))
+        w.string(first)
+        if let last { w.string(last) }
+        w.string("15550100")
+        if bits.contains(13) { w.int64(99) }
+        if let photo { photo.store(in: &w); w.int64(1234) }
+        if !bits.contains(18) { w.uint32(3); w.uint32(3) }
+        w.int32(1_700_000_000)
+        if bits.contains(21) { storeReasons(in: &w) }
+        if bits.contains(6) { w.string("Search") }
+        if bits.contains(3) { w.int32(4) }
+        if bits.contains(12) { w.string("en") }
+        if bits.contains(17) { w.uint32(5) }
+        if bits.contains(27) { w.uint32(flags(0, 1)); w.int64(555); w.int32(1_800_000_000) }
+        usernames.store(in: &w)
+        w.int32(3); w.int32(4); w.int64(77)  // what follows them, such as the accent colors
+        return w.bytes
+    }
+
+    /// `Channel::store`. `bits` adds optional fields: participant count 13, cache version 16,
+    /// restriction reasons 20. A megagroup has its default permissions.
+    static func channel(_ title: String, megagroup: Bool, usernames: StoredUsernames, photo: StoredPhoto? = nil,
+                        bits: Set<Int> = [13, 16]) -> [UInt8] {
+        var w = TLWriter()
+        w.int32(57)
+        w.uint32(bits.reduce(flags(12, 14, 28, 29)) { $0 | flags($1) } | (megagroup ? flags(7) : 0) | (photo == nil ? 0 : flags(9)))
+        w.uint32(0)
+        w.uint64(UInt64(4) << 28); w.int64(99); w.string(title)
+        photo?.store(in: &w)
+        w.int32(1_700_000_000)
+        if bits.contains(20) { storeReasons(in: &w) }
+        if bits.contains(13) { w.int32(250) }
+        if megagroup { w.uint64(flags64(14, 15, 40)) }
+        if bits.contains(16) { w.uint32(9) }
+        usernames.store(in: &w)
+        w.int32(3); w.int64(77)
+        return w.bytes
+    }
+}

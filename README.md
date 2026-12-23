@@ -15,15 +15,31 @@ claude plugin install che-slack-mcp@che-msg       # Slack as you, in every works
 claude plugin install che-archive-lines@che-msg   # LINE macOS "Save chat" automation
 ```
 
+[che-line-mcp](plugins/che-line-mcp/) 已登記在本機市集。這份開發版需先建置，尚未發佈至遠端市集。可從專案根目錄啟動。
+
+```sh
+(cd che-line-mcp && swift build -c release --disable-automatic-resolution)
+claude --plugin-dir ./plugins/che-line-mcp
+```
+
 See [plugins/che-telegram-mcp](plugins/che-telegram-mcp/), [plugins/che-slack-mcp](plugins/che-slack-mcp/) and [plugins/che-archive-lines](plugins/che-archive-lines/). che-slack-mcp needs the `slack-all` CLI, built from source, to import workspaces; its README explains how and what the risks are. che-telegram-mcp and che-archive-lines were published from psychquant-claude-plugins until che-telegram-mcp 1.4.1 and che-archive-lines 1.1.0; their READMEs give the switch-over steps.
 
 ## MCP Servers
+
+[訊息 MCP 共用規格與 LINE 功能對照](docs/msg-mcp-protocal.md)說明各工具的資料來源、權限、失敗處理與驗收方式。
+
+[下載訊息 MCP 功能比較表（CSV）](docs/msg-mcp-comparison.csv)可並排查看 Telegram 個人版、Telegram Bot、Slack 與 LINE 的函式、參數與限制。另見[跨平台工具命名建議](docs/msg-mcp-protocal.md#跨平台工具命名)。
 
 | Server | Identity | Read Private Chats | Search History | Dependencies | Auth |
 |--------|----------|-------------------|----------------|--------------|------|
 | [che-telegram-bot-mcp](che-telegram-bot-mcp/) | Bot account | No | No | URLSession only | Bot token |
 | [che-telegram-all-mcp](che-telegram-all-mcp/) | Personal account | Yes | Yes | TDLib (~300MB) | Phone + code |
 | [che-slack-mcp](che-slack-mcp/) | Your Slack account, in every workspace you import | Yes (conversations you are in) | Yes | URLSession only | Browser session imported with `slack-all` |
+| [che-line-mcp](che-line-mcp/) | LINE macOS 本機查詢與背景下載 | 可查匯出與已載入訊息 | 可搜尋已保存的片段 | Swift MCP SDK、SQLite | 不處理登入 |
+
+LINE 的 [`--exports` 模式](che-line-mcp/README.md#從-mcp-下載聊天室)提供五項唯讀查詢和 `download_chat_history`。先用 `CheLineMCP --setup` 請求權限。傳入 `{"chat_title":"讀書會"}` 可指定完整名稱，必要時會在背景切換並還原原聊天室。切換可能觸發已讀。只擷取已載入的訊息，不會開啟儲存視窗。指定檔案或使用 `--exports --read-only` 只提供查詢。原生 Path 0 在這台 Mac 仍無法讀取對話。
+
+[背景更新實驗](che-line-mcp/README.md#背景更新)透過獨立的 `line-background` 工具讀取已載入的訊息，查詢時使用 `--background`。已在 LINE 26.6.0 實測背景唯讀比對，能接上原始匯出檔並確認待新增紀錄。實機增量存檔與持續監看仍待驗證。
 
 **Not sure which one to use?**
 
@@ -66,8 +82,9 @@ che-msg/
 │   ├── SlackAllCore/               #   Workspace import, status, remove
 │   ├── CheSlackMCP/                #   MCP Server
 │   └── slack-all/                  #   CLI tool (auth import / status / remove)
+├── che-line-mcp/                   # LINE 背景下載、本機查詢與獨立匯出工具
 ├── .claude-plugin/marketplace.json # The che-msg plugin marketplace
-├── plugins/                        # Claude Code plugins (che-telegram-mcp, che-slack-mcp, che-archive-lines)
+├── plugins/                        # Claude Code plugins (che-telegram-mcp, che-slack-mcp, che-line-mcp, che-archive-lines)
 ├── scripts/release/                # Release build: version check, signing, notarization
 ├── tests/                          # Plugin and release-tooling tests
 └── ...                             # More messaging MCPs planned
@@ -75,7 +92,10 @@ che-msg/
 
 ## Roadmap
 
-- [ ] LINE MCP
+- [x] [LINE MCP](che-line-mcp/) 可查詢指定的 LINE 文字匯出檔
+- [x] 在 LINE 26.6.0 驗證程式不操作滑鼠的單一聊天室匯出及本機查詢
+- [x] 背景擷取、指定聊天室與還原流程已通過合成資料測試
+- [ ] LINE 真實跨聊天室切換與關閉 LINE 後的原生資料庫直讀仍待驗證
 - [x] Slack MCP ([che-slack-mcp](che-slack-mcp/))
 - [ ] Discord MCP
 

@@ -25,11 +25,8 @@ internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
         throw HandlerArgError(message: "after_message_id must not be negative; got \(afterMessageId)")
     }
     let utcOffset: String
-    let givenOffset = try optionalStringArg(args, "utc_offset")
+    let givenOffset = try utcOffsetArg(args)?.text
     if let given = givenOffset {
-        guard ArchiveDayFile.offsetSeconds(given) != nil else {
-            throw HandlerArgError(message: "utc_offset must be +HH:MM or -HH:MM, at most 18:00 either way; got \"\(given)\"")
-        }
         utcOffset = given
     } else {
         utcOffset = formatUTCOffset(timeZone.secondsFromGMT(for: now))
@@ -58,8 +55,17 @@ internal func formatUTCOffset(_ seconds: Int) -> String {
     return String(format: "%@%02d:%02d", seconds < 0 ? "-" : "+", minutes / 60, minutes % 60)
 }
 
+/// The argument `utc_offset`, as given and in seconds east of UTC; nil when absent or null.
+internal func utcOffsetArg(_ args: [String: Value]) throws -> (text: String, seconds: Int)? {
+    guard let given = try optionalStringArg(args, "utc_offset") else { return nil }
+    guard let seconds = ArchiveDayFile.offsetSeconds(given) else {
+        throw HandlerArgError(message: "utc_offset must be +HH:MM or -HH:MM, at most 18:00 either way; got \"\(given)\"")
+    }
+    return (given, seconds)
+}
+
 /// A string argument, nil when absent or null, refused when it is another type.
-private func optionalStringArg(_ args: [String: Value], _ key: String) throws -> String? {
+internal func optionalStringArg(_ args: [String: Value], _ key: String) throws -> String? {
     guard let raw = args[key] else { return nil }
     if case .null = raw { return nil }
     guard let text = raw.stringValue else { throw HandlerArgError(message: "\(key) must be a string") }
