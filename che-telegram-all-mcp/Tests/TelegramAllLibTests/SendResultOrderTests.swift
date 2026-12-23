@@ -124,7 +124,8 @@ final class SendResultOrderTests: XCTestCase {
     }
 
     /// One deletion can name thousands of messages, and TDLib's other answers
-    /// wait until it is recorded: the old results are looked for once.
+    /// wait until it is recorded: the old results are looked for once, which
+    /// is when the waiter reads the clock.
     func testALargeDeletionLooksForOldResultsOnce() {
         let clock = TestClock()
         let waiter = SendResultWaiter(now: { clock.reads += 1; return clock.now })

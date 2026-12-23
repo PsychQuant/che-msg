@@ -153,8 +153,7 @@ public final class SendResultWaiter: @unchecked Sendable {
     func record(_ results: [(SendKey, SendOutcome)]) {
         guard !results.isEmpty else { return }
         let completed = lock.withLock { () -> [Wait] in
-            let time = now()
-            dropOldResults(at: time)
+            let time = dropOldResults()
             return results.flatMap { store($0.1, for: $0.0, at: time) }
         }
         completed.forEach { $0.finish() }
@@ -214,11 +213,14 @@ public final class SendResultWaiter: @unchecked Sendable {
         lock.withLock { sends[send] = nil }
     }
 
+    /// Drops the results that are too old now, and returns the time it went by.
     /// Call with the lock held.
-    private func dropOldResults(at time: Date) {
+    private func dropOldResults() -> Date {
+        let time = now()
         let anHourAgo = time.addingTimeInterval(-Self.unclaimedLifetime)
         let beforeEverySend = sends.values.min() ?? .max
         stored = stored.filter { $0.value.at >= anHourAgo || $0.value.number > beforeEverySend }
+        return time
     }
 
     var unclaimedCount: Int { lock.withLock { stored.count } }
