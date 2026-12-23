@@ -181,9 +181,12 @@ struct ArchiveSavedProgressTests {
     }
 
     /// The messages listed before the failing thread are written, and the
-    /// parent's replies wait for the next call.
-    @Test("an error on a thread's replies writes the messages before it")
-    func errorOnReplies() async throws {
+    /// parent's replies wait for the next call. Names are looked up first,
+    /// so when Slack refuses that, the thread is not asked for, the stop is
+    /// a rate limit and nothing is written.
+    @Test("an error on a thread's replies writes the messages before it when their names can be looked up",
+          arguments: [true, false])
+    func errorOnReplies(namesAnswer: Bool) async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
         let conversation = Conversation(posts: [
@@ -192,14 +195,23 @@ struct ArchiveSavedProgressTests {
         ])
 
         let failed = try await BudgetedArchive(arguments: Self.lookback0).call({ call in
-            call.method == "conversations.replies" ? Ending.network.answer : conversation.answer(call)
+            switch call.method {
+            case "conversations.replies": return Ending.network.answer
+            case "users.info" where !namesAnswer: return ArchivePartialProgressTests.rateLimited
+            default: return conversation.answer(call)
+            }
         }, into: output)
 
-        expectError(failed.result, containing: [Ending.network.phrase])
-        #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
-            "newest_ts": null, "newest_reply_ts": {},
-            "continuation": {"top_ts": "1793498700.000100", "below_ts": "1793498700.000100"}
-            """))
+        if namesAnswer {
+            expectError(failed.result, containing: [Ending.network.phrase])
+            #expect(try ArchiveRangeTests.state(output) == ArchiveRangeTests.expected("""
+                "newest_ts": null, "newest_reply_ts": {},
+                "continuation": {"top_ts": "1793498700.000100", "below_ts": "1793498700.000100"}
+                """))
+        } else {
+            #expect(failed.stoppedReason == "rate_limited" && failed.count("conversations.replies") == 0)
+            #expect(!FileManager.default.fileExists(atPath: output.path), "created: \(output.listing())")
+        }
         let rest = try await BudgetedArchive(arguments: Self.lookback0).untilComplete(conversation.answer, into: output)
         #expect(rest.last?.complete == true)
         #expect(try Set(BudgetedArchive.archived(output)) == conversation.allTS)
