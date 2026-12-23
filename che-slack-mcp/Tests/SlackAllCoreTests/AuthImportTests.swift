@@ -82,7 +82,7 @@ struct AuthImportTests {
         ("[]", false),
         (#"[{"id":"T01","domain":"alpha","name":"Alpha","user_id":"U01"}]"#, false),
         (#"[{"id":"T01","domain":"alpha","name":"Alpha","token":5,"user_id":"U01"}]"#, false),
-        (#"[{"id":"T01","domain":"alpha","name":"Alpha","token":"xoxc-leak","user_id":null}]"#, true),
+        (#"[{"id":"T01","domain":"alpha","name":null,"token":"xoxc-leak","user_id":"U01"}]"#, true),
     ]
 
     @Test("a first read that is not a JSON array of workspace objects stops before the cookie step", arguments: notWorkspaceLists)
@@ -269,6 +269,28 @@ struct AuthImportTests {
         let thrown = try #require(error as? SlackAuthCommandError)
         #expect(thrown.message.contains("SLACK_WORKSPACES"))
         #expect(thrown.message.contains("Alpha (alpha, T01)"))
+        #expect(thrown.message.contains("run slack-all auth import again"))
+        #expect(thrown.message.contains("slack-all auth remove <team id>"))
+        expectNoSecrets(terminal.lines, error)
+    }
+
+    // spectra-scenario: slack-credentials / Index unreadable after the credentials are written / the index turns invalid during an import
+    @Test("an index that cannot be read again after the credentials are written: the error names its problem and does not say to run the import again")
+    func rereadFails() async throws {
+        let keychain = self.keychain
+        keychain.beforeNextWrite(to: "SLACK_COOKIE_T01") {
+            keychain.writeFromAnotherProcess(service: "SLACK_WORKSPACES", value: "not base64!")
+        }
+        let transport = TokenTransport([Fake.alphaToken: Fake.authTestOK(team: "T01", user: "U01")])
+
+        let (_, terminal, error) = await runImport(copies: [Fake.clipboardList, Fake.cookie], transport: transport)
+
+        let message = try #require((error as? SlackAuthCommandError)?.message)
+        #expect(message.contains("The credentials of Alpha (alpha, T01) were written"))
+        #expect(message.contains("SLACK_WORKSPACES is not valid base64"))
+        #expect(message.contains("Until it can be read, slack-all cannot change it."))
+        #expect(!message.contains("again"))
+        #expect(keychain.writes == ["SLACK_TOKEN_T01", "SLACK_COOKIE_T01"])
         expectNoSecrets(terminal.lines, error)
     }
 

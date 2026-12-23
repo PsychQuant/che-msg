@@ -33,7 +33,7 @@ public struct SlackImportResult: Equatable, Sendable {
 ///   clears the clipboard only when it holds `xox` (it may hold a token);
 ///   anything else the user had copied is left alone. The second read is
 ///   always cleared, before it is checked.
-/// - A workspace without a string in each of the five fields is skipped
+/// - A workspace without a string `id`, `domain`, `name` or `token` is skipped
 ///   and counted, as in the desktop import, so one incomplete entry does not
 ///   cost the complete ones. Its token, if it has one, is scrubbed from
 ///   output like the others, and none of its values is printed.
@@ -235,12 +235,21 @@ struct ImportVerifier: Sendable {
 
         let imported = results.filter { $0.outcome == .imported }.map(\.workspace)
         guard !imported.isEmpty else { return results }
+        let labels = imported.map(SlackAuthText.label).joined(separator: ", ")
+        let current: [SlackWorkspace]
         do {
-            try await store.saveWorkspaces(Self.merge(try await store.workspaces(), imported))
+            current = try await store.workspaces()
         } catch {
-            let labels = imported.map(SlackAuthText.label).joined(separator: ", ")
+            // Not "again": an import reads the index at its start, and would
+            // stop there at the same error.
+            throw SlackAuthCommandError(redact("The credentials of \(labels) were written, but SLACK_WORKSPACES was not "
+                + "updated, because it could not be read: \(error) Until it can be read, slack-all cannot change it."))
+        }
+        do {
+            try await store.saveWorkspaces(Self.merge(current, imported))
+        } catch {
             throw SlackAuthCommandError(redact("\(error) The credentials of \(labels) were written, but SLACK_WORKSPACES "
-                + "does not list them; run slack-all auth import again."))
+                + "does not list them; run slack-all auth import again, or delete them with slack-all auth remove <team id>."))
         }
         return results
     }

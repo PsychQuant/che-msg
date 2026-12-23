@@ -27,9 +27,9 @@ Run these in a terminal; the imports wait for you to copy something and press En
 | `slack-all auth import` | Prints a line to paste into the JavaScript console of app.slack.com, which copies every workspace signed in on that browser; then asks you to copy the `d` cookie. Each workspace is checked with `auth.test` and only the ones that pass are stored. The clipboard is cleared at the end. |
 | `slack-all auth import --from-desktop` | Reads the workspaces signed in to the Slack desktop app from temporary copies of its `Cookies` and `Local Storage/leveldb` (deleted before it ends), decrypting the cookie with the Keychain item "Slack Safe Storage". When macOS asks, click Allow, not Always Allow. Only workspaces signed in to the desktop app are found. |
 | `slack-all auth status` | Lists the imported workspaces and whether each session is still valid. |
-| `slack-all auth remove <workspace>` | Deletes a workspace's token and cookie from the Keychain and drops it from the index; takes a team id (`T0123ABCD`) or a domain (`myteam`). |
+| `slack-all auth remove <workspace>` | Deletes a workspace's token and cookie from the Keychain and drops it from the index; takes a team id (`T0123ABCD`) or a domain (`myteam`). A team id also works for a token or cookie the index does not list, which an import that stopped half-way can leave. |
 
-In the first step of `slack-all auth import`, the printed line goes into the browser's JavaScript console, not into the terminal. The error that stops that step says what the clipboard held instead of the workspace list: no text, text that is not JSON (often something copied earlier, since the clipboard stays as it was when the console command fails), JSON that is not a list, an empty list, or a list in which no workspace is complete. A workspace without a string `id`, `domain`, `name`, `token` and `user_id` is skipped, with the number skipped and the missing fields printed; the complete ones are imported.
+In the first step of `slack-all auth import`, the printed line goes into the browser's JavaScript console, not into the terminal. The error that stops that step says what the clipboard held instead of the workspace list: no text, text that is not JSON (often something copied earlier, since the clipboard stays as it was when the console command fails), JSON that is not a list, an empty list, or a list in which no workspace is complete. A workspace without a string `id`, `domain`, `name` and `token` is skipped, with the number skipped and the missing fields printed; the complete ones are imported.
 
 Both imports verify every workspace first and store afterwards. The user id in the index is the one `auth.test` answers, and so is the domain when Slack's address for the workspace is `<domain>.slack.com`; otherwise (Enterprise Grid) the domain from the browser or the desktop app is kept. A workspace imported with an earlier version keeps the identity it was stored with until it is imported again.
 
@@ -38,7 +38,7 @@ When a workspace's token or cookie cannot be written, its line in the output say
 - The earlier session: the earlier token and cookie were put back, or had not changed.
 - Nothing: both items were deleted, because there was no earlier session or it could not be put back.
 - Unknown: undoing the write failed as well, so the two items may not belong together. Import the workspace again.
-- The same as before: an item that was already there could not be read, so nothing was written. If this keeps happening, run `slack-all auth remove <team id>`, or delete the item in Keychain Access when that command does not list the workspace, and import again.
+- The same as before: an item that was already there could not be read, so nothing was written. If this keeps happening, run `slack-all auth remove <team id>`, or, when that fails too, delete the item in Keychain Access, and import again.
 
 If the import is killed between the two writes, a new token can be left beside an old cookie. A token and cookie that do not belong together are reported as an invalid session; importing the workspace again repairs it.
 

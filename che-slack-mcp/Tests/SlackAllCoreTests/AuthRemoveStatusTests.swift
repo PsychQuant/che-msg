@@ -84,6 +84,46 @@ struct AuthRemoveTests {
         #expect(empty.writes.isEmpty)
     }
 
+    // spectra-scenario: slack-credentials / Credentials the index does not list / the items an import left without an entry
+    @Test("a team id the index does not list is removed when either of its items is in the Keychain", arguments: [
+        (index: false, items: ["SLACK_TOKEN_T09", "SLACK_COOKIE_T09"], query: "T09"),
+        (index: true, items: ["SLACK_TOKEN_T09", "SLACK_COOKIE_T09"], query: "t09"),
+        (index: true, items: ["SLACK_COOKIE_T09"], query: "T09"),
+    ])
+    func unlistedCredentials(index: Bool, items: [String], query: String) async throws {
+        let listed = index ? keychain.contents : [:]
+        let keychain = MemoryKeychain(listed.merging(items.map { ($0, Fake.cookie) }) { $1 })
+        let store = SlackCredentialStore(reader: keychain, writer: keychain)
+
+        try await SlackAuthRemove(store: store, indexLock: scratchLock.lock, terminal: terminal).run(query)
+
+        #expect(keychain.contents == listed)
+        #expect(keychain.deletes == ["SLACK_TOKEN_T09", "SLACK_COOKIE_T09"])
+        #expect(keychain.writes.isEmpty)
+        #expect(terminal.lines == ["Deleted SLACK_TOKEN_T09 and SLACK_COOKIE_T09. SLACK_WORKSPACES listed no workspace T09."])
+    }
+
+    @Test("an unlisted workspace that an import adds to the index before the lock is taken is removed from it too")
+    func unlistedThenListed() async throws {
+        let gamma = SlackWorkspace(teamID: "T09", domain: "gamma", name: "Gamma", userID: "U09")
+        let changed = try await indexValue([Fake.alpha, Fake.beta, gamma])
+        let keychain = self.keychain
+        keychain.writeFromAnotherProcess(service: "SLACK_TOKEN_T09", value: Fake.alphaToken)
+        let command = SlackAuthRemove(store: store, indexLock: scratchLock.lock, terminal: terminal)
+        let removal = OtherCommand()
+
+        try await scratchLock.lock.holding {
+            await removal.start { try await command.run("T09") }
+            keychain.writeFromAnotherProcess(service: "SLACK_COOKIE_T09", value: Fake.cookie)
+            keychain.writeFromAnotherProcess(service: "SLACK_WORKSPACES", value: changed)
+        }
+        try await removal.finish()
+
+        #expect(try await store.workspaces() == [Fake.alpha, Fake.beta])
+        #expect(keychain.contents["SLACK_TOKEN_T09"] == nil)
+        #expect(keychain.contents["SLACK_COOKIE_T09"] == nil)
+    }
+
     @Test("a delete that fails is an error naming the item; the index still lists the workspace")
     func deleteFails() async throws {
         let failure = SlackKeychainDeleteError.failed(service: "SLACK_COOKIE_T01", reason: "security exited with status 1")

@@ -72,8 +72,8 @@ public struct SlackCredentialSaveError: Error, Equatable, Sendable, CustomString
         switch outcome {
         case .unchanged:
             return "\(reason) Nothing was changed for this workspace, because what is stored could not be put back. "
-                + "If this keeps happening, run slack-all auth remove \(teamID), or delete the item in Keychain Access when "
-                + "that command does not list the workspace; then import the workspace again."
+                + "If this keeps happening, run slack-all auth remove \(teamID), or, when that fails too, delete the item in "
+                + "Keychain Access; then import the workspace again."
         case .restored:
             return "\(reason) The earlier session is still stored, in \(items)."
         case .deleted:
@@ -140,6 +140,12 @@ public struct SlackCredentialStore: Sendable {
     /// The token in `SLACK_TOKEN_<teamID>` and the cookie in
     /// `SLACK_COOKIE_<teamID>`. The index is not consulted: choosing the
     /// workspace is the caller's job.
+    ///
+    /// A call made while an import stores this workspace again can get the
+    /// new token with the old cookie: the Keychain has no transaction across
+    /// two items, and the reads take no lock, because a tool call would then
+    /// wait for the import. Slack answers such a pair with an invalid
+    /// session, and the next call reads the new pair.
     ///
     /// - Throws: `SlackCredentialError` naming the first item that is
     ///   missing or cannot be read, token first.
@@ -230,6 +236,17 @@ public struct SlackCredentialStore: Sendable {
             (SlackKeychain.tokenService(teamID: credential.teamID), credential.token),
             (SlackKeychain.cookieService(teamID: credential.teamID), credential.cookie),
         ]
+    }
+
+    /// Whether either item of `teamID` is in the Keychain, or could not be
+    /// read, so that it may be; false for a team id the layout cannot hold.
+    /// The index is not consulted.
+    public func mayHoldCredential(teamID: String) async -> Bool {
+        for service in [SlackKeychain.tokenService(teamID: teamID), SlackKeychain.cookieService(teamID: teamID)] {
+            guard KeychainWritePolicy.serviceRefusal(service) == nil else { return false }
+            if await reader.read(service: service) != .absent { return true }
+        }
+        return false
     }
 
     /// Deletes `SLACK_TOKEN_<teamID>`, then `SLACK_COOKIE_<teamID>`. An item

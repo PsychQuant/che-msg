@@ -48,20 +48,21 @@ enum SlackLocalConfig {
     }
 
     /// The workspaces in `teams`: one candidate per team with string `id`,
-    /// `domain`, `name`, `token` and `user_id` (other keys are ignored),
-    /// sorted by team id, and how many teams lacked one of them.
+    /// `domain`, `name` and `token` (`user_id` may be missing; other keys
+    /// are ignored), sorted by team id; how many teams lacked one of them;
+    /// and what scrubs every team's token, a skipped one's included.
     ///
     /// - Throws: `DesktopFormatError` when the text is not a JSON object
     ///   with a `teams` object, or no team is complete.
-    static func candidates(from json: String) throws -> (candidates: [ImportCandidate], skipped: Int) {
+    static func candidates(from json: String) throws -> (candidates: [ImportCandidate], skipped: Int, redaction: Redaction) {
         guard let config = try? JSONDecoder().decode(Config.self, from: Data(json.utf8)) else {
             throw DesktopFormatError("localConfig_v2 is not a JSON object with a teams object")
         }
         let complete = config.teams.values.compactMap { $0.candidate }.sorted { $0.workspace.teamID < $1.workspace.teamID }
         guard !complete.isEmpty else {
-            throw DesktopFormatError("localConfig_v2 lists no workspace with id, domain, name, token and user_id")
+            throw DesktopFormatError("localConfig_v2 lists no workspace with id, domain, name and token")
         }
-        return (complete, config.teams.count - complete.count)
+        return (complete, config.teams.count - complete.count, Redaction(secrets: config.teams.values.compactMap(\.token)))
     }
 
     private struct Config: Decodable {

@@ -193,7 +193,7 @@ struct CredentialPairTests {
         #expect(error?.outcome == .unchanged)
         #expect(error?.description.contains(item) == true)
         #expect(error?.description.contains("Nothing was changed") == true)
-        // Both ways out: `auth remove` knows only a workspace the index lists.
+        // Both ways out: a delete can fail where the read did.
         #expect(error?.description.contains("slack-all auth remove T01") == true)
         #expect(error?.description.contains("delete the item in Keychain Access") == true)
         #expect(keychain.writes.isEmpty)

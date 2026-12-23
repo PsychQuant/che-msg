@@ -71,10 +71,10 @@ struct ClipboardListTests {
         ("null", ["is JSON but not a list"]),
         (#""\#(skippedToken)""#, ["is JSON but not a list"]),
         ("[]", ["empty workspace list"]),
-        ("[1,null]", ["is complete (2 read)", "string: id, domain, name, token, user_id."]),
+        ("[1,null]", ["is complete (2 read)", "string: id, domain, name, token."]),
         (#"[{"id":"T01","domain":"alpha","name":"Alpha","user_id":"U01"}]"#, ["is complete (1 read)", "string: token."]),
-        (#"[{"id":"T01","domain":"alpha","name":"Alpha","token":"\#(skippedToken)","user_id":null}]"#,
-         ["is complete (1 read)", "string: user_id."]),
+        (#"[{"id":"T01","domain":"alpha","name":null,"token":"\#(skippedToken)"}]"#,
+         ["is complete (1 read)", "string: name."]),
     ]
 
     // spectra-scenario: slack-credentials / Each kind of unusable first read has its own message / what the first read holds decides the message
@@ -99,10 +99,10 @@ struct ClipboardListTests {
 
     // MARK: - Some workspaces incomplete
 
-    /// `alpha`, complete, between a workspace with a `user_id` of null and
+    /// `alpha`, complete, between a workspace with a `domain` of null and
     /// one without `token` whose `name` is a number.
     static let withIncomplete = """
-        [{"id":"T08","domain":"skipped-eight","name":"Eight","token":"\(skippedToken)","user_id":null},\
+        [{"id":"T08","domain":null,"name":"Eight","token":"\(skippedToken)","user_id":"U08"},\
         {"id":"T01","domain":"alpha","name":"Alpha","token":"\(Fake.alphaToken)","user_id":"U01"},\
         {"id":"T09","domain":"skipped-nine","name":9,"user_id":"U09"}]
         """
@@ -117,11 +117,25 @@ struct ClipboardListTests {
         #expect(run.keychain.contents.keys.sorted() == ["SLACK_COOKIE_T01", "SLACK_TOKEN_T01", "SLACK_WORKSPACES"])
         #expect(run.terminal.lines.contains("Read 1 workspace(s): Alpha."))
         #expect(run.terminal.lines.contains("Skipped 2 workspaces in which one or more of these was missing or not a string: "
-            + "name, token, user_id."))
-        for value in ["T08", "T09", "skipped-eight", "skipped-nine", "Eight", "U09", Self.skippedToken] {
+            + "domain, name, token."))
+        for value in ["T08", "T09", "skipped-nine", "Eight", "U08", "U09", Self.skippedToken] {
             #expect(!run.output.contains(value))
         }
         #expect(run.clipboard.current == nil)
+        expectNoSecrets(run.terminal.lines, run.error)
+    }
+
+    // spectra-scenario: slack-credentials / A workspace without a user id is imported / alpha's user_id is missing or not a string
+    @Test("a workspace whose user_id is missing or not a string is imported with the user id auth.test answers",
+          arguments: ["", #","user_id":null"#, #","user_id":7"#])
+    func userIDIsOptional(field: String) async throws {
+        let list = #"[{"id":"T01","domain":"alpha","name":"Alpha","token":"\#(Fake.alphaToken)"\#(field)}]"#
+
+        let run = await runImport(copies: [list, Fake.cookie])
+
+        #expect(run.error == nil)
+        #expect(run.results == [SlackImportResult(workspace: Fake.alpha, outcome: .imported)])
+        #expect(!run.output.contains("Skipped"))
         expectNoSecrets(run.terminal.lines, run.error)
     }
 
