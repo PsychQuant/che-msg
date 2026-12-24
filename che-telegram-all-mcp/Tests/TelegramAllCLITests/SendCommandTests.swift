@@ -57,4 +57,20 @@ final class SendCommandTests: XCTestCase {
         XCTAssertNil(TelegramAll.Send.exitNotice(forAnswer: #"{"id":5001,"status":"sent"}"#))
         XCTAssertNil(TelegramAll.Send.exitNotice(forAnswer: "not json"))
     }
+
+    /// The message was accepted, so losing the notice must not end the command with an
+    /// exception or a signal: a caller would take that for a failed send and send again.
+    // spectra-scenario: telegram-all-cli / The notice of an unconfirmed message cannot be written / send keeps its exit status when standard error cannot be written
+    func testSendKeepsItsExitStatusWhenStandardErrorCannotBeWritten() throws {
+        let open = Pipe()
+        TelegramAll.Send.writeNotice("notice", to: open.fileHandleForWriting)
+        try open.fileHandleForWriting.close()
+        XCTAssertEqual(try open.fileHandleForReading.readToEnd(), Data("notice\n".utf8))
+
+        TelegramAll.Send.writeNotice("notice", to: try XCTUnwrap(FileHandle(forReadingAtPath: "/dev/null")))
+
+        let abandoned = Pipe()
+        try abandoned.fileHandleForReading.close()
+        TelegramAll.Send.writeNotice("notice", to: abandoned.fileHandleForWriting)
+    }
 }

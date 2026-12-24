@@ -243,6 +243,14 @@ extension TelegramAll {
                 + "Check the chat before sending again."
         }
 
+        /// Writes the notice, or loses it: the message was accepted, so an unwritable
+        /// standard error must not end the command with a failure. `write(_:)` raises an
+        /// Objective-C exception Swift cannot catch, and a pipe nobody reads sends SIGPIPE.
+        static func writeNotice(_ notice: String, to output: FileHandle = .standardError) {
+            _ = fcntl(output.fileDescriptor, F_SETNOSIGPIPE, 1)
+            try? output.write(contentsOf: Data((notice + "\n").utf8))
+        }
+
         var sendKind: SendKind { photo ? .photo(compress: !noCompress) : .document }
 
         func validate() throws {
@@ -264,7 +272,7 @@ extension TelegramAll {
                     let answer = try await client.sendMessage(chatId: chatID, text: text ?? "", timeout: .seconds(waitSeconds))
                     print(answer)
                     if let notice = Self.exitNotice(forAnswer: answer) {
-                        FileHandle.standardError.write(Data((notice + "\n").utf8))
+                        Self.writeNotice(notice)
                     }
                     return
                 }

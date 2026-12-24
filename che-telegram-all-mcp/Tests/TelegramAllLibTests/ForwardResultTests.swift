@@ -114,6 +114,17 @@ final class ForwardResultTests: XCTestCase {
         XCTAssertEqual(got[0]["id"] as? Int64, 301)
     }
 
+    // spectra-scenario: telegram-all-lib / An answer departs from TDLib's format in a way that is not named / An answer outside the documented format still has one entry per id
+    func testAnAnswerOutsideTheDocumentedFormatStillHasOneEntryPerId() async {
+        for item in [#"{"@type":null,"id":301,"chat_id":42}"#, #"{"id":301,"chat_id":42,"sending_state":7}"#,
+                     #"{"id":301,"chat_id":42,"sending_state":{"@type":"messageSendingStateFailed","error":{"code":4000000000,"message":"X"}}}"#] {
+            let got = await entries([11, 12], messages: "[\(item),null]")
+            XCTAssertEqual(got.map { $0["source_message_id"] as? Int64 }, [11, 12], item)
+            XCTAssertTrue(["sent", "failed", "deleted", "unconfirmed"].contains(got[0]["status"] as? String), item)
+            assertNotForwarded(got[1], item)
+        }
+    }
+
     func testTheUnreadableNoteSaysTheMessageMayHaveBeenForwarded() {
         for phrase in ["could not be read", "may have been forwarded", "Check the chat before forwarding again"] {
             XCTAssertTrue(ForwardResult.unreadableNote.contains(phrase), phrase)
@@ -127,7 +138,10 @@ final class ForwardResultTests: XCTestCase {
     }
 
     // spec-example: telegram-all-lib / The type of a sending state decides how it is read
-    func testTheTypeOfASendingStateDecidesHowItIsRead() async {
+    func testTheTypeOfASendingStateDecidesHowItIsRead() async throws {
+        let update = #"{"@type":"updateMessageSendSucceeded","old_message_id":306,"message":{"id":7006,"chat_id":42}}"#
+        let results = SendResultUpdate.read(Data(update.utf8)).map { ($0.key, $0.outcome) }
+        XCTAssertEqual(results.count, 1)
         let rows: [(state: String, expected: String)] = [
             (#"{"@type":"messageSendingStateFuture","error":"x"}"#, "sent"), ("{}", "sent"),
             (#"{"@type":"messageSendingStateFailed","error":{"code":400,"message":"PEER_ID_INVALID"}}"#, "failed"),
@@ -135,7 +149,7 @@ final class ForwardResultTests: XCTestCase {
         ]
         for (state, expected) in rows {
             let got = await entries([11], messages: #"[{"id":306,"chat_id":42,"sending_state":\#(state)}]"#,
-                                    updates: [(key(306), .sent(messageId: 7006))])[0]
+                                    updates: results)[0]
             if expected == "unreadable" { assertUnreadable(got, state); continue }
             XCTAssertEqual(got["status"] as? String, expected, state)
             XCTAssertEqual(got["id"] as? Int64, expected == "sent" ? 7006 : nil, state)

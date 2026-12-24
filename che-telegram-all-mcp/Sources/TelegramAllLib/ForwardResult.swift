@@ -9,6 +9,10 @@ import TDLibKit
 /// (id, chat id, sending state), the way `SendResultUpdate` reads updates, and the full
 /// `Message` is decoded beside them for the answer's fields, so a message whose other
 /// fields do not decode still has a result.
+///
+/// The requirement names the departures from TDLib's format that count as unreadable. For
+/// others, which TDLib is not known to give, it promises only one entry per message, in
+/// order, so no check is added for them here (decided 2026-12-24, after four review rounds).
 public enum ForwardResult {
     /// What TDLib's answer says about one message.
     private enum Item {
@@ -90,8 +94,9 @@ public enum ForwardResult {
     }
 
     /// One item per message asked for. An object is read only when its type is the expected
-    /// one (an item or error without a type counts as a message or an error). Items are matched to messages by position, so a
-    /// missing list, or one of another length, tells nothing about any of them.
+    /// one (an item or error without a type counts as a message or an error). Items are
+    /// matched to messages by position, so a missing list, or one of another length, tells
+    /// nothing about any of them.
     private static func read(_ answer: Data, count: Int) -> [Item] {
         guard let object = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
               object["@type"] as? String == "messages",
