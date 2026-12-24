@@ -69,9 +69,14 @@ final class SendCommandTests: XCTestCase {
 
         TelegramAll.Send.writeNotice("notice", to: try XCTUnwrap(FileHandle(forReadingAtPath: "/dev/null")))
 
+        let before = signal(SIGPIPE, SIG_DFL)
+        defer { _ = signal(SIGPIPE, before) }
         let abandoned = Pipe()
         try abandoned.fileHandleForReading.close()
         TelegramAll.Send.writeNotice("notice", to: abandoned.fileHandleForWriting)
+        // What the command still writes before it exits must not end it either.
+        XCTAssertEqual(write(abandoned.fileHandleForWriting.fileDescriptor, "x", 1), -1)
+        XCTAssertEqual(errno, EPIPE)
         // The pipe can be shared with other processes, so it is left as it was.
         XCTAssertEqual(fcntl(abandoned.fileHandleForWriting.fileDescriptor, F_GETNOSIGPIPE), 0)
     }
