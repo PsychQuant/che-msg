@@ -61,8 +61,10 @@ extension SlackPacingConfig {
         return config
     }
 
+    /// A standard error that cannot be written loses the warning and nothing
+    /// else: `write(_:)` would raise an exception Swift cannot catch (#176).
     public static func writeToStandardError(_ line: String) {
-        FileHandle.standardError.write(Data((line + "\n").utf8))
+        try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
     }
 
     private static func override(_ name: String, in environment: [String: String], range: ClosedRange<Int>,
