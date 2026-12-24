@@ -28,6 +28,20 @@ final class SendResultToolsTests: XCTestCase {
         }
     }
 
+    // spectra-scenario: telegram-all-lib / message_ids is checked before forwarding / Forward ids are read or refused as a whole
+    func testForwardIdsAreReadOrRefusedAsAWhole() throws {
+        XCTAssertEqual(try parseForwardMessageIds(["message_ids": .array([.int(11), .string("12"), .int(13)])]), [11, 12, 13])
+        let refused: [(ids: Value?, names: String)] = [
+            (.array([.int(11), .string("12x"), .int(13)]), "message_ids[1]"), (.array([.int(11), .null]), "message_ids[1]"),
+            (.array([.double(1.5)]), "message_ids[0]"), (.array([]), "message_ids"), (nil, "message_ids"),
+        ]
+        for (ids, names) in refused {
+            XCTAssertThrowsError(try parseForwardMessageIds(ids.map { ["message_ids": $0] } ?? [:]), "\(String(describing: ids))") { error in
+                XCTAssertTrue("\(error)".contains(names), "\(error)")
+            }
+        }
+    }
+
     func testSendMessageOffersTimeoutAndExplainsTheResult() throws {
         let (tool, properties) = try tool("send_message")
         XCTAssertNotNil(properties["timeout_seconds"])

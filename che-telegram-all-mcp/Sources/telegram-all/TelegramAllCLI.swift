@@ -245,9 +245,12 @@ extension TelegramAll {
 
         /// Writes the notice, or loses it: the message was accepted, so an unwritable
         /// standard error must not end the command with a failure. `write(_:)` raises an
-        /// Objective-C exception Swift cannot catch, and a pipe nobody reads sends SIGPIPE.
+        /// Objective-C exception Swift cannot catch, and a pipe nobody reads sends SIGPIPE,
+        /// which is ignored in this process only: a flag on the descriptor would stay on
+        /// the pipe that later commands of the same shell line write to.
         static func writeNotice(_ notice: String, to output: FileHandle = .standardError) {
-            _ = fcntl(output.fileDescriptor, F_SETNOSIGPIPE, 1)
+            let previous = signal(SIGPIPE, SIG_IGN)
+            defer { _ = signal(SIGPIPE, previous) }
             try? output.write(contentsOf: Data((notice + "\n").utf8))
         }
 

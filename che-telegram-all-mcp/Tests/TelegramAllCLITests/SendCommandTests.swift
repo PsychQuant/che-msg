@@ -72,5 +72,7 @@ final class SendCommandTests: XCTestCase {
         let abandoned = Pipe()
         try abandoned.fileHandleForReading.close()
         TelegramAll.Send.writeNotice("notice", to: abandoned.fileHandleForWriting)
+        // The pipe can be shared with other processes, so it is left as it was.
+        XCTAssertEqual(fcntl(abandoned.fileHandleForWriting.fileDescriptor, F_GETNOSIGPIPE), 0)
     }
 }

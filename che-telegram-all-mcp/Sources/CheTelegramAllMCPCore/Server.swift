@@ -719,9 +719,7 @@ public final class CheTelegramAllMCPServer {
 
             case "forward_messages":
                 let ids = try parseChatForwardIds(args)
-                guard let msgIds = int64ArrayArg(args, "message_ids") else {
-                    return errorResult("message_ids is required")
-                }
+                let msgIds = try parseForwardMessageIds(args)
                 let wait = try parseSendWaitSeconds(args)
                 result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds,
                                                          timeout: .seconds(wait))
