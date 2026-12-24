@@ -96,3 +96,41 @@ internal func loadChat<Found>(
         throw TDLibClient.TDError.unknownChat(chatId: chatId, code: 400, message: notFound)
     }
 }
+
+extension TDLibKit.TDLibClient {
+    /// TDLib's answer to `query` as raw JSON (PsychQuant/che-msg#130), for a request whose
+    /// answer TDLibKit's typed decode cannot read: `forwardMessages` answers `null` for a
+    /// message it could not forward, but TDLibKit types its list as `[Message]`, so one
+    /// `null` made the whole answer fail to decode after the other messages were forwarded.
+    /// Sent the way TDLibKit sends its typed requests (a `DTO` with this client's encoder);
+    /// TDLib's `error` answer is thrown as TDLibKit's error, so a caller writes it inside
+    /// `tdlibCall` like every other request and gets the same error, 406 without its message.
+    func rawAnswer<Query: Codable>(to query: Query) async throws -> Data {
+        let answer: Data = try await withCheckedThrowingContinuation { continuation in
+            do {
+                try send(query: DTO(query, encoder: encoder)) { continuation.resume(returning: $0) }
+            } catch {
+                continuation.resume(throwing: error)
+            }
+        }
+        return try Self.checkedRawAnswer(answer)
+    }
+
+    /// `answer` unless it is TDLib's `error` object, which is thrown as TDLibKit's error, also
+    /// when its fields cannot be read: it is still a refusal, not an accepted request. Without
+    /// a readable code its message is dropped, since the code may be 406.
+    static func checkedRawAnswer(_ answer: Data) throws -> Data {
+        struct Head: Decodable {
+            let type: String
+            enum CodingKeys: String, CodingKey { case type = "@type" }
+        }
+        struct Code: Decodable { let code: Int }
+        struct Message: Decodable { let message: String }
+        let decoder = JSONDecoder()
+        guard (try? decoder.decode(Head.self, from: answer))?.type == "error" else { return answer }
+        guard let code = (try? decoder.decode(Code.self, from: answer))?.code else {
+            throw TDLibKit.Error(code: 0, message: "")
+        }
+        throw TDLibKit.Error(code: code, message: (try? decoder.decode(Message.self, from: answer))?.message ?? "")
+    }
+}

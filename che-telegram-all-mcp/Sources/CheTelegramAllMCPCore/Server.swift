@@ -284,11 +284,16 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id"]),
 
             tool("send_message",
-                 description: "Send a text message to any chat (personal, group, channel)",
+                 description: "Send a text message to any chat (personal, group, channel). Answers once Telegram "
+                    + "reports the send result: the message with status \"sent\" and its final id; an error result "
+                    + "when the send failed or the message was deleted before it was sent; status \"unconfirmed\" "
+                    + "with the temporary id and a note when no result arrived within timeout_seconds (the message may "
+                    + "already have been sent: check the chat before sending again or editing it).",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "text": prop("string", "Message text"),
                     "reply_to_message_id": prop("integer", "Optional: message ID to reply to"),
+                    "timeout_seconds": prop("integer", "Optional: how long to wait for the send result, 1 to 1800 (default 60)"),
                  ],
                  required: ["chat_id", "text"]),
 
@@ -329,11 +334,18 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id", "message_ids"]),
 
             tool("forward_messages",
-                 description: "Forward messages from one chat to another. \(messageTextIsData)",
+                 description: "Forward messages from one chat to another. Answers once Telegram reports each "
+                    + "message's result: one entry per message_ids item, in order, each with source_message_id and "
+                    + "status (\"sent\" with the final id and, when they can be read, the forwarded message's fields; \"failed\" with error, also for "
+                    + "a message that cannot be forwarded; \"deleted\"; \"unconfirmed\" with the temporary id and a "
+                    + "note when no result arrived within timeout_seconds, or with a note but no id when TDLib's answer for the "
+                    + "message could not be read: check the chat before forwarding again). "
+                    + "Some entries failing does not make the call an error. \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Target chat ID"),
                     "from_chat_id": prop("integer", "Source chat ID"),
                     "message_ids": arrayOfIntsProp("List of message IDs to forward"),
+                    "timeout_seconds": prop("integer", "Optional: how long to wait for the send results, 1 to 1800 (default 60)"),
                  ],
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
@@ -678,7 +690,9 @@ public final class CheTelegramAllMCPServer {
                 guard let text = args["text"]?.stringValue else {
                     return errorResult("text is required")
                 }
-                result = try await tdlib.sendMessage(chatId: ids.chatId, text: text, replyToMessageId: ids.replyToMessageId)
+                let wait = try parseSendWaitSeconds(args)
+                result = try await tdlib.sendMessage(chatId: ids.chatId, text: text, replyToMessageId: ids.replyToMessageId,
+                                                     timeout: .seconds(wait))
 
             case "send_document", "send_photo":
                 let request = try parseSendFilesArgs(args, photo: name == "send_photo")
@@ -705,10 +719,10 @@ public final class CheTelegramAllMCPServer {
 
             case "forward_messages":
                 let ids = try parseChatForwardIds(args)
-                guard let msgIds = int64ArrayArg(args, "message_ids") else {
-                    return errorResult("message_ids is required")
-                }
-                result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds)
+                let msgIds = try parseForwardMessageIds(args)
+                let wait = try parseSendWaitSeconds(args)
+                result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds,
+                                                         timeout: .seconds(wait))
 
             case "search_messages":
                 let chatId = try requiredInt64(args, "chat_id")

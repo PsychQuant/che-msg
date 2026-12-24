@@ -332,6 +332,8 @@ The skill turns your request into filters — text terms (all must occur, case-i
 
 **Write (7)**: `send_message`, `send_document`, `send_photo`, `edit_message`, `delete_messages`, `forward_messages`, `mark_as_read`
 
+From the binary release after 0.10.0, `send_message` and `forward_messages` wait for Telegram's send result: a message or entry has `status` `sent` (with its final id), and `unconfirmed` means no result arrived within `timeout_seconds` (default 60) or, for a forwarded message, that TDLib's answer could not be read — check the chat before sending or forwarding again. A failed text message is an error result; `forward_messages` reports a failure per entry ([#130](https://github.com/PsychQuant/che-msg/issues/130)). Binary 0.10.0, which this version pins, answers before the result.
+
 **Manage (4)**: `pin_message`, `unpin_message`, `set_chat_title`, `set_chat_description`
 
 **Group (2)**: `create_group`, `add_chat_member`

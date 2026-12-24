@@ -227,8 +227,32 @@ extension TelegramAll {
         @Flag(name: .customLong("no-compress"), help: "With --photo: send the images as original files")
         var noCompress = false
 
-        @Option(help: "Seconds to wait for the send results, 1 to 1800")
-        var timeout = 300
+        @Option(help: "Seconds to wait for the send results, 1 to 1800 (default 60 for a text message, 300 with --file)")
+        var timeout: Int?
+
+        /// The wait: `--timeout`, else 300 seconds for files and 60 for a text
+        /// message (#130).
+        var waitSeconds: Int { timeout ?? (files.isEmpty ? 60 : 300) }
+
+        /// What to add when a text message is still unconfirmed as the
+        /// command exits: nil otherwise.
+        static func exitNotice(forAnswer answer: String) -> String? {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
+                  object["status"] as? String == "unconfirmed" else { return nil }
+            return "telegram-all has exited before the send result arrived, so the message may not have been sent. "
+                + "Check the chat before sending again."
+        }
+
+        /// Writes the notice, or loses it: the message was accepted, so an unwritable
+        /// standard error must not end the command with a failure. `write(_:)` raises an
+        /// Objective-C exception Swift cannot catch, and a pipe nobody reads sends SIGPIPE.
+        /// That signal stays ignored until the command exits, for the buffered answer and
+        /// the log lines still to be written. It is ignored in this process only: a flag on
+        /// the descriptor would stay on a pipe that other commands of the shell line share.
+        static func writeNotice(_ notice: String, to output: FileHandle = .standardError) {
+            _ = signal(SIGPIPE, SIG_IGN)
+            try? output.write(contentsOf: Data((notice + "\n").utf8))
+        }
 
         var sendKind: SendKind { photo ? .photo(compress: !noCompress) : .document }
 
@@ -239,7 +263,7 @@ extension TelegramAll {
             if noCompress && !photo {
                 throw ValidationError("--no-compress needs --photo")
             }
-            if !(1...1800).contains(timeout) {
+            if let timeout, !(1...1800).contains(timeout) {
                 throw ValidationError("--timeout must be between 1 and 1800")
             }
         }
@@ -248,13 +272,17 @@ extension TelegramAll {
             try await TelegramAll.withClient { client in
                 try await TelegramAll.waitForAuth(client)
                 guard !files.isEmpty else {
-                    print(try await client.sendMessage(chatId: chatID, text: text ?? ""))
+                    let answer = try await client.sendMessage(chatId: chatID, text: text ?? "", timeout: .seconds(waitSeconds))
+                    print(answer)
+                    if let notice = Self.exitNotice(forAnswer: answer) {
+                        Self.writeNotice(notice)
+                    }
                     return
                 }
                 let checked = try SendFileCheck.check(files)
                 let report = try await client.sendFiles(
                     chatId: chatID, files: checked, kind: sendKind, caption: text,
-                    replyToMessageId: nil, timeout: .seconds(timeout))
+                    replyToMessageId: nil, timeout: .seconds(waitSeconds))
                 print(report.json())
             }
         }

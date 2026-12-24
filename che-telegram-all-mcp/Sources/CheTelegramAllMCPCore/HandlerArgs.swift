@@ -475,6 +475,21 @@ internal func parseChatForwardIds(_ args: [String: Value]) throws -> ChatForward
     )
 }
 
+/// The `message_ids` of `forward_messages` (#130). The answer has one entry per id, so an
+/// item that is not an integer is an error; dropped, it would leave the answer one short.
+internal func parseForwardMessageIds(_ args: [String: Value]) throws -> [Int64] {
+    guard let items = args["message_ids"]?.arrayValue, !items.isEmpty else {
+        throw HandlerArgError(message: "message_ids is required")
+    }
+    return try items.enumerated().map { index, item in
+        let name = "message_ids[\(index)]"
+        guard let id = try int64ArgValueStrict([name: item], name) else {
+            throw HandlerArgError(message: "\(name) must be an integer")
+        }
+        return id
+    }
+}
+
 /// `chat_id` (required) + `reply_to_message_id` (optional). Used by
 /// `send_message`. #33 behavior change: a junk `reply_to_message_id` now throws
 /// instead of silently dropping the reply target; absent / `.null` still yields
@@ -505,6 +520,19 @@ internal struct SendFilesArgs: Equatable {
 }
 
 internal let sendFilesTimeoutRange = 1...1800
+
+/// `timeout_seconds` of `send_message` / `forward_messages` (#130): how long
+/// to wait for the send results, 1 to 1800 (the range of the file tools),
+/// default 60 because a text message usually settles within seconds.
+internal let sendWaitDefaultSeconds = 60
+
+internal func parseSendWaitSeconds(_ args: [String: Value]) throws -> Int {
+    let seconds = try int64ArgValueStrict(args, "timeout_seconds").map(Int.init) ?? sendWaitDefaultSeconds
+    guard sendFilesTimeoutRange.contains(seconds) else {
+        throw HandlerArgError(message: "timeout_seconds must be between 1 and 1800; got \(seconds)")
+    }
+    return seconds
+}
 internal let sendFilesDefaultTimeout = 300
 
 internal func parseSendFilesArgs(_ args: [String: Value], photo: Bool) throws -> SendFilesArgs {
