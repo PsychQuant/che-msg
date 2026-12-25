@@ -109,7 +109,7 @@ Before any upload, every entry of `paths` SHALL be checked. An entry SHALL be ac
 ---
 ### Requirement: Files are sent in groups of at most ten
 
-The files of one call SHALL be sent in input order. Consecutive entries sent in the same form (photo or document) SHALL form a run; each run SHALL be split into groups of at most 10 entries, in order. A group of 2 to 10 entries SHALL be sent as one album; a group of 1 entry SHALL be sent as a single message. `caption` SHALL be attached to the first file of the first group only, and `reply_to_message_id` SHALL apply to the first group only.
+The files of one call SHALL be sent in input order; only a file that "A file held back by the rate limit is sent again" sends again can arrive after files that follow it in the call. Consecutive entries sent in the same form (photo or document) SHALL form a run; each run SHALL be split into groups of at most 10 entries, in order. A group of 2 to 10 entries SHALL be sent as one album; a group of 1 entry SHALL be sent as a single message. `caption` SHALL be attached to the first file of the first group only, and `reply_to_message_id` SHALL apply to the first group only.
 
 #### Scenario: Twelve documents are sent as two albums
 
@@ -304,9 +304,9 @@ The plugin README and the `send` skill SHALL list `send_document` and `send_phot
 ---
 ### Requirement: A file held back by the rate limit is sent again
 
-When a file of `send_document` or `send_photo` fails and TDLib's failed state says that the message can be sent again after a wait (`can_retry` true and `retry_after` greater than 0), the tool SHALL wait until that time has passed and then ask TDLib to send the message again with `resendMessages`, which replaces the failed message, provided that the wait ends before `timeout_seconds` passes. `timeout_seconds` SHALL cover the waits: it starts once, when the sends of the call have been issued. The results of the other files SHALL be taken while a file waits. The waiting files of one group SHALL be sent again in one request, once the longest of their waits has ended, so that an album stays an album. A file SHALL be sent again at most 5 times in one call.
+When a file of `send_document` or `send_photo` fails and TDLib's failed state says that the message can be sent again after a wait (`can_retry` true and `retry_after` greater than 0), the tool SHALL wait until that time has passed and then ask TDLib to send the message again with `resendMessages`, which replaces the failed message, provided that the wait ends before `timeout_seconds` passes. `timeout_seconds` SHALL cover the waits: it starts once, when the sends of the call have been issued. The results of the other files SHALL be taken while a file waits. The waiting files of one group SHALL be sent again in one request, once the longest of their waits has ended, so that an album stays an album. While several groups wait, a group SHALL NOT be sent again before an earlier group of the call that waits. A file SHALL be sent again at most 5 times in one call.
 
-The file SHALL be reported `failed` with the code and message of its last failure, without a further request, in exactly these cases: (1) TDLib gives no wait or says the message cannot be sent again; (2) the wait does not end before `timeout_seconds` passes; (3) the file has been sent again 5 times; (4) TDLib refuses the request to send it again, or answers `null` for the message. When TDLib accepted the request but its answer for the message cannot be read, the file SHALL be `unconfirmed`. Once `timeout_seconds` has passed, the tool SHALL NOT ask TDLib to send any file again, because the caller may send the files reported `failed` a second time. It SHALL NOT ask after the call was cancelled either; the files that are being sent are still waited for.
+The file SHALL be reported `failed` with the code and message of its last failure, without a further request, in exactly these cases: (1) TDLib gives no wait or says the message cannot be sent again; (2) the wait does not end before `timeout_seconds` passes; (3) the file has been sent again 5 times; (4) TDLib refuses the request to send it again, or answers `null` for the message; (5) another file of its group failed and is not sent again, for example because TDLib failed the rest of the album with code 400 "Group send failed" when the upload of one file was limited. In case (5) no file of the group is sent again from then on. When TDLib accepted the request but its answer for the message cannot be read, the file SHALL be `unconfirmed`. Once `timeout_seconds` has passed, the tool SHALL NOT ask TDLib to send any file again, because the caller may send the files reported `failed` a second time. It SHALL NOT ask after the call was cancelled either; the files that are being sent are still waited for. A result that was recorded before the answer is made SHALL be reported, also when a request to send again was under way when the timeout passed.
 
 The entry of a file that was sent again SHALL carry `waited_seconds`: the seconds between each failure and the request that followed it, added up and rounded to a whole number, at least 1. The entry of any other file SHALL NOT carry it. `send_message` and `forward_messages` do not send again.
 
@@ -323,7 +323,7 @@ The entry of a file that was sent again SHALL carry `waited_seconds`: the second
 
 #### Scenario: A file that is not sent again stays failed
 
-- **WHEN** a file fails and one of the four cases applies
+- **WHEN** a file fails and one of the five cases applies
 - **THEN** it is reported `failed` with TDLib's error
 
 ##### Example: what happens after a failure
@@ -341,6 +341,39 @@ One file, timeout 300 seconds, failure 429 "Too Many Requests: retry after N" wi
 | `retry_after` 32; then `retry_after` 290 | 1 | `failed` 429 "Too Many Requests: retry after 290", `waited_seconds` 33 |
 | `retry_after` 9 each time | 5 | `failed` 429, `waited_seconds` 50 |
 | `retry_after` 32 as the message TDLib returned at once, then sent | 1 | `sent`, `waited_seconds` 33 |
+
+#### Scenario: An album is sent again whole or not at all
+
+- **WHEN** a file of an album is held back by the rate limit and another file of the album failed and cannot be sent again
+- **THEN** no file of the album is sent again, and each is reported `failed` with its own error, at once
+
+##### Example: one file of the album cannot be sent again
+
+- **GIVEN** an album `a`, `b` with a timeout of 300 seconds, in which `b` fails with 429 "Too Many Requests: retry after 32" and can be sent again
+- **WHEN** `a` fails with 400 "Group send failed", or with 429 "Too Many Requests: retry after 400"
+- **THEN** no request to send again is made, `a` is reported `failed` with that error and `b` is reported `failed` 429, whichever of the two results came first
+
+#### Scenario: Waiting groups keep their order
+
+- **WHEN** two groups of a call wait and the wait of the later one ends first
+- **THEN** the later group is sent again after the earlier one
+
+##### Example: the second group's wait ends first
+
+- **GIVEN** two groups of one file each: the first waits 32 seconds as the failed message 301, the second 20 seconds as 302
+- **WHEN** both waits have ended
+- **THEN** the requests to send again are for 301 and then for 302, both not before the 32 seconds have passed, and the second file has `waited_seconds` 33
+
+#### Scenario: A result that came in time is reported
+
+- **WHEN** a file succeeds before the timeout while a request to send another file again is under way, and TDLib answers that request after the timeout
+- **THEN** the file is reported `sent`
+
+##### Example: a request crosses the timeout
+
+- **GIVEN** two groups of one file each with a timeout of 60 seconds: the first is still being uploaded, the second waits 58 seconds
+- **WHEN** both succeed, as 5001 and 5002, during the request to send the second again, which TDLib answers after 61 seconds
+- **THEN** the first is `sent` 5001 and the second is `sent` 5002
 
 #### Scenario: Nothing is sent again after the timeout
 
