@@ -97,14 +97,25 @@ extension ChatWindow {
         return String(label[..<count.lowerBound])
     }
 
-    /// Whether the title of a chat list row can be that of the chat
-    /// `title`: `<name>, <last message>, <date>`, or for a group
-    /// `<name>, N人, <last message>, <date>`. A name may hold `, ` too, so
-    /// more than one name can fit; the header tells after the press.
-    static func row(_ label: String, canBe title: String) -> Bool {
-        if label == title { return true }
-        guard label.hasPrefix(title + ", ") else { return false }
-        return label.dropFirst(title.count + 2).contains(", ")
+    enum RowMatch { case no, yes, unclear }
+
+    /// Whether the title of a chat list row is that of the chat `title`.
+    /// It is `<name>, <last message>, <date>`, or for a group
+    /// `<name>, N人, <last message>, <date>`, and both the name and the
+    /// message may hold `, `. The member count says where the name ends,
+    /// and three fields leave one reading. Any other row is `unclear` for
+    /// every name it can start with: pressing it could open another chat,
+    /// or leave no way back to the open one.
+    static func row(_ label: String, names title: String) -> RowMatch {
+        let fields = label.components(separatedBy: ", ")
+        guard fields.count >= 3 else { return label == title ? .yes : .no }
+        let count = fields.indices.dropFirst().dropLast(2).first {
+            fields[$0].range(of: "^[0-9][0-9,]*人$", options: .regularExpression) != nil
+        }
+        if let length = count ?? (fields.count == 3 ? 1 : nil) {
+            return fields[..<length].joined(separator: ", ") == title ? .yes : .no
+        }
+        return label == title || label.hasPrefix(title + ", ") ? .unclear : .no
     }
 
     package static func title(of window: AXUIElement) -> String? {

@@ -72,13 +72,14 @@ struct ChatNameTests {
         (["讀書會, 明天見, 昨天", "讀書會二, 好, 昨天"], "讀書會", 0),
         (["讀書會, 5人, 明天見, 昨天"], "讀書會", 0),
         (["好, 好, 昨天", "工作, 週會, 12人, 好, 昨天"], "工作, 週會", 1),
-    ])
+        (["讀書會, 5人, 好, 明天見, 昨天"], "讀書會", 0),
+        (["小明, 小華, 3人, 好, 昨天", "小明, 好, 昨天"], "小明", 1),
+        (["工作, 週會"], "工作, 週會", 0),
+    ] as [([String], String, Int)])
     func uniqueRowThatStartsWithTheCompleteName(titles: [String], title: String, index: Int) throws {
         for onRow in [false, true] {
             let rows = titles.map { row($0, onRow: onRow) }
-            let found = try controls.namedCell(rows, title: title)
-            #expect(found.cell == rows[index].children[0])
-            #expect(found.label == titles[index])
+            #expect(try controls.namedCell(rows, title: title) == rows[index].children[0])
         }
     }
 
@@ -88,44 +89,34 @@ struct ChatNameTests {
         (["讀書會, 明天見, 昨天"], "讀書", "chat_window_not_found"),
         (["小明, 讀書會, 昨天"], "讀書會", "chat_window_not_found"),
         (["讀書會, 預覽"], "讀書會", "chat_window_not_found"),
+        (["工作, 週會, 12人, 好, 昨天"], "工作", "chat_window_not_found"),
+        (["讀書會, 二, 好, 昨天"], "讀書會", "chat_ambiguous"),
+        (["讀書會, 二, 好, 昨天"], "讀書會, 二", "chat_ambiguous"),
+        (["讀書會, 好, 昨天"], "讀書會, 好", "chat_window_not_found"),
+        (["讀書會, 好, 昨天"], "讀書會, 好, 昨天", "chat_window_not_found"),
+        (["讀書會, 二, 好, 昨天", "讀書會, 好, 昨天"], "讀書會", "chat_ambiguous"),
         (["讀書會，明天見，昨天"], "讀書會", "chat_window_not_found"),
         ([""], "讀書會", "chat_window_not_found"),
-    ])
+    ] as [([String], String, String)])
     func otherRowsAreRefused(titles: [String], title: String, reason: String) {
         #expect(throws: ReadFailure(reason)) {
             try controls.namedCell(titles.map { row($0) }, title: title)
         }
     }
 
+    /// The open chat's own row has no readable title, and a group's name
+    /// starts with that chat's name (review of #170).
+    // spectra-scenario: line-ax-export / Find the row of a named chat / Rows and the title they match
+    @Test(arguments: [("小明, 小華, 3人, 好, 昨天", "chat_window_not_found"), ("小明, 小華, 好, 昨天", "chat_ambiguous")])
+    func longerNameIsNoWayBackToTheOpenChat(other: String, reason: String) {
+        #expect(throws: ReadFailure(reason)) {
+            try controls.namedCell([row(""), row(other)], title: "小明")
+        }
+    }
+
     @Test func rowAndCellMustAgree() {
         let mixed = Node(role: "AXRow", title: "讀書會, 好, 昨天", children: [Node(role: "AXCell", title: "其他, 好, 昨天")])
         #expect(throws: ReadFailure("chat_window_not_found")) { try controls.namedCell([mixed], title: "讀書會") }
-    }
-
-    private func watch(_ headers: [String?], title: String = "讀書會",
-                       label: String = "讀書會, 二, 好, 昨天") throws -> SelectionWatch.Step {
-        var watch = SelectionWatch(expected: "A", title: title, label: label)
-        var step = SelectionWatch.Step.waiting
-        for header in headers {
-            step = try watch.observe(header)
-            if step != .waiting { return step }
-        }
-        return step
-    }
-
-    // spectra-scenario: line-ax-export / The pressed row belongs to a longer name / Another reading of the pressed row
-    @Test func headerDecidesWhatThePressOpened() throws {
-        #expect(try watch(["A", nil, "讀書會", "讀書會"]) == .opened)
-        #expect(try watch(["A", "讀書會, 二", "讀書會, 二"]) == .other("讀書會, 二"))
-        #expect(try watch(["讀書會", nil, "讀書會"]) == .waiting)
-        #expect(try watch(["讀書會, 二", "讀書會"]) == .waiting)
-        #expect(try watch(["A", "A", "A"]) == .waiting)
-    }
-
-    // spectra-scenario: line-ax-export / Respect manual intervention
-    @Test func anUnrelatedHeaderIsAManualSelection() {
-        #expect(throws: ReadFailure("view_changed")) { try watch(["A", "C"]) }
-        #expect(throws: ReadFailure("view_changed")) { try watch(["讀書"]) }
     }
 
     @Test func requestedTitleIsReducedLikeTheHeader() throws {

@@ -197,17 +197,33 @@ package struct LoadedLibrary: Sendable {
         return try Overlap.desktop(history, visible)
     }
 
+    /// The chat `input` continues. A chat stored under the advertisement
+    /// label has no known name, so it is looked at only when no other chat
+    /// matches: beside the chat that has the name, both would overlap.
     private func match(_ input: LoadedTranscript, in state: State) throws -> (Chat, Overlap.Match)? {
+        let unnamed = state.chats.filter { $0.title == Self.advertisementLabel }
+        let named = state.chats.filter { $0.title != Self.advertisementLabel }
+        let (found, knownTitle) = try match(input, among: named, book: state.book)
+        if let found { return found }
+        let (fragment, unnamedInput) = try match(input, among: unnamed, untitled: true, book: state.book)
+        if fragment == nil && (knownTitle || unnamedInput) { throw ReadFailure("history_gap") }
+        return fragment
+    }
+
+    /// The one chat of `chats` that `input` overlaps, and whether one has
+    /// its title. `untitled`: their titles are not names.
+    private func match(_ input: LoadedTranscript, among chats: [Chat], untitled: Bool = false,
+                       book: Journal) throws -> (found: (Chat, Overlap.Match)?, knownTitle: Bool) {
         var found: (Chat, Overlap.Match)?
         var conflict = false
         var knownTitle = false
-        for chat in state.chats {
-            let title = chat.title == Self.advertisementLabel ? nil : chat.title
+        for chat in chats {
+            let title = untitled ? nil : chat.title
             if let name = input.title, let existing = title, name != existing { continue }
             if input.title == title { knownTitle = true }
             guard chat.undecodable == 0 else { continue }
             do {
-                let overlap = try overlap(known(chat, journal: state.book), input.rows)
+                let overlap = try overlap(known(chat, journal: book), input.rows)
                 if found != nil { conflict = true }
                 found = (chat, overlap)
             } catch let error as ReadFailure {
@@ -219,8 +235,7 @@ package struct LoadedLibrary: Sendable {
             }
         }
         guard !conflict else { throw ReadFailure("ambiguous_overlap") }
-        if found == nil && knownTitle { throw ReadFailure("history_gap") }
-        return found
+        return (found, knownTitle)
     }
 
     /// Serialize the visit as well as the write. The visit must return
@@ -249,7 +264,12 @@ package struct LoadedLibrary: Sendable {
                 try validate()
                 try dir.confirmPrivateLocation()
             }
-            guard !extra.isEmpty else { try validateBeforeWrite(); return result }
+            // A verified capture gives its name to a fragment stored under
+            // the advertisement label, also when it brings no new message.
+            let naming = input.title != nil && state.book.records.contains {
+                $0.id == pair?.0.chatID && $0.title == Self.advertisementLabel
+            }
+            guard !extra.isEmpty || naming else { try validateBeforeWrite(); return result }
             if let latest = pair?.0.messages.first?.sentAt, latest > now { throw ReadFailure("clock_changed") }
             let id = pair?.0.chatID ?? "loaded_" + UUID().uuidString
             if !state.book.records.contains(where: { $0.id == id }) {
@@ -260,9 +280,7 @@ package struct LoadedLibrary: Sendable {
             guard let index = state.book.records.firstIndex(where: { $0.id == id }),
                   state.book.records[index].entries.count + extra.count <= 100_000
             else { throw ReadFailure("journal_full") }
-            if let name = input.title, state.book.records[index].title == Self.advertisementLabel {
-                state.book.records[index].title = name
-            }
+            if naming { state.book.records[index].title = input.title }
             state.book.records[index].entries += extra.map { Entry(row: $0, observed: now) }
             let bytes = try JSONEncoder().encode(state.book)
             guard bytes.count <= 32 * 1024 * 1024 else { throw ReadFailure("journal_full") }
