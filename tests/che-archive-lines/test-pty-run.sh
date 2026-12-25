@@ -8,6 +8,8 @@
 # of the terminal, the wait had no deadline; and on a timeout the terminal was
 # closed before the kill, so the child died of SIGHUP first and killpg raised
 # (6 runs in 10 with a bash child: a traceback, exit 1, no output file).
+# A command that ends before its input is written made the write fail with
+# EIO on macOS under load: a traceback and exit 1 (#178).
 #
 # Only stand-in commands run here (bash, sleep); nothing touches LINE or the
 # mouse.
@@ -57,6 +59,43 @@ pty_out '' /bin/bash -c 'kill -TERM $$'
 rc=$?
 if [ "$rc" -eq 143 ]; then ok "a command ended by SIGTERM gives 128 + 15"
 else bad "signal exit (exit $rc)"; fi
+# #178: the command can end before its input is written. Then no process has
+# the terminal open, and on macOS the write gets EIO (seen under load with the
+# SIGTERM case above). Linux keeps the write in the terminal's buffer instead,
+# so this runs pty_run.py in-process with os.write replaced: it waits until the
+# command has exited, then raises EIO the way macOS does. Same on every run.
+# Popen.wait does the waiting: os.waitid is missing on macOS before Python 3.13.
+# These commands print nothing, and output is not checked: when a command exits,
+# macOS can drop what nobody has read (https://bugs.ruby-lang.org/issues/20682).
+pty_eio() {  # $@ = INPUT CMD [ARG...]
+    rm -f "$OUT"
+    python3 - "$(dirname "$PTY_RUN")" "$OUT" "$@" 2> "$ERR" <<'PY'
+import errno, os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import pty_run
+
+started = []
+real_popen = subprocess.Popen
+def popen(*args, **kwargs):
+    proc = real_popen(*args, **kwargs)
+    started.append(proc)
+    return proc
+def write_after_exit(fd, data):
+    started[-1].wait(timeout=pty_run.TIMEOUT)  # Popen keeps the status for run()
+    raise OSError(errno.EIO, os.strerror(errno.EIO))
+subprocess.Popen = popen
+os.write = write_after_exit
+sys.exit(pty_run.main(["pty_run.py"] + sys.argv[2:]))
+PY
+}
+pty_eio '' /bin/bash -c 'kill -TERM $$'
+rc=$?
+if [ "$rc" -eq 143 ] && [ -f "$OUT" ] && [ ! -s "$ERR" ]; then ok "the command exits before its input is written (EIO): 128 + 15, OUT written, nothing on stderr"
+else bad "exit before the input is written, signal (exit $rc)"; fi
+pty_eio $'250\n' /bin/bash -c 'exit 7'
+rc=$?
+if [ "$rc" -eq 7 ] && [ -f "$OUT" ] && [ ! -s "$ERR" ]; then ok "the command exits before its input is written (EIO): its exit status is passed through, OUT written, nothing on stderr"
+else bad "exit before the input is written, status (exit $rc)"; fi
 pty_out 'no newline' /bin/bash -c 'exit 0'
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'must be empty or end with a newline' "$OUT"; then ok "input that does not end in a newline: exit 2, and OUT says why"
