@@ -34,7 +34,7 @@ enum TDLibMessageDecoder {
         }
         return LocalMessage(id: messageId, chatId: chatId, date: record.date, sender: sender,
                             isOutgoing: record.isOutgoing, type: record.kind ?? .unknown, text: record.text,
-                            contentType: record.contentType)
+                            contentType: record.contentType, isFailedToSend: record.isFailedToSend ?? false)
     }
 
     /// What decoding `messages.data` reached; a field is nil when decoding
@@ -43,6 +43,7 @@ enum TDLibMessageDecoder {
         var messageId: Int64?
         var date: Int32?
         var isOutgoing: Bool?
+        var isFailedToSend: Bool?
         /// `sender_user_id` from the prefix.
         var senderUserId: Int64?
         /// `sender_dialog_id`, when decoding reached it.
@@ -60,7 +61,7 @@ enum TDLibMessageDecoder {
         var reader = TLReader(data)
         guard let prefix = try? readPrefix(&reader) else { return Record() }
         var record = Record(messageId: prefix.messageId, date: prefix.date, isOutgoing: prefix.isOutgoing,
-                            senderUserId: prefix.senderUserId)
+                            isFailedToSend: prefix.isFailedToSend, senderUserId: prefix.senderUserId)
         try? readContent(&reader, after: prefix, into: &record, isBroadcastChannel: isBroadcastChannel)
         return record
     }
@@ -78,6 +79,7 @@ enum TDLibMessageDecoder {
         let senderUserId: Int64?
         let date: Int32
         var isOutgoing: Bool { isSet(flags[0], 1) }
+        var isFailedToSend: Bool { isSet(flags[0], 2) }
     }
 
     /// The bits each of the four flag words defines in TDLib 1.8.60; bit 29 of

@@ -73,7 +73,8 @@ private func historyLines(_ messages: [[String: Any]], senders: Set<HistorySende
         let date = (message["date"] as? NSNumber).map {
             time.string(from: Date(timeIntervalSince1970: $0.doubleValue)) + offset
         } ?? "-"
-        let direction = (message["is_outgoing"] as? Bool).map { $0 ? "out" : "in" } ?? "?"
+        let unsent = (message["sending_state"] as? String).map { "-" + $0 } ?? ""
+        let direction = (message["is_outgoing"] as? Bool).map { $0 ? "out" + unsent : "in" } ?? "?"
         let sender = HistorySender(namedIn: message).flatMap { labels[$0] }.map { $0 + ": " } ?? ""
         return "\(id) \(date) \(direction) \(sender)\(oneLine(messageLineBody(message)))"
     }
