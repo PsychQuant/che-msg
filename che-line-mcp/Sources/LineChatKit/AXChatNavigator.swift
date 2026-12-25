@@ -88,17 +88,17 @@ final class AXChatNavigator: ChatNavigator {
         return result
     }
 
-    private func cell(in rows: [AXUIElement], title: String) throws -> AXUIElement {
-        let button = try ChatControls.live.namedCell(rows, title: title)
+    private func cell(in rows: [AXUIElement], title: String) throws -> (AXUIElement, label: String) {
+        let (button, label) = try ChatControls.live.namedCell(rows, title: title)
         guard ui.belongsToLine(button), AX.flag(button, kAXEnabledAttribute),
               AX.actions(button).contains(kAXPressAction) else { throw ReadFailure("press_required") }
-        return button
+        return (button, label)
     }
 
     func validatePair(original: String, target: String) throws {
         let candidates = try rows()
-        let first = try cell(in: candidates, title: original)
-        let second = try cell(in: candidates, title: target)
+        let (first, _) = try cell(in: candidates, title: original)
+        let (second, _) = try cell(in: candidates, title: target)
         guard !AX.same(first, second) else { throw ReadFailure("chat_ambiguous") }
         originalCell = first
         targetCell = second
@@ -106,7 +106,7 @@ final class AXChatNavigator: ChatNavigator {
     }
 
     func select(_ title: String, from expected: String) throws {
-        let control = try cell(in: rows(), title: title)
+        let (control, label) = try cell(in: rows(), title: title)
         let pinned = title == originalName ? originalCell : targetCell
         guard AX.same(pinned, control), try selected() == expected else { throw ReadFailure("view_changed") }
         try monitor.check()
@@ -114,15 +114,15 @@ final class AXChatNavigator: ChatNavigator {
         let code = AXUIElementPerformAction(control, kAXPressAction as CFString)
         guard code == .success || code == .cannotComplete else { throw ReadFailure("action_unconfirmed") }
         let deadline = ContinuousClock.now + .seconds(5)
-        var consecutive = 0
+        var watch = SelectionWatch(expected: expected, title: title, label: label)
         repeat {
             monitor.wait(0.15)
             try monitor.check()
-            if let current = ChatWindow.title(of: window) {
-                guard current == expected || current == title else { throw ReadFailure("view_changed") }
-                consecutive = current == title ? consecutive + 1 : 0
-                if consecutive >= 2 { try check(); return }
-            } else { consecutive = 0 }
+            switch try watch.observe(ChatWindow.title(of: window)) {
+            case .waiting: continue
+            case .opened: try check(); return
+            case .other(let other): try check(); throw OtherChatOpened(title: other)
+            }
         } while ContinuousClock.now < deadline
         throw ReadFailure("selection_unconfirmed")
     }

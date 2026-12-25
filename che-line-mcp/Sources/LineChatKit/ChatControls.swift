@@ -48,20 +48,20 @@ extension ChatControls where Node == AXUIElement {
 }
 
 extension ChatControls {
-    func namedCell(_ rows: [Node], title: String) throws -> Node {
-        var matches = [(cell: Node, sure: Bool)]()
+    /// The only row that can be the chat `title`, and that row's title.
+    func namedCell(_ rows: [Node], title: String) throws -> (cell: Node, label: String) {
+        var matches = [(cell: Node, label: String)]()
         for row in rows where role(row) == kAXRowRole {
             let cells = children(row)
             guard cells.count == 1, let cell = cells.first, role(cell) == kAXCellRole else { continue }
             // Only title attributes. Never infer the selected conversation
             // from its index.
-            let readings = [row, cell].map { attribute($0, kAXTitleAttribute) }.filter { !$0.isEmpty }
-                .map { ChatWindow.row($0, names: title) }
-            guard !readings.isEmpty, !readings.contains(.no) else { continue }
-            matches.append((cell, !readings.contains(.unclear)))
+            let labels = [row, cell].map { attribute($0, kAXTitleAttribute) }.filter { !$0.isEmpty }
+            guard let label = labels.last, labels.allSatisfy({ ChatWindow.row($0, canBe: title) }) else { continue }
+            matches.append((cell, label))
         }
         guard let one = matches.first else { throw ReadFailure("chat_window_not_found") }
-        guard matches.count == 1, one.sure else { throw ReadFailure("chat_ambiguous") }
-        return one.cell
+        guard matches.count == 1 else { throw ReadFailure("chat_ambiguous") }
+        return one
     }
 }

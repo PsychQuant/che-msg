@@ -97,26 +97,19 @@ extension ChatWindow {
         return String(label[..<count.lowerBound])
     }
 
-    enum RowMatch { case no, yes, unclear }
-
-    /// Whether the title of a chat list row is that of the chat `title`.
-    /// It is `<name>, <last message>, <date>`, or for a group
-    /// `<name>, N人, <last message>, <date>`, and both the name and the
-    /// message may hold `, `. The first field is certainly the name when a
-    /// member count follows it or there are just three fields. A later
-    /// count can belong to the group whose name stands before it, or to
-    /// the last message of a chat with a shorter name, which anybody can
-    /// write. Such a row, and one without a count, is `unclear`: pressing
-    /// it could open another chat, or leave no way back to the open one.
-    static func row(_ label: String, names title: String) -> RowMatch {
+    /// Whether the title of a chat list row can be that of the chat
+    /// `title`. It is `<name>, <last message>, <date>`, or for a group
+    /// `<name>, N人, <last message>, <date>`. The name and the message may
+    /// hold `, ` too, so a row can fit more than one name: a match is a
+    /// guess that the header has to confirm after the press.
+    static func row(_ label: String, canBe title: String) -> Bool {
         let fields = label.components(separatedBy: ", ")
-        guard fields.count >= 3 else { return label == title ? .yes : .no }
+        guard fields.count >= 3 else { return label == title }
         let count = fields.indices.dropFirst().dropLast(2).first {
             fields[$0].range(of: "^[0-9][0-9,]*人$", options: .regularExpression) != nil
         }
-        if count == 1 || fields.count == 3 { return fields[0] == title ? .yes : .no }
-        if let count { return fields[..<count].joined(separator: ", ") == title ? .unclear : .no }
-        return label == title || label.hasPrefix(title + ", ") ? .unclear : .no
+        if let count { return fields[..<count].joined(separator: ", ") == title }
+        return (1...(fields.count - 2)).contains { fields[..<$0].joined(separator: ", ") == title }
     }
 
     package static func title(of window: AXUIElement) -> String? {
