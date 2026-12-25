@@ -104,7 +104,8 @@ func reportingErrors<T>(_ body: () async throws -> T) async throws -> T {
     } catch is CancellationError {
         throw ExitCode.failure
     } catch {
-        FileHandle.standardError.write(Data("slack-all: \(error)\n".utf8))
+        // An unwritable standard error loses the message, not the exit status (#176).
+        try? FileHandle.standardError.write(contentsOf: Data("slack-all: \(error)\n".utf8))
         throw ExitCode.failure
     }
 }
