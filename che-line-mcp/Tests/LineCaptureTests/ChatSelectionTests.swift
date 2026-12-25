@@ -11,6 +11,8 @@ struct ChatSelectionTests {
         var log = [String]()
         var failRestore = false
         var stillLoading = false
+        /// The chat a press opens instead of the one asked for.
+        var opensInstead: String?
         func check() throws {
             if active { throw ReadFailure("line_activated") }
         }
@@ -29,6 +31,10 @@ struct ChatSelectionTests {
             guard title == expected else { throw ReadFailure("view_changed") }
             log.append("select " + name)
             if failRestore && name == "A" { throw ReadFailure("restore_unconfirmed") }
+            if name != "A", let other = opensInstead {
+                title = other
+                throw OtherChatOpened(title: other)
+            }
             if !stillLoading { title = name }
         }
         func capture() -> Int {
@@ -67,6 +73,23 @@ struct ChatSelectionTests {
             }
             #expect(!ui.log.contains("select A"))
         }
+    }
+
+    // spectra-scenario: line-ax-export / The pressed row belongs to a longer name / Another reading of the pressed row
+    @Test func anotherReadingOfThePressedRowIsUndone() {
+        let ui = Fake()
+        ui.choices = ["A", "讀書會"]
+        ui.opensInstead = "讀書會, 二"
+        #expect(throws: ReadFailure("chat_ambiguous")) {
+            try ChatSelection.visit("讀書會", via: ui) { ui.capture() }
+        }
+        #expect(ui.log == ["verify A", "select 讀書會", "select A", "verify A"])
+        ui.log = []
+        ui.failRestore = true
+        #expect(throws: ReadFailure("restore_unconfirmed")) {
+            try ChatSelection.visit("讀書會", via: ui) { ui.capture() }
+        }
+        #expect(!ui.log.contains { $0.hasPrefix("capture") })
     }
 
     @Test func noSelectionIfOriginalOrTargetIsAmbiguousOrNotReady() {

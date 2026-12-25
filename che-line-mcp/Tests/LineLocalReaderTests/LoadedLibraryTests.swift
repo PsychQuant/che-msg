@@ -62,6 +62,23 @@ struct LoadedLibraryTests {
         }
     }
 
+    // spectra-scenario: line-ax-export / Continue a fragment stored under the advertisement label / A fragment stored as AD
+    @Test func fragmentStoredAsTheAdvertisementLabelTakesTheRealName() throws {
+        try withScratch { root in
+            let library = LoadedLibrary(root: root)
+            _ = try library.update(at: start, read: { LoadedTranscript(initial, title: "AD") })
+            let saved = try library.update(at: start, read: { LoadedTranscript(initial + [extra], title: "讀書會") })
+            #expect(saved.status == "updated" && saved.added == 1 && saved.matched == 3)
+            let chats = try library.snapshot().chats
+            #expect(chats.map(\.title) == ["讀書會"])
+            #expect(chats.first?.messages.count == 4)
+            // A capture without a name keeps the one stored.
+            let unnamed = try library.update(at: start, read: { LoadedTranscript(initial + [extra, extra]) })
+            #expect(unnamed.status == "updated" && unnamed.added == 1)
+            #expect(try library.snapshot().chats.map(\.title) == ["讀書會"])
+        }
+    }
+
     // spectra-scenario: line-ax-export / Reject a gap or ambiguity
     @Test func neverGuessTheAccountOrCommitOnViewChange() throws {
         try withScratch { root in

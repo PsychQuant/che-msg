@@ -49,6 +49,9 @@ package struct LoadedLibrary: Sendable {
     let root: URL
     let zone: TimeZone
     static let journalName = ".loaded-history.json"
+    /// The advertisement text in the header of LINE 26.7, which earlier
+    /// builds stored as the title of every chat (#170). It names no chat.
+    package static let advertisementLabel = "AD"
 
     package init(root: URL = ExportReader.defaultFolder, zone: TimeZone = .current) {
         self.root = root
@@ -63,7 +66,7 @@ package struct LoadedLibrary: Sendable {
     private struct Record: Codable {
         let id: String
         let baseRevision: String?
-        let title: String?
+        var title: String?
         var entries: [Entry]
     }
 
@@ -199,8 +202,9 @@ package struct LoadedLibrary: Sendable {
         var conflict = false
         var knownTitle = false
         for chat in state.chats {
-            if let name = input.title, let existing = chat.title, name != existing { continue }
-            if input.title == chat.title { knownTitle = true }
+            let title = chat.title == Self.advertisementLabel ? nil : chat.title
+            if let name = input.title, let existing = title, name != existing { continue }
+            if input.title == title { knownTitle = true }
             guard chat.undecodable == 0 else { continue }
             do {
                 let overlap = try overlap(known(chat, journal: state.book), input.rows)
@@ -256,6 +260,9 @@ package struct LoadedLibrary: Sendable {
             guard let index = state.book.records.firstIndex(where: { $0.id == id }),
                   state.book.records[index].entries.count + extra.count <= 100_000
             else { throw ReadFailure("journal_full") }
+            if let name = input.title, state.book.records[index].title == Self.advertisementLabel {
+                state.book.records[index].title = name
+            }
             state.book.records[index].entries += extra.map { Entry(row: $0, observed: now) }
             let bytes = try JSONEncoder().encode(state.book)
             guard bytes.count <= 32 * 1024 * 1024 else { throw ReadFailure("journal_full") }

@@ -22,6 +22,7 @@ package enum LineDownload {
     /// This is the only download entry point for MCP and plain CLI save.
     /// There is no menu, save-sheet or native database fallback.
     package static func run(chatTitle: String? = nil) throws -> LoadedSummary {
+        let chatTitle = chatTitle.map(ChatWindow.name)
         let ui = try AXChatNavigator(title: chatTitle)
         return try capture(chatTitle, via: ui, library: LoadedLibrary()) {
             let title = try ui.selected()

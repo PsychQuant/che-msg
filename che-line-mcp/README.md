@@ -124,14 +124,16 @@ swift test --disable-automatic-resolution --filter 'SyncTests|InspectionTests|Me
 | `{}` | 目前唯一開啟的聊天室。多個聊天室同時開啟時，請指定名稱。 |
 | `{"chat_title":"讀書會"}` | 比對已開啟視窗的完整名稱。找不到時，核對聊天清單中的原聊天室與目標，必要時切換，讀取後嘗試還原。 |
 
-**切換可能觸發已讀。** 請使用完整且唯一的名稱。只會選取 LINE 提供獨立標題及可操作控制項的聊天室。清單無法核對、同名、標頭不符或無法還原時停止。若你自行切換聊天室或 LINE 跳到前景，程式不會強迫切回。沒有滑鼠、按鍵、剪貼簿、捲動、隱藏 LINE、開啟儲存視窗或自動重試。
+**切換可能觸發已讀。** 請使用完整且唯一的名稱，群組不必寫人數。只會選取 LINE 提供標題及可操作控制項的聊天室。清單無法核對、同名、標頭不符或無法還原時停止。
+
+清單的列標題是「名稱, 最後訊息, 日期」，群組在名稱後多一段「N人」。名稱本身可以有逗號，所以只看標題分不出名稱到哪裡為止：程式要求只有一列以這個名稱開頭，按下後再核對標頭。打開的若是名稱更長的另一個聊天室，會按回原本的聊天室並回報 `chat_ambiguous`，但那個聊天室可能已經顯示已讀。若你自行切換聊天室或 LINE 跳到前景，程式不會強迫切回。沒有滑鼠、按鍵、剪貼簿、捲動、隱藏 LINE、開啟儲存視窗或自動重試。
 
 - 只讀取訊息清單尾端最多 256 個已載入的控制項。必須取得穩定且可核對的連續尾段，至少三筆。無法辨識的列會切斷連續區段。資料不足或無法唯一核對既有對話時，回報 `insufficient_overlap`、`history_gap` 或 `ambiguous_overlap`。
 - 第一次可建立獨立的片段，回報 `created`。確認與舊檔或先前片段有唯一重疊時，僅寫入新增訊息並回報 `updated`。沒有新資料時回報 `current`。若沒有能核對的具名舊檔且新片段自成一份，會明示 `no_verified_baseline`。
 - 回覆包含 `message_count`、`matched_count`、`added_count`、`skipped_count`、`partial=true` 和 `complete_history=false`。不回傳內文、聊天室名稱或檔名。之後可用 `get_chats`、`get_chat_history` 或 `search_messages` 查詢。背景訊息的傳送日期未知，`sent_at` 為空值，`observed_at` 是本機觀察時間。
 - 文字檔不變。新增片段儲存在 `~/Library/Application Support/che-line-mcp/exports/.loaded-history.json`。目錄權限 `0700`，檔案 `0600`。內容為本機私人資料，請勿上傳或提交至 Git。
 
-**驗證範圍**　[#139](https://github.com/PsychQuant/che-msg/issues/139) 原先使用「儲存聊天」。在 LINE 26.7.0 實測時，即使先隱藏 LINE，完成存檔仍會搶焦點，因此 MCP 不採用這條路徑。新版已用合成資料驗證切換、還原及連續訊息比對，實機僅確認控制項支援 AXPress。尚未用私人聊天室實測跨聊天室擷取。
+**驗證範圍**　[#139](https://github.com/PsychQuant/che-msg/issues/139) 原先使用「儲存聊天」。在 LINE 26.7.0 實測時，即使先隱藏 LINE，完成存檔仍會搶焦點，因此 MCP 不採用這條路徑。新版已用合成資料驗證切換、還原及連續訊息比對，實機僅確認控制項支援 AXPress。尚未用私人聊天室實測跨聊天室擷取。[#170](https://github.com/PsychQuant/che-msg/issues/170) 依 LINE 26.7.0 實際的列標題與標頭改了名稱的讀法，只用合成的控制項驗證過。清單中讀不到標題的列仍然找不到。
 
 ## 不用程式控制滑鼠匯出
 
