@@ -867,8 +867,6 @@ tests:
 
 If an explicitly named chat has no open window, the server SHALL select only a unique matching sidebar control in the background and verify the exact header before capturing. It SHALL keep a verified route back to the original chat and restore it on success or failure unless interrupted by a foreground change, an unexpected panel or manual selection. It SHALL report failure on unconfirmed restoration and disclose potential read receipts. It SHALL NOT synthesize input events, select by position or read message previews to guess a title.
 
-A row title does not say where the name ends, so a name can also be read as the start of a longer name. When the header confirms, twice in a row, a chat that is neither the original nor the requested one, and the title of the pressed row can be read as that chat's name followed by its other fields, the server SHALL treat it as the result of its own press: it SHALL capture nothing, restore the original chat and report `chat_ambiguous`. Any other header SHALL be treated as a manual selection, without another press.
-
 #### Scenario: Restore the original conversation
 
 - **WHEN** a uniquely named conversation is selected and confirmed
@@ -879,17 +877,6 @@ A row title does not say where the name ends, so a name can also be read as the 
 - **GIVEN** original chat A and an available chat B
 - **WHEN** the user requests B
 - **THEN** the sequence is select B, verify B, capture B, select A, verify A
-
-#### Scenario: The pressed row belongs to a longer name
-
-- **WHEN** the requested name is the start of the name of the only matching row
-- **THEN** nothing is captured, the original chat is restored and the result is `chat_ambiguous`
-
-##### Example: Another reading of the pressed row
-
-- **GIVEN** original chat `A` and one row `讀書會, 二, 好, 昨天`, which belongs to the chat `讀書會, 二`
-- **WHEN** the user requests `讀書會`
-- **THEN** the row is pressed, the header shows `讀書會, 二`, nothing is captured, `A` is selected again, and the result is `chat_ambiguous`
 
 #### Scenario: Respect manual intervention
 
@@ -992,9 +979,11 @@ tests:
 
 The name of the open chat SHALL be read from the elements beside the split that holds the message list and the composer. When exactly one `AXGrowArea` is among them, the label SHALL be the first `AXButton` after it that has a title; when that title belongs to a control, one of `撥號`, `其他功能`, `聊天選單`, `聊天室選單`, `Chat menu` and `Chat options`, or there is no such button or more than one `AXGrowArea`, the header SHALL give no name. Without an `AXGrowArea` the label SHALL be the only `AXStaticText` there. The text `AD` SHALL NOT be a name. A name SHALL be the label without a final `, N人`, where N is written with digits and digit-group commas; a `chat_title` SHALL be reduced the same way before it is compared.
 
-A chat list row SHALL match a title only when every title its row and cell have is equal to that title, or starts with that title followed by `, ` and at least two more fields separated by `, `, as in `<name>, <last message>, <date>` and `<name>, N人, <last message>, <date>`. The comparison SHALL be exact and SHALL start at the first character; no other part of a row SHALL be compared. No matching row SHALL be `chat_window_not_found` and more than one SHALL be `chat_ambiguous`, both before anything is pressed.
+The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. The row's name SHALL be the fields before the first field, other than the first of all, that is a member count with at least two fields after it; without such a field, the first of exactly three fields; and the whole title when there are fewer than three. A row with such a name SHALL match only the `chat_title` that is equal to it. Any other row has no certain name: it SHALL count as a possible match for every `chat_title` it is equal to or starts with, followed by `, `. When a row and its cell both have a title, both SHALL match.
 
-A fragment stored under the title `AD` SHALL be treated as one without a title when a new capture is matched, and SHALL take the title of a capture that continues it.
+No matching row SHALL be `chat_window_not_found`. More than one, or one whose name is not certain, SHALL be `chat_ambiguous`. Both SHALL be decided before anything is pressed, for the requested chat and for the open chat the server has to return to.
+
+A fragment stored under the title `AD` SHALL be treated as one without a title, and SHALL be matched with a capture only when no other stored chat matches it. It SHALL take the title of a capture that is verified against it, also when that capture adds no message.
 
 #### Scenario: Header of a LINE 26.7 window
 
@@ -1015,7 +1004,7 @@ A fragment stored under the title `AD` SHALL be treated as one without a title w
 #### Scenario: Find the row of a named chat
 
 - **WHEN** a chat title is compared with the rows of the chat list
-- **THEN** only a unique row whose title starts with the complete name is accepted
+- **THEN** only a unique row whose name is certain and equal to that title is accepted
 
 ##### Example: Rows and the title they match
 
@@ -1024,7 +1013,13 @@ A fragment stored under the title `AD` SHALL be treated as one without a title w
 | `讀書會, 明天見, 昨天` and `讀書會二, 好, 昨天` | `讀書會` | the first row |
 | `讀書會, 5人, 明天見, 昨天` | `讀書會` | that row |
 | `工作, 週會, 12人, 好, 昨天` | `工作, 週會` | that row |
+| `讀書會, 5人, 好, 明天見, 昨天` | `讀書會` | that row |
+| `小明, 小華, 3人, 好, 昨天` and `小明, 好, 昨天` | `小明` | the second row |
 | `讀書會, 明天見, 昨天` and `讀書會, 5人, 好, 昨天` | `讀書會` | `chat_ambiguous` |
+| `讀書會, 二, 好, 昨天` | `讀書會` or `讀書會, 二` | `chat_ambiguous` |
+| a row without a title and `小明, 小華, 好, 昨天` | `小明` | `chat_ambiguous` |
+| a row without a title and `小明, 小華, 3人, 好, 昨天` | `小明` | `chat_window_not_found` |
+| `工作, 週會, 12人, 好, 昨天` | `工作` | `chat_window_not_found` |
 | `讀書會, 明天見, 昨天` | `讀書` | `chat_window_not_found` |
 | `小明, 讀書會, 昨天` | `讀書會` | `chat_window_not_found` |
 | `讀書會, 預覽` | `讀書會` | `chat_window_not_found` |
@@ -1039,3 +1034,15 @@ A fragment stored under the title `AD` SHALL be treated as one without a title w
 - **GIVEN** a stored fragment of three messages titled `AD`
 - **WHEN** a capture titled `讀書會` holds those three messages and one more
 - **THEN** the status is `updated`, one message is added, there is still one chat, and its title is `讀書會`
+
+##### Example: A verified capture without news
+
+- **GIVEN** a stored fragment of three messages titled `AD`
+- **WHEN** a capture titled `讀書會` holds the same three messages
+- **THEN** the status is `current`, no message is added, and the chat's title is `讀書會`
+
+##### Example: A named chat comes first
+
+- **GIVEN** messages 1 to 20 of one chat, of which 1 to 5 are stored as `AD` and 9 to 13 as `讀書會`
+- **WHEN** a capture titled `讀書會` holds messages 1 to 20
+- **THEN** messages 14 to 20 are added to `讀書會`, and the fragment `AD` stays as it was
