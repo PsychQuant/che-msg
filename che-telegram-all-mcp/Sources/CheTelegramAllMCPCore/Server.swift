@@ -711,15 +711,13 @@ public final class CheTelegramAllMCPServer {
 
             case "delete_messages":
                 let chatId = try requiredInt64(args, "chat_id")
-                guard let msgIds = int64ArrayArg(args, "message_ids") else {
-                    return errorResult("message_ids is required")
-                }
+                let msgIds = try requiredInt64List(args, "message_ids")
                 let revoke = args["revoke"]?.boolValue ?? true
                 result = try await tdlib.deleteMessages(chatId: chatId, messageIds: msgIds, revoke: revoke)
 
             case "forward_messages":
                 let ids = try parseChatForwardIds(args)
-                let msgIds = try parseForwardMessageIds(args)
+                let msgIds = try requiredInt64List(args, "message_ids")
                 let wait = try parseSendWaitSeconds(args)
                 result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds,
                                                          timeout: .seconds(wait))
@@ -763,17 +761,15 @@ public final class CheTelegramAllMCPServer {
 
             case "mark_as_read":
                 let chatId = try requiredInt64(args, "chat_id")
-                guard let msgIds = int64ArrayArg(args, "message_ids") else {
-                    return errorResult("message_ids is required")
-                }
+                let msgIds = try requiredInt64List(args, "message_ids")
                 result = try await tdlib.markAsRead(chatId: chatId, messageIds: msgIds)
 
             // Group Creation
             case "create_group":
-                guard let title = args["title"]?.stringValue,
-                      let userIds = int64ArrayArg(args, "user_ids") else {
-                    return errorResult("title and user_ids are required")
+                guard let title = args["title"]?.stringValue else {
+                    return errorResult("title is required")
                 }
+                let userIds = try requiredInt64List(args, "user_ids")
                 result = try await tdlib.createGroup(title: title, userIds: userIds)
 
             case "add_chat_member":
@@ -882,16 +878,6 @@ public final class CheTelegramAllMCPServer {
     }
 
     // MARK: - Helpers
-
-    private func int64ArrayArg(_ args: [String: Value], _ key: String) -> [Int64]? {
-        guard let arr = args[key]?.arrayValue else { return nil }
-        let result = arr.compactMap { value -> Int64? in
-            if let n = value.intValue { return Int64(n) }
-            if let s = value.stringValue { return Int64(s) }
-            return nil
-        }
-        return result.isEmpty ? nil : result
-    }
 
     private func errorResult(_ message: String) -> CallTool.Result {
         CallTool.Result(content: [.text(text: "Error: \(message)", annotations: nil, _meta: nil)], isError: true)
