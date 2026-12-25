@@ -860,8 +860,10 @@ public final class TDLibClient {
             title: title,
             userIds: userIds
         ) }
-        let chat = try await tdlibCall { try await openClient.getChat(chatId: created.chatId) }
-        return try toJSON(chatToDict(chat), afterChange: true)
+        let group = await CreatedGroup.fields(chatId: created.chatId) {
+            chatToDict(try await tdlibCall { try await openClient.getChat(chatId: created.chatId) })
+        }
+        return try toJSON(group, afterChange: true)
     }
 
     public func addChatMember(chatId: Int64, userId: Int64) async throws -> String {

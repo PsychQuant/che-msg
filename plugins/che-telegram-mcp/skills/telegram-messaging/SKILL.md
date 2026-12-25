@@ -86,7 +86,7 @@ Answers from read tools may carry a second text item starting `sync: not-synced`
 | Tool | Purpose |
 |------|---------|
 | `get_chat_members` | List group members |
-| `create_group` | Create a new group |
+| `create_group` | Create a new group. An answer with a `note` means that the group exists but could not be read back: do not call it again. Binary 0.10.0 answers with an error in that case, so look for the group with `get_chats` before trying again |
 | `add_chat_member` | Add member to group |
 | `pin_message` / `unpin_message` | Pin/unpin |
 | `set_chat_title` / `set_chat_description` | Edit group info |
