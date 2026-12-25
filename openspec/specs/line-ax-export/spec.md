@@ -867,6 +867,8 @@ tests:
 
 If an explicitly named chat has no open window, the server SHALL select only a unique matching sidebar control in the background and verify the exact header before capturing. It SHALL keep a verified route back to the original chat and restore it on success or failure unless interrupted by a foreground change, an unexpected panel or manual selection. It SHALL report failure on unconfirmed restoration and disclose potential read receipts. It SHALL NOT synthesize input events, select by position or read message previews to guess a title.
 
+Both rows SHALL be found by their names before the first press. For each press the server SHALL use the row found then, as long as it is still in the list and its title still is, or starts with, the chat's name followed by `, `; otherwise it SHALL stop with `view_changed`, or `restore_unconfirmed` on the way back. It SHALL NOT look for the row by name again, because a new message changes its title.
+
 A row title does not always say where the name ends, so the press can open another chat than the requested one. When the header names a chat whose name the pressed row's title starts with, but not the requested one, the server SHALL capture nothing, SHALL press the original chat's row again and SHALL report `other_chat_opened`; when the header then does not name the original chat, it SHALL report `restore_unconfirmed`. A header that names any other chat is a manual selection.
 
 The reply to `chat_ambiguous` SHALL ask the user to rename one of the chats in LINE. The reply to `other_chat_opened` SHALL say that another chat was opened and may show as read. Neither SHALL contain a chat name.
@@ -881,6 +883,17 @@ The reply to `chat_ambiguous` SHALL ask the user to rename one of the chats in L
 - **GIVEN** original chat A and an available chat B
 - **WHEN** the user requests B
 - **THEN** the sequence is select B, verify B, capture B, select A, verify A
+
+##### Example: A message arrives during the capture
+
+| The original chat `小明` was found in a row whose title is now | Another row | The way back |
+| ---------------------------------------------------------- | ----------- | ------------ |
+| `小明, 好, 昨天` | `小明, 早, 昨天` | the row found before |
+| `小明, 晚餐, 3人, 7點, 昨天` | `小明, 早, 昨天` | the row found before |
+| `小明, 好, 明天見, 昨天` | `小明, 早, 昨天` | the row found before |
+| `小美, 好, 昨天` | `小明, 早, 昨天` | none |
+| `小明二, 好, 昨天` | `小明, 早, 昨天` | none |
+| no title | `小明, 早, 昨天` | none |
 
 #### Scenario: The pressed row belongs to another name
 
@@ -1001,7 +1014,7 @@ tests:
 
 The name of the open chat SHALL be read from the elements beside the split that holds the message list and the composer. When exactly one `AXGrowArea` is among them, the label SHALL be the first `AXButton` after it that has a title; when that title belongs to a control, one of `撥號`, `其他功能`, `聊天選單`, `聊天室選單`, `Chat menu` and `Chat options`, or there is no such button or more than one `AXGrowArea`, the header SHALL give no name. Without an `AXGrowArea` the label SHALL be the only `AXStaticText` there. The text `AD` SHALL NOT be a name. A name SHALL be the label without a final `, N人`, where N is written with digits and digit-group commas; a `chat_title` SHALL be reduced the same way before it is compared.
 
-The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. When a field after the first is a member count with at least two fields after it, the row can only be the chat named by the fields before the first such count. Otherwise a row of three or more fields can be every chat named by its first fields that leaves at least two fields, and a shorter title only the chat equal to it. When a row and its cell both have a title, both SHALL fit.
+The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. When a field after the first is a member count with at least two fields after it, the row SHALL be taken for the chat named by the fields before the first such count, and for no other. When that count is part of the last message of a chat with a shorter name, this is wrong: the chat is then not found by its name, and a chat of the same name in another row is not reported as a namesake. The README SHALL say so. Otherwise a row of three or more fields can be every chat named by its first fields that leaves at least two fields, and a shorter title only the chat equal to it. When a row and its cell both have a title, both SHALL fit.
 
 No row that can be the `chat_title` SHALL be `chat_window_not_found`. More than one SHALL be `chat_ambiguous`: the chats can have the same name. So SHALL be one row for both the requested chat and the open chat the server has to return to. These SHALL be decided before anything is pressed, for both chats. One row is accepted, and the header confirms it after the press.
 
