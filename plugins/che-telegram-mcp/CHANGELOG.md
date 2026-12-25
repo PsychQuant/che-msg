@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- README, `send` and `telegram-messaging` describe the send results of `send_message` and `forward_messages` that come with the binary release after 0.10.0 (`status` `sent` / `unconfirmed`, an error for a failed text message, one entry per forwarded message) ([#130](https://github.com/PsychQuant/che-msg/issues/130)). Both skills say that an answer without `status`, from binary 0.10.0, does not confirm delivery, and that an error result is reported as it is.
 - README: what pre-approving the read tools means. Text that anyone in those chats can write reaches Claude without a prompt, so the ask rules for the tools that send, change or write matter most then; and `output_dir` belongs outside every `.claude` directory ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
 - `archive-telegram`: the manifest's `warning` about a git work tree, which binaries after 0.10.0 add, is not a finding when it names the repository `output_dir` is in, because the skill has already checked that git ignores the archive there. A warning about any other work tree (a chat directory linked into another repository, or a repository made below `output_dir`) is reported ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
 
