@@ -64,6 +64,9 @@ else bad "signal exit (exit $rc)"; fi
 # SIGTERM case above). Linux keeps the write in the terminal's buffer instead,
 # so this runs pty_run.py in-process with os.write replaced: it waits until the
 # command has exited, then raises EIO the way macOS does. Same on every run.
+# Popen.wait does the waiting: os.waitid is missing on macOS before Python 3.13.
+# These commands print nothing, and output is not checked: when a command exits,
+# macOS can drop what nobody has read (https://bugs.ruby-lang.org/issues/20682).
 pty_eio() {  # $@ = INPUT CMD [ARG...]
     rm -f "$OUT"
     python3 - "$(dirname "$PTY_RUN")" "$OUT" "$@" 2> "$ERR" <<'PY'
@@ -78,20 +81,20 @@ def popen(*args, **kwargs):
     started.append(proc)
     return proc
 def write_after_exit(fd, data):
-    os.waitid(os.P_PID, started[-1].pid, os.WEXITED | os.WNOWAIT)  # exited, not yet reaped
+    started[-1].wait(timeout=pty_run.TIMEOUT)  # Popen keeps the status for run()
     raise OSError(errno.EIO, os.strerror(errno.EIO))
 subprocess.Popen = popen
 os.write = write_after_exit
 sys.exit(pty_run.main(["pty_run.py"] + sys.argv[2:]))
 PY
 }
-pty_eio '' /bin/bash -c 'echo "printed before exit"; kill -TERM $$'
+pty_eio '' /bin/bash -c 'kill -TERM $$'
 rc=$?
-if [ "$rc" -eq 143 ] && grep -q 'printed before exit' "$OUT" && [ ! -s "$ERR" ]; then ok "the command exits before its input is written (EIO): 128 + 15, its output in OUT, nothing on stderr"
+if [ "$rc" -eq 143 ] && [ -f "$OUT" ] && [ ! -s "$ERR" ]; then ok "the command exits before its input is written (EIO): 128 + 15, OUT written, nothing on stderr"
 else bad "exit before the input is written, signal (exit $rc)"; fi
-pty_eio $'250\n' /bin/bash -c 'echo "done early"; exit 7'
+pty_eio $'250\n' /bin/bash -c 'exit 7'
 rc=$?
-if [ "$rc" -eq 7 ] && grep -q 'done early' "$OUT" && [ ! -s "$ERR" ]; then ok "the command exits before its input is written (EIO): its exit status and output pass through"
+if [ "$rc" -eq 7 ] && [ -f "$OUT" ] && [ ! -s "$ERR" ]; then ok "the command exits before its input is written (EIO): its exit status is passed through, OUT written, nothing on stderr"
 else bad "exit before the input is written, status (exit $rc)"; fi
 pty_out 'no newline' /bin/bash -c 'exit 0'
 rc=$?

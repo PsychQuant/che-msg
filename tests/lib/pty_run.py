@@ -15,10 +15,12 @@ terminal's echo of INPUT, goes to the file OUT.
 Exits with the command's exit status, 128 + N if signal N ended it, or 124 if
 it is still running after SECONDS (default TIMEOUT); its process group is then
 killed and OUT says so. A command that ends before INPUT is written still
-gets its output and exit status reported; INPUT is then dropped. Exits 127 if
-CMD cannot be started, and 2 if called wrongly. Once the arguments name OUT,
-it is written on every exit, with the reason when the command did not run to
-the end, so a caller cannot read a previous run's output by mistake.
+gets its exit status reported; INPUT is then dropped, and on macOS OUT may
+lack what the command printed: the terminal there can discard output that is
+still unread when the last process closes it. Exits 127 if CMD cannot be
+started, and 2 if called wrongly. Once the arguments name OUT, it is written
+on every exit, with the reason when the command did not run to the end, so a
+caller cannot read a previous run's output by mistake.
 tests/che-archive-lines/test-pty-run.sh tests these exits.
 
 Why not `script -q /dev/null CMD`: macOS script(1) does give the command a
@@ -101,8 +103,8 @@ def run(cmd: list[str], typed: str, timeout: float) -> tuple[bytes, int]:
         except OSError as e:
             # EIO: no process has the terminal open any more, so the command
             # ended (or closed its copies) before its input could be written.
-            # macOS gives this under load (#178); what it printed and its exit
-            # status are still collected below.
+            # macOS gives this under load (#178). Its exit status is still
+            # collected below, and so is any output the terminal still holds.
             if e.errno != errno.EIO:
                 raise
         if not short_write:
