@@ -979,11 +979,11 @@ tests:
 
 The name of the open chat SHALL be read from the elements beside the split that holds the message list and the composer. When exactly one `AXGrowArea` is among them, the label SHALL be the first `AXButton` after it that has a title; when that title belongs to a control, one of `撥號`, `其他功能`, `聊天選單`, `聊天室選單`, `Chat menu` and `Chat options`, or there is no such button or more than one `AXGrowArea`, the header SHALL give no name. Without an `AXGrowArea` the label SHALL be the only `AXStaticText` there. The text `AD` SHALL NOT be a name. A name SHALL be the label without a final `, N人`, where N is written with digits and digit-group commas; a `chat_title` SHALL be reduced the same way before it is compared.
 
-The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. The row's name SHALL be the fields before the first field, other than the first of all, that is a member count with at least two fields after it; without such a field, the first of exactly three fields; and the whole title when there are fewer than three. A row with such a name SHALL match only the `chat_title` that is equal to it. Any other row has no certain name: it SHALL count as a possible match for every `chat_title` it is equal to or starts with, followed by `, `. When a row and its cell both have a title, both SHALL match.
+The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. The row's name SHALL be the first field when the second is a member count with at least two fields after it, or when there are exactly three fields; and the whole title when there are fewer than three. A row with such a name SHALL match only the `chat_title` that is equal to it. Any other row has no certain name, because the last message, which anybody can write, may hold a member count too. When a later field is a member count with at least two fields after it, the row SHALL count as a possible match only for the fields before the first such count; without one, for every `chat_title` the row is equal to or starts with, followed by `, `. When a row and its cell both have a title, both SHALL match.
 
 No matching row SHALL be `chat_window_not_found`. More than one, or one whose name is not certain, SHALL be `chat_ambiguous`. Both SHALL be decided before anything is pressed, for the requested chat and for the open chat the server has to return to.
 
-A fragment stored under the title `AD` SHALL be treated as one without a title, and SHALL be matched with a capture only when no other stored chat matches it. It SHALL take the title of a capture that is verified against it, also when that capture adds no message.
+A fragment stored under the title `AD` SHALL be treated as one without a title, and SHALL NOT be looked at when a capture that has a name matches the stored chat of that name. Otherwise a capture that matches such a fragment and another stored chat SHALL be `ambiguous_overlap`. It SHALL take the title of a capture that is verified against it, also when that capture adds no message.
 
 #### Scenario: Header of a LINE 26.7 window
 
@@ -1012,7 +1012,7 @@ A fragment stored under the title `AD` SHALL be treated as one without a title, 
 | ---------- | ------------ | ------ |
 | `讀書會, 明天見, 昨天` and `讀書會二, 好, 昨天` | `讀書會` | the first row |
 | `讀書會, 5人, 明天見, 昨天` | `讀書會` | that row |
-| `工作, 週會, 12人, 好, 昨天` | `工作, 週會` | that row |
+| `讀書會, 3人, 好, 昨天` | `讀書會` | that row |
 | `讀書會, 5人, 好, 明天見, 昨天` | `讀書會` | that row |
 | `小明, 小華, 3人, 好, 昨天` and `小明, 好, 昨天` | `小明` | the second row |
 | `讀書會, 明天見, 昨天` and `讀書會, 5人, 好, 昨天` | `讀書會` | `chat_ambiguous` |
@@ -1020,6 +1020,7 @@ A fragment stored under the title `AD` SHALL be treated as one without a title, 
 | a row without a title and `小明, 小華, 好, 昨天` | `小明` | `chat_ambiguous` |
 | a row without a title and `小明, 小華, 3人, 好, 昨天` | `小明` | `chat_window_not_found` |
 | `工作, 週會, 12人, 好, 昨天` | `工作` | `chat_window_not_found` |
+| `工作, 週會, 12人, 好, 昨天` | `工作, 週會` | `chat_ambiguous` |
 | `讀書會, 明天見, 昨天` | `讀書` | `chat_window_not_found` |
 | `小明, 讀書會, 昨天` | `讀書會` | `chat_window_not_found` |
 | `讀書會, 預覽` | `讀書會` | `chat_window_not_found` |
@@ -1046,3 +1047,9 @@ A fragment stored under the title `AD` SHALL be treated as one without a title, 
 - **GIVEN** messages 1 to 20 of one chat, of which 1 to 5 are stored as `AD` and 9 to 13 as `讀書會`
 - **WHEN** a capture titled `讀書會` holds messages 1 to 20
 - **THEN** messages 14 to 20 are added to `讀書會`, and the fragment `AD` stays as it was
+
+##### Example: A capture without a name
+
+- **GIVEN** messages 1 to 20 of one chat, of which 1 to 5 are stored as `AD` and 9 to 13 as `讀書會`
+- **WHEN** a capture without a name holds messages 1 to 20
+- **THEN** the error is `ambiguous_overlap`, and both chats keep their five messages
