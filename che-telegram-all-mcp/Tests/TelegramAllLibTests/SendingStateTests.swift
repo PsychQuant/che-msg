@@ -36,6 +36,11 @@ final class SendingStateTests: XCTestCase {
         XCTAssertEqual(stored(7_340_034, failed: true)["sending_state"] as? String, "failed")
         XCTAssertNil(stored(7_340_034, failed: false)["sending_state"])
         XCTAssertNil(stored(5, failed: true)["sending_state"], "a record of another message")
+        // The flag comes before the content, so it is known when the content cannot be read.
+        let whole = LocalReaderRecords.message(id: 7_340_034, sender: 1000, date: 1_760_000_000, outgoing: true, text: "a", failed: true)
+        let cut = TDLibMessageDecoder.message(chatId: 777, messageId: 7_340_034, senderColumn: 1000, data: Array(whole.dropLast(8))).dictionary
+        XCTAssertEqual(cut["type"] as? String, "unknown")
+        XCTAssertEqual(cut["sending_state"] as? String, "failed")
     }
 
     // spectra-scenario: telegram-history-export / Send answers keep their status alone / pending when created, sent when answered

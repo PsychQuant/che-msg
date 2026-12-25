@@ -64,7 +64,7 @@ Answers from read tools may carry a second text item starting `sync: not-synced`
 |------|---------|
 | `get_chat_history` | Read history (`chat_id`, `limit`, `from_message_id`, optional `since_date` / `until_date` / `max_messages`) |
 | `search_messages` | Search within a chat by keyword |
-| (both) | A message with `sending_state` (`pending` or `failed`) has not reached Telegram. Binary 0.10.0 does not mark such messages, so a file that failed looks sent: go by the `status` the send tool reported |
+| (both) | A message with `sending_state` (`pending` or `failed`) has not reached Telegram. While a `send_document` or `send_photo` call is still running, do not send its `failed` files again: the call may. Binary 0.10.0 does not mark such messages, so a file that failed looks sent: go by the `status` the send tool reported |
 | `dump_chat_to_markdown` | One-shot export with date range / cap |
 | `archive_chat_to_markdown` | Incremental per-day archive with media (writes files; the `/che-telegram-mcp:archive-telegram` skill drives it from a config) |
 | `download_message_media` | Save one message's media into `<output_dir>/<chat_id>/media/<message_id>/` (writes a file) |

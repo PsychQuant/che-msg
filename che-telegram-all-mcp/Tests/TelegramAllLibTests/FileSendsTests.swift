@@ -22,6 +22,8 @@ final class FileSendsTests: XCTestCase {
         var requests: [(ids: [Int64], at: Int)] = []
         /// What happens at each request, in order: updates to deliver, and the answer (nil: refused).
         var script: [(updates: [String], answer: String?)] = []
+        /// How long TDLib takes to answer a request, after its updates.
+        var requestTime: Duration = .zero
 
         func deliver(_ update: String) { TDLibClient.recordSendResults(in: Data(update.utf8), to: waiter) }
 
@@ -29,8 +31,9 @@ final class FileSendsTests: XCTestCase {
             var sends = FileSends(waiter: waiter) { [self] chatId, ids in
                 XCTAssertEqual(chatId, 42)
                 requests.append((ids, time.seconds))
-                let step = script.removeFirst()
+                let step = script.isEmpty ? (updates: [], answer: nil) : script.removeFirst()   // refuses what no test expects
                 step.updates.forEach(deliver)
+                time.pass(requestTime)
                 guard let answer = step.answer else { throw TDLibClient.TDError.tdlibError(code: 400, message: "Message not found") }
                 return Data(answer.utf8)
             }
@@ -126,6 +129,53 @@ final class FileSendsTests: XCTestCase {
         let got = await telegram.settle([failed])
         XCTAssertEqual(got, [0: .init(outcome: .sent(messageId: 5002), waitedSeconds: 33)])
         XCTAssertEqual(telegram.requests.map(\.ids), [[301]])
+    }
+
+    /// When the upload of one file is limited, TDLib fails the others of its album with an error of
+    /// their own; sent again alone, the file would leave the album and the caption behind.
+    // spectra-scenario: telegram-file-sending / An album is sent again whole or not at all / one file of the album cannot be sent again
+    func testAnAlbumThatCannotBeWholeIsNotSentAgain() async {
+        let groupFailed = SendOutcome.failed(code: 400, message: "Group send failed")
+        let rows: [(name: String, other: String, outcome: SendOutcome)] = [
+            ("the upload of `b` was limited",
+             failure(201, as: 301, code: 400, text: "Group send failed", canRetry: false, retryAfter: 0), groupFailed),
+            ("the wait of `a` does not fit", limited(201, as: 301, after: 400), .failed(code: 429, message: tooMany(400))),
+        ]
+        for row in rows {
+            for otherFirst in [true, false] {
+                let telegram = Telegram()
+                let updates = [row.other, limited(202, as: 302, after: 32)]
+                (otherFirst ? updates : updates.reversed()).forEach(telegram.deliver)
+                let got = await telegram.settle([pending(0, 201), pending(1, 202)])
+                XCTAssertEqual(got, [0: .init(outcome: row.outcome), 1: .init(outcome: .failed(code: 429, message: tooMany(32)))], row.name)
+                XCTAssertEqual(telegram.requests.count, 0, row.name)
+                XCTAssertEqual(telegram.time.seconds, 0, "\(row.name): the answer comes at once")
+            }
+        }
+    }
+
+    // spectra-scenario: telegram-file-sending / Waiting groups keep their order / the second group's wait ends first
+    func testWaitingGroupsAreSentAgainInOrder() async {
+        let telegram = Telegram()
+        telegram.deliver(limited(201, as: 301, after: 32))
+        telegram.deliver(limited(202, as: 302, after: 20))
+        telegram.script = [([sent(401, as: 5001)], answer(401)), ([sent(402, as: 5002)], answer(402))]
+        let got = await telegram.settle([pending(0, 201), pending(1, 202, group: 1)])
+        XCTAssertEqual(telegram.requests.map(\.ids), [[301], [302]])
+        XCTAssertEqual(telegram.requests.map(\.at), [33, 33])
+        XCTAssertEqual(got[1], .init(outcome: .sent(messageId: 5002), waitedSeconds: 33))
+    }
+
+    /// Both results came before the timeout; TDLib's answer to the request came after it.
+    // spectra-scenario: telegram-file-sending / A result that came in time is reported / a request crosses the timeout
+    func testAResultThatCameInTimeIsReported() async {
+        let telegram = Telegram()
+        telegram.requestTime = .seconds(2)
+        telegram.deliver(limited(202, as: 302, after: 58))
+        telegram.script = [([sent(201, as: 5001), sent(401, as: 5002)], answer(401))]
+        let got = await telegram.settle([pending(0, 201), pending(1, 202, group: 1)], timeout: 60)
+        XCTAssertEqual(got, [0: .init(outcome: .sent(messageId: 5001)),
+                             1: .init(outcome: .sent(messageId: 5002), waitedSeconds: 59)])
     }
 
     // spectra-scenario: telegram-file-sending / Nothing is sent again after the timeout / the wait takes longer than planned

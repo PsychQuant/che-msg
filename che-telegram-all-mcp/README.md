@@ -234,7 +234,7 @@ A chat matches when its title, or an active username of the chat or of the perso
 | `get_chat_history` | Read message history, as JSON or, with `format: "lines"`, as [one short line per message](#history-as-lines) |
 | `dump_chat_to_markdown` | Export full chat history to a `.md` file (auto-paginates + date filter + sender resolve + Markdown format). Writes to `output_path` — absolute, ending in `.md`, no `..` component, inside `CHE_TELEGRAM_ALL_EXPORT_ROOT` when that is set, not inside a `.claude` directory, not named `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` — replacing an existing file, and returns summary metadata. |
 | `send_message` | Send a text message and wait for its result (`timeout_seconds`, default 60): the message with `status` `sent` and its final `id`; an error when the send failed or the message was deleted before it was sent; `status` `unconfirmed` with the temporary `id` and a `note` when no result arrived in time — check the chat before sending again or editing it. `telegram-all send` waits the same way (`--timeout`, default 60 for text, 300 with `--file`) |
-| `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result. A file Telegram's rate limit held back is sent again after the wait Telegram asks for, when that ends within `timeout_seconds` (default 300, 1 to 1800); its result then has `waited_seconds`. A file reported `failed` is not sent again after the answer, so you can send it yourself |
+| `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result. A file Telegram's rate limit held back is sent again after the wait Telegram asks for, when that ends within `timeout_seconds` (default 300, 1 to 1800); its result then has `waited_seconds`, and it can arrive after files that follow it. An album is sent again whole or not at all: when one of its files cannot be sent again, for example the rest of an album in which the upload of one file was limited (`Group send failed`), all its files that were not sent are reported `failed`. A file reported `failed` is not sent again after the answer, so you can send it yourself |
 | `send_photo` | Send local images as photos (compressed unless `compress` is false; oversized images go as files); same rules as `send_document` |
 | `edit_message` | Edit your message |
 | `delete_messages` | Delete messages |
@@ -265,7 +265,7 @@ The fields below that a line leaves out, such as a file's name and id, are in th
 
 #### Message objects
 
-In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing` and a `type`. `file` (`id`, `size`, and `name` when there is one) is there when the message has a downloadable file. `sending_state` is there only for a message that has not reached Telegram: `pending` while it is still being sent, `failed` when sending it failed. The local cache has only failed ones.
+In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing` and a `type`. `file` (`id`, `size`, and `name` when there is one) is there when the message has a downloadable file. `sending_state` is there only for a message that has not reached Telegram: `pending` while it is still being sent, `failed` when sending it failed; a `send_document` or `send_photo` call that is still running may send such a file again. The local cache has only failed ones.
 
 | `type` | Also carries |
 |--------|--------------|

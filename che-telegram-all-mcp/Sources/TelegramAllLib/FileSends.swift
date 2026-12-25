@@ -47,6 +47,7 @@ struct FileSends {
         var resends = 0
 
         var pendingKey: SendKey? { if case .waiting(let key) = stage { return key } else { return nil } }
+        var hasFailed: Bool { if case .done(.failed) = stage { return true } else { return false } }
         var heldUntil: ContinuousClock.Instant? { if case .held(_, _, _, let until, _) = stage { return until } else { return nil } }
     }
 
@@ -65,6 +66,7 @@ struct FileSends {
             return entry
         }
         while true {
+            keepAlbumsWhole(&entries)
             let keys = entries.compactMap(\.pendingKey)
             let due = dueTimes(entries)
             guard !keys.isEmpty || !due.isEmpty else { break }
@@ -74,6 +76,7 @@ struct FileSends {
             } else {
                 await takeResults(of: keys, within: max(left, .zero), into: &entries, deadline: deadline)
             }
+            keepAlbumsWhole(&entries)
             // Looked up again: a result that has just come can make its group wait longer.
             for (group, time) in dueTimes(entries).sorted(by: { $0.key < $1.key }) where time <= now() {
                 guard now() < deadline else { break }
@@ -85,16 +88,29 @@ struct FileSends {
             }
             guard now() < deadline else { break }
         }
+        // A result that came while a request was under way, or together with the last one read.
+        let keys = entries.compactMap(\.pendingKey)
+        if !keys.isEmpty { await takeResults(of: keys, within: .zero, into: &entries, deadline: deadline) }
         return Dictionary(uniqueKeysWithValues: entries.map { ($0.index, result(of: $0)) })
     }
 
     /// When each group with held files can be sent again: TDLib refuses the whole request while
-    /// the wait of one message is not over.
+    /// the wait of one message is not over, and a group does not overtake an earlier one that waits.
     private func dueTimes(_ entries: [Entry]) -> [Int: ContinuousClock.Instant] {
-        entries.reduce(into: [:]) { due, entry in
+        let own: [Int: ContinuousClock.Instant] = entries.reduce(into: [:]) { due, entry in
             guard let until = entry.heldUntil else { return }
             due[entry.group] = max(due[entry.group] ?? until, until)
         }
+        return own.reduce(into: [:]) { due, group in
+            due[group.key] = own.filter { $0.key <= group.key }.values.max()
+        }
+    }
+
+    /// Sends nothing of an album again once one of its files has failed for good. When the upload of
+    /// one file is limited, TDLib fails the others with "Group send failed", which it does not send
+    /// again: the limited file alone would leave the album, and the caption, behind.
+    private func keepAlbumsWhole(_ entries: inout [Entry]) {
+        for group in Set(entries.filter(\.hasFailed).map(\.group)) { giveUp(group, in: &entries) }
     }
 
     private func takeResults(of keys: [SendKey], within time: Duration, into entries: inout [Entry],
