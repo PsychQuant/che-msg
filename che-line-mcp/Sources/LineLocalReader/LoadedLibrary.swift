@@ -198,16 +198,18 @@ package struct LoadedLibrary: Sendable {
     }
 
     /// The chat `input` continues. A chat stored under the advertisement
-    /// label has no known name, so it is looked at only when no other chat
-    /// matches: beside the chat that has the name, both would overlap.
+    /// label has no known name. When the capture has a name, the chat with
+    /// that name comes first: beside it, both would overlap. A match that
+    /// no name confirms has to be the only one among all chats.
     private func match(_ input: LoadedTranscript, in state: State) throws -> (Chat, Overlap.Match)? {
         let unnamed = state.chats.filter { $0.title == Self.advertisementLabel }
         let named = state.chats.filter { $0.title != Self.advertisementLabel }
         let (found, knownTitle) = try match(input, among: named, book: state.book)
-        if let found { return found }
+        if let found, input.title != nil, found.0.title == input.title { return found }
         let (fragment, unnamedInput) = try match(input, among: unnamed, untitled: true, book: state.book)
-        if fragment == nil && (knownTitle || unnamedInput) { throw ReadFailure("history_gap") }
-        return fragment
+        guard found == nil || fragment == nil else { throw ReadFailure("ambiguous_overlap") }
+        if found == nil && fragment == nil && (knownTitle || unnamedInput) { throw ReadFailure("history_gap") }
+        return found ?? fragment
     }
 
     /// The one chat of `chats` that `input` overlaps, and whether one has

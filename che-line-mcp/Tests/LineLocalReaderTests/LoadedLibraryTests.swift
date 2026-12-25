@@ -104,6 +104,20 @@ struct LoadedLibraryTests {
         }
     }
 
+    // spectra-scenario: line-ax-export / Continue a fragment stored under the advertisement label / A capture without a name
+    @Test func captureWithoutANameDoesNotChooseTheNamedChat() throws {
+        try withScratch { root in
+            let library = LoadedLibrary(root: root)
+            let rows = (0..<20).map { BackgroundRow("合成訊息第\($0)筆", minute: 480 + $0) }
+            _ = try library.update(at: start, read: { LoadedTranscript(Array(rows[0..<5]), title: "AD") })
+            _ = try library.update(at: start, read: { LoadedTranscript(Array(rows[8..<13]), title: "讀書會") })
+            #expect(throws: ReadFailure("ambiguous_overlap")) {
+                try library.update(at: start, read: { LoadedTranscript(rows, title: nil) })
+            }
+            #expect(try library.snapshot().chats.map(\.messages.count).sorted() == [5, 5])
+        }
+    }
+
     // spectra-scenario: line-ax-export / Reject a gap or ambiguity
     @Test func neverGuessTheAccountOrCommitOnViewChange() throws {
         try withScratch { root in

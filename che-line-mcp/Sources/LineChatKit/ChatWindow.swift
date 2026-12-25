@@ -102,19 +102,20 @@ extension ChatWindow {
     /// Whether the title of a chat list row is that of the chat `title`.
     /// It is `<name>, <last message>, <date>`, or for a group
     /// `<name>, N人, <last message>, <date>`, and both the name and the
-    /// message may hold `, `. The member count says where the name ends,
-    /// and three fields leave one reading. Any other row is `unclear` for
-    /// every name it can start with: pressing it could open another chat,
-    /// or leave no way back to the open one.
+    /// message may hold `, `. The first field is certainly the name when a
+    /// member count follows it or there are just three fields. A later
+    /// count can belong to the group whose name stands before it, or to
+    /// the last message of a chat with a shorter name, which anybody can
+    /// write. Such a row, and one without a count, is `unclear`: pressing
+    /// it could open another chat, or leave no way back to the open one.
     static func row(_ label: String, names title: String) -> RowMatch {
         let fields = label.components(separatedBy: ", ")
         guard fields.count >= 3 else { return label == title ? .yes : .no }
         let count = fields.indices.dropFirst().dropLast(2).first {
             fields[$0].range(of: "^[0-9][0-9,]*人$", options: .regularExpression) != nil
         }
-        if let length = count ?? (fields.count == 3 ? 1 : nil) {
-            return fields[..<length].joined(separator: ", ") == title ? .yes : .no
-        }
+        if count == 1 || fields.count == 3 { return fields[0] == title ? .yes : .no }
+        if let count { return fields[..<count].joined(separator: ", ") == title ? .unclear : .no }
         return label == title || label.hasPrefix(title + ", ") ? .unclear : .no
     }
 
