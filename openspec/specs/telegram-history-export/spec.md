@@ -793,12 +793,12 @@ With `lines`, the first content item SHALL be plain text with one line per messa
 
 - `<id>` is the message id;
 - `<time>` is the message date as `YYYY-MM-DDTHH:MM:SS±HH:MM` at `utc_offset`, or `-` when the message has no date;
-- `<direction>` is `out` when `is_outgoing` is true, `in` when it is false, and `?` when the message has no `is_outgoing`;
+- `<direction>` is `out` when `is_outgoing` is true, `in` when it is false, and `?` when the message has no `is_outgoing`; for an outgoing message with a `sending_state` it is `out-pending` or `out-failed`;
 - `<body>` is the message's body as "Markdown output format" and "Labels of messages of type other" define it, with `[<type>]`, the message's `type` value, as the label of every non-text type: the `text` of a text message, a label followed by one space and the caption of a photo that has one, a poll's question and one `- <option>` line per option, a sticker's emoji, a location's coordinates, and for type `other` the label its `content_type` gives.
 
 Inside a body or a display name, each backslash SHALL be written as `\\` and each line break as the two characters `\n`, so that one message is one line whatever its text holds. Line breaks SHALL be found by Unicode code point and are exactly these: CR LF as one, LF, CR, VT (U+000B), FF (U+000C), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029). Inside a display name, each colon SHALL also be written as `\:`, so the first colon of a line's `<body>` part that no backslash escapes ends the name, whatever name its owner chose. The lines SHALL NOT contain `chat_id`.
 
-In a private chat, a secret chat or a channel, lines SHALL NOT name the sender. In a basic group, a supergroup, or a chat whose type the server cannot determine, every line whose direction is not `out` and whose message has a `sender` SHALL write the sender's display name followed by `: ` before the body, and the first line SHALL be `senders: ` followed by a compact JSON object with sorted keys that maps each display name, exactly as the lines write it, to the sender's id (`user_id` for a user, `chat_id` for a chat). The `senders` line SHALL be present only when at least one line names a sender.
+In a private chat, a secret chat or a channel, lines SHALL NOT name the sender. In a basic group, a supergroup, or a chat whose type the server cannot determine, every line of a message that is not outgoing and has a `sender` SHALL write the sender's display name followed by `: ` before the body, and the first line SHALL be `senders: ` followed by a compact JSON object with sorted keys that maps each display name, exactly as the lines write it, to the sender's id (`user_id` for a user, `chat_id` for a chat). The `senders` line SHALL be present only when at least one line names a sender.
 
 A user's display name SHALL be the user's first and last name joined by one space, omitting an empty part; when the lookup fails or both parts are empty it SHALL be `User <user_id>`. A chat sender's display name SHALL be the chat's title, or `Chat <chat_id>` when the title cannot be determined. A display name SHALL be written as `<name> (<id>)`, with its sender's own id, in the lines and in the `senders` object when at least one of these holds, and as `<name>` otherwise:
 
@@ -987,3 +987,45 @@ When the history that a dump asks for is not a JSON list of messages, `dump_chat
 | -------------- | ------ |
 | `{}` | the error `The chat history could not be read as a list of messages; nothing was written.`, and no file |
 | `[]` | a file, and a summary with `"message_count":0` |
+
+---
+### Requirement: Messages that were not sent are marked
+
+A message object in the answers of `get_chat_history` and `search_messages`, and in the `last_message` of a chat, SHALL carry `sending_state` when the message has not reached Telegram: `pending` while TDLib is still sending it, `failed` when sending it failed. Every other message object SHALL NOT carry the field. An answer from the local cache SHALL carry `failed` for a message the cache stores as failed; TDLib does not store a message that is still being sent, so the cache has none. A record the reader cannot decode SHALL NOT carry the field. The answers of `send_message` and `forward_messages` SHALL NOT carry `sending_state`, because their `status` tells the result.
+
+#### Scenario: A failed file in the history
+
+- **WHEN** a file could not be sent and `get_chat_history` is called for the chat
+- **THEN** its message carries `sending_state` `failed`, and the messages that were sent carry no `sending_state`
+
+##### Example: sending states
+
+| TDLib's sending state | `sending_state` | Direction in `lines` |
+| --------------------- | --------------- | -------------------- |
+| none | absent | `out` |
+| `messageSendingStatePending` | `pending` | `out-pending` |
+| `messageSendingStateFailed` | `failed` | `out-failed` |
+
+#### Scenario: A failed message in the local cache
+
+- **WHEN** another process holds TDLib and the cache stores a message as failed
+- **THEN** the answer from the local cache carries `sending_state` `failed` for it
+
+##### Example: the stored flag
+
+| Stored message | `sending_state` |
+| -------------- | --------------- |
+| outgoing, flag `is_failed_to_send` set | `failed` |
+| outgoing, flag not set | absent |
+| a record whose message id does not match | absent |
+
+#### Scenario: Send answers keep their status alone
+
+- **WHEN** `send_message` or `forward_messages` answers for a message TDLib returned as pending
+- **THEN** the answer has `status` and no `sending_state`
+
+##### Example: pending when created, sent when answered
+
+- **GIVEN** a message object with `sending_state` `pending` and the result `sent(5001)`
+- **WHEN** the answers of `send_message` and of `forward_messages` are built from it
+- **THEN** both have `id` 5001 and `status` `sent`, and neither has `sending_state`
