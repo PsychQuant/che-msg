@@ -88,17 +88,21 @@ final class AXChatNavigator: ChatNavigator {
         return result
     }
 
-    private func cell(in rows: [AXUIElement], title: String) throws -> (AXUIElement, label: String) {
-        let (button, label) = try ChatControls.live.namedCell(rows, title: title)
+    private func cell(in rows: [AXUIElement], title: String) throws -> AXUIElement {
+        let button = try ChatControls.live.namedCell(rows, title: title).cell
+        try requirePress(button)
+        return button
+    }
+
+    private func requirePress(_ button: AXUIElement) throws {
         guard ui.belongsToLine(button), AX.flag(button, kAXEnabledAttribute),
               AX.actions(button).contains(kAXPressAction) else { throw ReadFailure("press_required") }
-        return (button, label)
     }
 
     func validatePair(original: String, target: String) throws {
         let candidates = try rows()
-        let (first, _) = try cell(in: candidates, title: original)
-        let (second, _) = try cell(in: candidates, title: target)
+        let first = try cell(in: candidates, title: original)
+        let second = try cell(in: candidates, title: target)
         guard !AX.same(first, second) else { throw ReadFailure("chat_ambiguous") }
         originalCell = first
         targetCell = second
@@ -106,9 +110,10 @@ final class AXChatNavigator: ChatNavigator {
     }
 
     func select(_ title: String, from expected: String) throws {
-        let (control, label) = try cell(in: rows(), title: title)
-        let pinned = title == originalName ? originalCell : targetCell
-        guard AX.same(pinned, control), try selected() == expected else { throw ReadFailure("view_changed") }
+        guard let control = title == originalName ? originalCell : targetCell else { throw ReadFailure("view_changed") }
+        let label = try ChatControls.live.checkedCell(control, in: rows(), title: title) { AX.same($0, $1) }
+        try requirePress(control)
+        guard try selected() == expected else { throw ReadFailure("view_changed") }
         try monitor.check()
         // Never retry an unconfirmed action or change the focused element.
         let code = AXUIElementPerformAction(control, kAXPressAction as CFString)

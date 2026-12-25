@@ -110,6 +110,25 @@ struct ChatNameTests {
         }
     }
 
+    // spectra-scenario: line-ax-export / Restore the original conversation / A message arrives during the capture
+    @Test(arguments: [
+        ("小明, 好, 昨天", nil), ("小明, 晚餐, 3人, 7點, 昨天", nil), ("小明, 好, 明天見, 昨天", nil),
+        ("小美, 好, 昨天", "view_changed"), ("小明二, 好, 昨天", "view_changed"), ("", "view_changed"),
+    ] as [(String, String?)])
+    func theCheckedRowIsKnownAgainWhateverItsMessageSays(title: String, reason: String?) throws {
+        // Two rows that both start with the name: only the checked one counts.
+        let rows = [row("小明, 早, 昨天"), row(title)]
+        let find = { try controls.checkedCell(rows[1].children[0], in: rows, title: "小明", same: ==) }
+        if let reason {
+            #expect(throws: ReadFailure(reason)) { try find() }
+        } else {
+            #expect(try find() == title)
+        }
+        #expect(throws: ReadFailure("view_changed")) {
+            try controls.checkedCell(Node(role: "AXCell", title: "小明, 走了, 昨天"), in: rows, title: "小明", same: ==)
+        }
+    }
+
     @Test func rowAndCellMustAgree() {
         let mixed = Node(role: "AXRow", title: "讀書會, 好, 昨天", children: [Node(role: "AXCell", title: "其他, 好, 昨天")])
         #expect(throws: ReadFailure("chat_window_not_found")) { try controls.namedCell([mixed], title: "讀書會") }

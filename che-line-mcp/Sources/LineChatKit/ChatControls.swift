@@ -50,18 +50,31 @@ extension ChatControls where Node == AXUIElement {
 extension ChatControls {
     /// The only row that can be the chat `title`, and that row's title.
     func namedCell(_ rows: [Node], title: String) throws -> (cell: Node, label: String) {
-        var matches = [(cell: Node, label: String)]()
-        for row in rows where role(row) == kAXRowRole {
-            let cells = children(row)
-            guard cells.count == 1, let cell = cells.first, role(cell) == kAXCellRole else { continue }
-            // Only title attributes. Never infer the selected conversation
-            // from its index.
-            let labels = [row, cell].map { attribute($0, kAXTitleAttribute) }.filter { !$0.isEmpty }
-            guard let label = labels.last, labels.allSatisfy({ ChatWindow.row($0, canBe: title) }) else { continue }
-            matches.append((cell, label))
+        let matches = rows.compactMap(titledCell).filter { found in
+            found.labels.allSatisfy { ChatWindow.row($0, canBe: title) }
         }
         guard let one = matches.first else { throw ReadFailure("chat_window_not_found") }
         guard matches.count == 1 else { throw ReadFailure("chat_ambiguous") }
-        return one
+        return (one.cell, one.labels[0])
+    }
+
+    /// The title now of `cell`, which `namedCell` found for `title` before.
+    /// A message that came in since may hold anything, a member count too,
+    /// so the title only has to start with the name; the header confirms.
+    func checkedCell(_ cell: Node, in rows: [Node], title: String, same: (Node, Node) -> Bool) throws -> String {
+        guard let found = rows.compactMap(titledCell).first(where: { same($0.cell, cell) }),
+              found.labels.allSatisfy({ $0 == title || $0.hasPrefix(title + ", ") })
+        else { throw ReadFailure("view_changed") }
+        return found.labels[0]
+    }
+
+    /// The cell of a chat list row with its title attributes, the cell's
+    /// first. Nil without a title. Never infer the selected conversation
+    /// from the row's index.
+    private func titledCell(_ row: Node) -> (cell: Node, labels: [String])? {
+        let cells = children(row)
+        guard role(row) == kAXRowRole, cells.count == 1, let cell = cells.first, role(cell) == kAXCellRole else { return nil }
+        let labels = [cell, row].map { attribute($0, kAXTitleAttribute) }.filter { !$0.isEmpty }
+        return labels.isEmpty ? nil : (cell, labels)
     }
 }
