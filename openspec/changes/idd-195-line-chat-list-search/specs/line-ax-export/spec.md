@@ -6,16 +6,16 @@ The default private export mode SHALL expose the read-only tool `search_chat_lis
 
 The titles of a row SHALL be its own and that of its only child, which SHALL be an `AXCell` or, as in LINE 26.7, an `AXButton`. A row of any other shape SHALL have no title. The download SHALL find and press rows by the same rule.
 
-A row SHALL give the name that "Read a chat name from LINE 26.7 labels" reads from it: the fields before the member count, or without one the first field when the title has three or more fields, or the whole title when it has fewer. A chat whose name holds `, ` and that has no member count is therefore listed under the part before the first `, `. When a row and its cell have titles that do not fit the same name, the row SHALL count as unreadable.
+A row SHALL give the name before the first `, ` of its title when the title has three or more fields separated by `, `, and the whole title otherwise. Anything after it may be the last message, also when a member count follows, so it SHALL NOT be compared or returned. When the titles of a row give different names, or an empty one, the row SHALL count as unreadable.
 
-A name SHALL match when it contains the query. Case, full and half width, and white space SHALL NOT matter. The last message and the date SHALL NOT be compared, and no part of them SHALL be returned, except where a member count inside a last message makes the row look like a group.
+A name SHALL match when it contains the query. Case, full and half width, and white space SHALL NOT matter. No part of the last message or the date SHALL be compared or returned.
 
-The result SHALL list the matching names in the order of the chat list, up to `limit`, each with `selectable`: whether `download_chat_history` finds exactly one row for that `chat_title`. It SHALL give the number of matches, of rows, and of rows without a readable name. `partial` SHALL be true when a row was unreadable or a match was left out. When nothing matches, `status` SHALL be `not_found` and the result SHALL NOT be an error; when a row was unreadable too, a `message` SHALL say how many, that the chat may still exist, and that opening it in LINE and downloading without a name works. When LINE has no readable chat list, or reading it takes more than 10 seconds, the error SHALL be `chat_list_unavailable`.
+The result SHALL list the matching names in the order of the chat list, up to `limit`, each with `unique`, whether exactly one row with a title can be that `chat_title` by the rule of "Read a chat name from LINE 26.7 labels", and `whole_name`, which SHALL be false when more than the message and the date follow the name and the first of them is not a member count: the name may then go on, and the download has to confirm it in the header. It SHALL give the number of matches, of rows, and of rows without a readable name. `partial` SHALL be true when a row was unreadable or a match was left out. When nothing matches, `status` SHALL be `not_found` and the result SHALL NOT be an error; when a row was unreadable too, a `message` SHALL say how many, that the chat may still exist, and that opening it in LINE and downloading without a name works. When LINE has no chat list with 1 to 2048 rows, or finding and reading it takes more than 10 seconds, the error SHALL be `chat_list_unavailable`.
 
 #### Scenario: Search the rows of the chat list
 
 - **WHEN** `search_chat_list` compares a query with the rows of the chat list
-- **THEN** it returns the whole names that contain the query
+- **THEN** it returns the names that contain the query
 
 ##### Example: Queries and the names they find
 
@@ -26,7 +26,8 @@ The result SHALL list the matching names in the order of the chat list, up to `l
 | `小晴` | `小晴🌻` |
 | `study` | `Study Group` |
 | `ＳＴＵＤＹgroup` | `Study Group` |
-| `週會` | `工作, 週會` |
+| `工作` | `工作` |
+| `週會` | none |
 | `你好` | none |
 | `昨天` | none |
 
@@ -46,7 +47,16 @@ The result SHALL list the matching names in the order of the chat list, up to `l
 
 - **GIVEN** the row titles `讀書會, 好, 昨天`, `讀書會, 5人, 好, 昨天` and `讀書會二, 好, 昨天`
 - **WHEN** the query is `讀書會`
-- **THEN** the names are `讀書會`, `讀書會` and `讀書會二`, and only `讀書會二` is selectable
+- **THEN** the names are `讀書會`, `讀書會` and `讀書會二`, and only `讀書會二` is `unique`
+
+##### Example: A message never passes for a name
+
+| Row title | `小晴` finds | `unique` | `whole_name` | `4321` finds |
+| --------- | ------------ | -------- | ------------ | ------------ |
+| `小晴, 會議密碼 4321, 5人, 請保密, 昨天` | `小晴` | false | false | none |
+| `小晴, 會議密碼 4321, 請保密, 昨天` | `小晴` | true | false | none |
+| `小晴, 會議密碼 4321, 昨天` | `小晴` | true | true | none |
+| `小晴, 5人, 會議密碼 4321, 昨天` | `小晴` | true | true | none |
 
 ##### Example: More matches than the limit
 

@@ -28,9 +28,9 @@ claude --plugin-dir ./plugins/che-line-mcp
 ## 七項工具
 
 - `download_chat_history` 只擷取已載入的片段。傳入 `{"chat_title":"讀書會"}` 指定完整名稱（群組不必寫人數），必要時切到該聊天室，擷取後嘗試還原。也可傳入 `{}` 使用唯一開啟的聊天室。**切換可能觸發已讀。**
-- `search_chat_list` 用名稱的一部分搜尋 LINE 的聊天清單，例如 `{"query":"小晴"}`，回傳可以交給 `chat_title` 的完整名稱。只讀清單，不切換，不觸發已讀。LINE 有些列不提供名稱，`unreadable_row_count` 不是 0 時，找不到不代表沒有這個聊天室。
+- `search_chat_list` 用名稱的一部分搜尋 LINE 的聊天清單，例如 `{"query":"小晴"}`，回傳可以交給 `chat_title` 的名稱。只讀清單，不切換，不觸發已讀。LINE 有些列不提供名稱，`unreadable_row_count` 不是 0 時，找不到不代表沒有這個聊天室。
 - `get_chats`、`get_chat`、`search_chats`、`get_chat_history`、`search_messages` 只讀取本機已保存的資料。查詢內容會傳給呼叫工具的用戶端。
 
-LINE 須保持在背景，且視窗未隱藏或縮小。工具不會使用滑鼠、送按鍵或打開儲存視窗。無法唯一核對對話或內容不足時會明確回報限制，不保證完整歷史。原生資料庫直讀與較早的 `che-archive-lines` 外掛均不會作為備援。
+下載時 LINE 須保持在背景，且視窗未隱藏或縮小。`search_chat_list` 不要求 LINE 在背景。工具不會使用滑鼠、送按鍵或打開儲存視窗。無法唯一核對對話或內容不足時會明確回報限制，不保證完整歷史。原生資料庫直讀與較早的 `che-archive-lines` 外掛均不會作為備援。
 
 若是從原始碼建置，請參閱專案的 `che-line-mcp/README.md`。自訂來源可直接用 `CheLineMCP --exports /絕對路徑/chat.txt` 啟動唯讀模式。

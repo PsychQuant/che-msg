@@ -109,12 +109,18 @@ extension ChatWindow {
         return (1...(fields.count - 2)).contains { fields[..<$0].joined(separator: ", ") == title }
     }
 
-    /// The name to show for a row: the one before a member count, or else
-    /// the shortest the row can have, so no message text passes for a name.
+    /// The name to show for a row: what comes before the first `, `. More
+    /// could be a part of the last message, also before a member count.
     static func listedName(_ label: String) -> String {
         let fields = label.components(separatedBy: ", ")
-        guard fields.count >= 3 else { return label }
-        return fields[..<(memberCount(in: fields) ?? 1)].joined(separator: ", ")
+        return fields.count >= 3 ? fields[0] : label
+    }
+
+    /// Whether `listedName` cannot be the start of a longer name: only the
+    /// message and the date follow it, or a member count does.
+    static func listsWholeName(_ label: String) -> Bool {
+        let fields = label.components(separatedBy: ", ")
+        return fields.count <= 3 || memberCount(in: fields) == 1
     }
 
     private static func memberCount(in fields: [String]) -> Int? {

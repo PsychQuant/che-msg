@@ -1,6 +1,6 @@
 ## 1. 讀清單
 
-- [x] 1.1 `ChatListTests` 涵蓋 Example「Queries and the names they find」「Rows that cannot be read are counted」「Rows as LINE 26.7 builds them」「Two chats with one name」「More matches than the limit」，修正前失敗；以 `swift test --filter ChatListTests` 驗證
+- [x] 1.1 `ChatListTests` 涵蓋 Example「Queries and the names they find」「Rows that cannot be read are counted」「Rows as LINE 26.7 builds them」「Two chats with one name」「A message never passes for a name」「More matches than the limit」，修正前失敗；以 `swift test --filter ChatListTests` 驗證
 - [x] 1.2 Find a chat in the LINE chat list by part of its name：`ChatList` 讀唯一的聊天清單，只讀標題，10 秒內讀不完就停；1.1 通過
 
 ## 2. 工具

@@ -21,7 +21,7 @@ struct ChatListServiceTests {
         let result = try await service.call("search_chat_list", arguments: ["query": "小晴"])
         let answer = try #require(result.structuredContent?.objectValue)
         #expect(result.isError == false && answer["status"] == "found" && answer["source"] == "line-chat-list")
-        #expect(answer["items"] == [["title": "小晴🌻", "selectable": true]])
+        #expect(answer["items"] == [["title": "小晴🌻", "unique": true, "whole_name": true]])
         #expect(answer["row_count"] == 1 && answer["unreadable_row_count"] == 0 && answer["match_count"] == 1)
         #expect(!String(describing: result).contains("內文"))
         try Route.download.definition.validate(["chat_title": "小晴🌻"])

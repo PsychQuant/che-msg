@@ -27,14 +27,13 @@ struct ChatListTests {
     // spectra-scenario: line-ax-export / Search the rows of the chat list / Queries and the names they find
     @Test(arguments: [
         ("小晴", ["小晴🌻"]), ("study", ["Study Group"]), ("ＳＴＵＤＹgroup", ["Study Group"]),
-        ("週會", ["工作, 週會"]), ("你好", []), ("昨天", []), (" 小 晴 ", ["小晴🌻"]), ("，", ["工作, 週會"]),
+        ("工作", ["工作"]), ("週會", []), ("你好", []), ("昨天", []), (" 小 晴 ", ["小晴🌻"]), ("，", []),
     ] as [(String, [String])])
     func onlyNamesAreCompared(query: String, names: [String]) throws {
         let rows = ["小晴🌻, 明天見, 昨天", "Study Group, 5人, 小晴到了, 昨天",
                     "工作, 週會, 12人, 好, 昨天", "讀書會, 小晴, 你好, 昨天"].map(Self.row)
         let found = try search(rows, query)
         #expect(found.items.map(\.title) == names)
-        #expect(!found.items.map(\.selectable).contains(false))
         #expect(found.status == (names.isEmpty ? "not_found" : "found"))
         #expect(found.rowCount == 4 && found.unreadableRowCount == 0 && !found.partial)
     }
@@ -50,10 +49,36 @@ struct ChatListTests {
     }
 
     // spectra-scenario: line-ax-export / Search the rows of the chat list / Two chats with one name
-    @Test func aNameOfTwoRowsIsNotSelectable() throws {
+    @Test func aNameOfTwoRowsIsNotUnique() throws {
         let found = try search(["讀書會, 好, 昨天", "讀書會, 5人, 好, 昨天", "讀書會二, 好, 昨天"].map(Self.row), "讀書會")
         #expect(found.items.map(\.title) == ["讀書會", "讀書會", "讀書會二"])
-        #expect(found.items.map(\.selectable) == [false, false, true])
+        #expect(found.items.map(\.unique) == [false, false, true])
+        #expect(!found.items.map(\.wholeName).contains(false))
+    }
+
+    // spectra-scenario: line-ax-export / Search the rows of the chat list / A message never passes for a name
+    @Test(arguments: [
+        ("小晴, 會議密碼 4321, 5人, 請保密, 昨天", false), ("小晴, 會議密碼 4321, 請保密, 昨天", true),
+        ("小晴, 會議密碼 4321, 昨天", true), ("小晴, 5人, 會議密碼 4321, 昨天", true),
+    ] as [(String, Bool)])
+    func messageTextIsNeitherComparedNorReturned(label: String, unique: Bool) throws {
+        #expect(try search([Self.row(label)], "4321").items.isEmpty)
+        let named = try search([Self.row(label)], "小晴")
+        #expect(named.items.map(\.title) == ["小晴"] && named.items.map(\.unique) == [unique])
+        let whole = ["小晴, 會議密碼 4321, 昨天", "小晴, 5人, 會議密碼 4321, 昨天"].contains(label)
+        #expect(named.items.map(\.wholeName) == [whole])
+        #expect(!String(decoding: try lineJSON(named), as: UTF8.self).contains("4321"))
+    }
+
+    /// The download looks at every row with a title, also at one this
+    /// search cannot name.
+    @Test func aRowWithoutAClearNameStillCounts() throws {
+        var other = Self.row("讀書會, 好, 昨天")
+        other.children[0].title = "讀書會, 二, 好, 昨天"
+        other.title = "讀書會二, 好, 昨天"
+        let rows = [Self.row("讀書會, 好, 昨天"), Self.row("讀書會, 5人, 好, 昨天"), other]
+        let result = try search(rows, "讀書會")
+        #expect(result.unreadableRowCount == 1 && result.items.map(\.unique) == [false, false])
     }
 
     // spectra-scenario: line-ax-export / Search the rows of the chat list / More matches than the limit
@@ -63,17 +88,17 @@ struct ChatListTests {
         #expect(found.matchCount == 3 && found.partial && found.unreadableRowCount == 0)
     }
 
-    /// `selectable` has to agree with the lookup of the download.
+    /// `unique` has to agree with the lookup of the download.
     @Test(arguments: [
         "小晴🌻, 好, 昨天", "讀書會, 5人, 好, 昨天", "工作, 週會, 12人, 好, 昨天", "讀書會, 二, 好, 昨天", "讀書會, 預覽",
-        "讀書會", "讀書會, 5人", ", 好, 昨天", "讀書會 , 好, 昨天",
+        "讀書會", "讀書會, 5人", "小晴, 晚餐, 3人, 7點, 昨天", ", 好, 昨天", "讀書會 , 好, 昨天",
     ])
-    func selectableNamesAreFoundByTheDownload(label: String) throws {
+    func uniqueNamesAreFoundByTheDownload(label: String) throws {
         let rows = [Self.row(label), Self.row("別的聊天室, 好, 昨天")]
         for item in try search(rows, String(label.prefix(1))).items where item.title != "別的聊天室" {
             let title = ChatWindow.name(from: item.title)
             let accepted = ChatWindow.validTitle(title) && (try? controls.namedCell(rows, title: title).label) == label
-            #expect(item.selectable == accepted, "\(item.title)")
+            #expect(item.unique == accepted, "\(item.title)")
         }
     }
 
@@ -93,7 +118,7 @@ struct ChatListTests {
         let cell = Node(role: role, title: "小晴🌻, 好, 昨天")
         let rows = [Node(children: [cell]), Self.row("讀書會, 好, 昨天")]
         let found = try search(rows, "小晴")
-        #expect(found.items == [.init(title: "小晴🌻", selectable: true)] && found.unreadableRowCount == 0)
+        #expect(found.items == [.init(title: "小晴🌻", unique: true, wholeName: true)] && found.unreadableRowCount == 0)
         #expect(try controls.namedCell(rows, title: "小晴🌻").cell == cell)
         #expect(try controls.checkedCell(cell, in: rows, title: "小晴🌻", same: ==) == cell.title)
     }
