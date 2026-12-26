@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SlackWebLib
 
 /// Answers `tools/list` and `tools/call` for che-slack-mcp. Holds no

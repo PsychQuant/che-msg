@@ -1,7 +1,7 @@
 import Foundation
 import LineChatKit
 import LineLocalReader
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheLineMCPCore
 

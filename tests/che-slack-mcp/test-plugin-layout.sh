@@ -24,6 +24,9 @@
 #        each, as literals: the first equal to DESIRED_VERSION, the second 64
 #        lowercase hex digits. Without that pin it downloads nothing
 #        (PsychQuant/che-msg#107).
+#        One more pin is allowed for (b2) and (b3), in one form only: the block
+#        for an older macOS (OLD_MACOS below), a condition on the major version
+#        of macOS around the same three literals, for an older version.
 #   (c)  plugin.json is named che-slack-mcp with an x.y.z version, and
 #        marketplace.json lists it with the same version and the source
 #        ./plugins/che-slack-mcp.
@@ -164,6 +167,17 @@ if not (os.path.isfile(wrapper_path) and os.access(wrapper_path, os.X_OK)):
     bad("b", f"bin/{WRAPPER} is not an executable file")
 else:
     code = [l for l in read(wrapper_path).splitlines() if not l.lstrip().startswith("#")]
+    OLD_MACOS = [r'OS_MAJOR=\$\(sw_vers -productVersion 2>/dev/null \| cut -d\. -f1\)',
+                 r'if \[\[ "\$OS_MAJOR" =~ \^\[0-9\]\+\$ \]\] && \(\( OS_MAJOR < [0-9]+ \)\); then',
+                 r'    DESIRED_VERSION="([0-9]+\.[0-9]+\.[0-9]+)"', r'    SHA256_PIN_VERSION="([0-9]+\.[0-9]+\.[0-9]+)"',
+                 r'    SHA256_PIN="[0-9a-f]{64}"', r'fi']
+    for i in range(len(code)):
+        old = [re.fullmatch(form, l) for form, l in zip(OLD_MACOS, code[i:i + len(OLD_MACOS)])]
+        if len(old) == len(OLD_MACOS) and all(old) and old[2].group(1) == old[3].group(1):
+            if [int(x) for x in old[2].group(1).split(".")] >= [int(x) for x in server_version[0].split(".")]:
+                bad("b2", f"the version for an older macOS, {old[2].group(1)}, is not older than the server's")
+            del code[i:i + len(OLD_MACOS)]
+            break
     assigns = [l for l in code if re.search(r"(^|[\s;&|(])DESIRED_VERSION=", l)]
     literal = [re.match(r'^\s*DESIRED_VERSION="([0-9]+\.[0-9]+\.[0-9]+)"\s*$', l) for l in assigns]
     literal = [m.group(1) for m in literal if m]

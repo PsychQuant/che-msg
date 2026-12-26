@@ -1,4 +1,4 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 import PackageDescription
 
 let package = Package(
@@ -14,7 +14,7 @@ let package = Package(
         .executable(name: "telegram-bot", targets: ["telegram-bot"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.0"),
+        .package(url: "https://github.com/PsychQuant/che-mcp-kit-swift.git", .upToNextMinor(from: "0.3.0")),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.5.0"),
     ],
     targets: [
@@ -26,7 +26,7 @@ let package = Package(
             name: "CheTelegramBotMCPCore",
             dependencies: [
                 "TelegramBotAPI",
-                .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "CheMCPKit", package: "che-mcp-kit-swift"),
             ],
             path: "Sources/CheTelegramBotMCPCore"
         ),
@@ -48,7 +48,7 @@ let package = Package(
             dependencies: [
                 "CheTelegramBotMCPCore",
                 "TelegramBotAPI",
-                .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "CheMCPKit", package: "che-mcp-kit-swift"),
             ],
             path: "Tests/CheTelegramBotMCPTests"
         ),

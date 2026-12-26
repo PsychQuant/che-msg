@@ -1,6 +1,6 @@
 import Foundation
-import MCP
-import TelegramAllLib
+import CheMCPKit
+@preconcurrency import TelegramAllLib
 
 /// Builds an MCP `CallTool.Result` for a structured TDLib auth error.
 ///
@@ -27,7 +27,7 @@ internal func tdlibErrorResult(code: Int, message: String, hint: String? = nil) 
         ?? Data(#"{"type":"tdlib_error","code":0,"message":""}"#.utf8)
     let json = String(data: data, encoding: .utf8) ?? ""
     return CallTool.Result(
-        content: [.text(text: json, annotations: nil, _meta: nil)],
+        content: [.text(json)],
         isError: true
     )
 }

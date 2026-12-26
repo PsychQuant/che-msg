@@ -1,7 +1,7 @@
 import Foundation
 
 /// The one place the package writes JSON with `JSONSerialization` (PsychQuant/che-msg#102).
-/// `JSONEncoder`, which `SendReport` and `PendingRequestTransport` use, throws Swift errors.
+/// `JSONEncoder`, which `SendReport` uses, throws Swift errors.
 ///
 /// `JSONSerialization.data(withJSONObject:)` raises an Objective-C exception for a value JSON
 /// cannot hold (NaN, infinity, a `Date`). Swift's `try` and `catch` do not see it, so the process

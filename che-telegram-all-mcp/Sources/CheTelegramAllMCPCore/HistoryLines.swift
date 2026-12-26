@@ -1,5 +1,5 @@
 import Foundation
-import TelegramAllLib
+@preconcurrency import TelegramAllLib
 
 // `get_chat_history` with `format: "lines"` (PsychQuant/che-msg#100): the message JSON that TDLib mode
 // and the local cache answer with, rewritten as one short line per message. The JSON itself stays as it

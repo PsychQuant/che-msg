@@ -1,5 +1,5 @@
 import Darwin
-import MCP
+import CheMCPKit
 import XCTest
 import TelegramAllLib
 @testable import CheTelegramAllMCPCore
@@ -44,7 +44,7 @@ final class LogoutGateTests: XCTestCase {
         + "with /mcp."
 
     private func ok(_ text: String) -> CallTool.Result {
-        CallTool.Result(content: [.text(text: text, annotations: nil, _meta: nil)], isError: false)
+        CallTool.Result(content: [.text(text)], isError: false)
     }
 
     private func text(_ result: CallTool.Result) -> String {
@@ -76,7 +76,7 @@ final class LogoutGateTests: XCTestCase {
     func testALogoutThatFailedFreesTheGate() async {
         let gate = LogoutGate()
         let failed = await gate.run {
-            CallTool.Result(content: [.text(text: "Error: x", annotations: nil, _meta: nil)], isError: true)
+            CallTool.Result(content: [.text("Error: x")], isError: true)
         }
         XCTAssertEqual(failed.isError, true)
         let next = await gate.run { ok("next") }

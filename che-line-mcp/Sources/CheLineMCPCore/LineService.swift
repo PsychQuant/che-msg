@@ -1,7 +1,7 @@
 import Foundation
 import LineLocalReader
 import LineChatKit
-import MCP
+import CheMCPKit
 
 /// Per-server capability selection. The executable never accepts credentials,
 /// source paths, test fixtures or a decoder chosen by a tool caller.
@@ -177,7 +177,7 @@ actor LineService {
         let json = try lineJSON(value)
         let structured = try JSONDecoder().decode(Value.self, from: json)
         let text = String(decoding: json, as: UTF8.self)
-        return CallTool.Result(content: [.text(text: text, annotations: nil, _meta: nil)],
+        return CallTool.Result(content: [.text(text)],
                                structuredContent: Optional.some(structured), isError: error)
     }
 }
