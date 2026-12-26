@@ -1,10 +1,9 @@
 import Foundation
-import MCP
+import CheMCPKit
 import TelegramBotAPI
 
-public final class CheTelegramBotMCPServer {
+public final class CheTelegramBotMCPServer: Sendable {
     private let server: Server
-    private let transport: StdioTransport
     private let tools: [Tool]
     private let api: TelegramAPI
 
@@ -27,13 +26,12 @@ public final class CheTelegramBotMCPServer {
             capabilities: .init(tools: .init())
         )
 
-        transport = StdioTransport()
         await registerHandlers()
     }
 
-    public func run() async throws {
-        try await server.start(transport: transport)
-        await server.waitUntilCompleted()
+    /// Serves standard input and output until the input ends, and then ends the process.
+    public func run() async -> Never {
+        await StdioServer.run(server)
     }
 
     // MARK: - Tool Definitions
@@ -330,11 +328,11 @@ public final class CheTelegramBotMCPServer {
     // MARK: - Handler Registration
 
     private func registerHandlers() async {
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             ListTools.Result(tools: self.tools)
         }
 
-        await server.withMethodHandler(CallTool.self) { params in
+        await server.setHandler(for: CallTool.self) { params, _ in
             await self.handleToolCall(name: params.name, arguments: params.arguments ?? [:])
         }
     }
@@ -524,10 +522,10 @@ public final class CheTelegramBotMCPServer {
                 )
 
             case "send_location":
-                // The SDK reads a whole number as .int, for which doubleValue is nil (#148). Its strict
-                // conversion takes both kinds of number and no text ("nan" is a Double to Swift).
-                guard let lat = args["latitude"].flatMap({ Double($0) }),
-                      let lng = args["longitude"].flatMap({ Double($0) }) else {
+                // The SDK reads a whole number as .int, for which doubleValue is nil (#148). numberValue
+                // takes both kinds of number and no text ("nan" is a Double to Swift).
+                guard let lat = args["latitude"]?.numberValue,
+                      let lng = args["longitude"]?.numberValue else {
                     return errorResult("latitude and longitude are required")
                 }
                 result = try await api.sendLocation(chatId: chatId(args), latitude: lat, longitude: lng)
@@ -590,7 +588,7 @@ public final class CheTelegramBotMCPServer {
             }
 
             let text = try TelegramJSON.answerText(result)
-            return CallTool.Result(content: [.text(text: text, annotations: nil, _meta: nil)], isError: false)
+            return CallTool.Result(content: [.text(text)], isError: false)
 
         } catch {
             return errorResult(error.localizedDescription)
@@ -606,7 +604,7 @@ public final class CheTelegramBotMCPServer {
     }
 
     private func errorResult(_ message: String) -> CallTool.Result {
-        CallTool.Result(content: [.text(text: "Error: \(message)", annotations: nil, _meta: nil)], isError: true)
+        CallTool.Result(content: [.text("Error: \(message)")], isError: true)
     }
 
     // MARK: - Schema Builder Helpers

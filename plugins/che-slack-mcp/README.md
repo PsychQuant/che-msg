@@ -29,7 +29,7 @@ The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; t
 
 ## Get slack-all
 
-`slack-all` is built from source; the plugin does not download it, and for now no release carries it ([#112](https://github.com/PsychQuant/che-msg/issues/112)). You need macOS 13 or later and a Swift 6 toolchain (Xcode 16, or its Command Line Tools).
+`slack-all` is built from source; the plugin does not download it, and for now no release carries it ([#112](https://github.com/PsychQuant/che-msg/issues/112)). You need macOS 15 or later and Swift 6.2.3 or later (Xcode 26, or its Command Line Tools).
 
 ```bash
 git clone https://github.com/PsychQuant/che-msg.git ~/Developer/che-msg

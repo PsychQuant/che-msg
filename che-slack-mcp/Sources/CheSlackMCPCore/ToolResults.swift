@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 
 /// A tool call that stops before doing its work, with the message the
 /// caller sees. The message is written by this module from fixed phrases,
@@ -19,7 +19,7 @@ struct ToolFailure: Error, Equatable, Sendable {
 /// `isError: true` (the same shapes as che-telegram-all-mcp).
 enum ToolResult {
     static func error(_ message: String) -> CallTool.Result {
-        CallTool.Result(content: [.text(text: "Error: \(message)", annotations: nil, _meta: nil)], isError: true)
+        CallTool.Result(content: [.text("Error: \(message)")], isError: true)
     }
 
     static func json<T: Encodable>(_ value: T) -> CallTool.Result {
@@ -28,7 +28,7 @@ enum ToolResult {
         guard let data = try? encoder.encode(value) else {
             return error("could not encode the result as JSON")
         }
-        return CallTool.Result(content: [.text(text: String(decoding: data, as: UTF8.self), annotations: nil, _meta: nil)],
+        return CallTool.Result(content: [.text(String(decoding: data, as: UTF8.self))],
                                isError: false)
     }
 }

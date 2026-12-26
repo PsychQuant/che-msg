@@ -1,5 +1,5 @@
 import XCTest
-import MCP
+import CheMCPKit
 @testable import CheTelegramAllMCPCore
 
 /// Verifies the MCP tool schema surface for the chat history export capability.

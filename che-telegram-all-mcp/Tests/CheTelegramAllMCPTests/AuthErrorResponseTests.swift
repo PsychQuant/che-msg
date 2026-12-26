@@ -1,5 +1,5 @@
 import XCTest
-import MCP
+import CheMCPKit
 @testable import CheTelegramAllMCPCore
 
 /// Covers spec requirement: "MCP response error serialization"

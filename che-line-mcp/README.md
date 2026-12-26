@@ -4,7 +4,7 @@
 
 ## 查詢已匯出的文字檔
 
-使用 macOS 與 Swift 6。編譯需包含 macOS 27.3 或更新版本的 SDK，以支援單一 App 授權。在專案根目錄建置三個獨立的執行檔。
+需要 macOS 15 以上與 Swift 6。編譯需包含 macOS 27.3 或更新版本的 SDK，以支援單一 App 授權。在專案根目錄建置三個獨立的執行檔。
 
 ```sh
 cd che-line-mcp
