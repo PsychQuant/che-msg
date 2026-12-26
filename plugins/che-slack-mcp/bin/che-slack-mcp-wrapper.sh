@@ -25,15 +25,22 @@ GITHUB_REPO="PsychQuant/che-msg"
 INSTALL_DIR="$HOME/bin"
 INSTALLED_BINARY="$INSTALL_DIR/$BINARY_NAME"
 VERSION_FILE="$INSTALL_DIR/.${BINARY_NAME}.version"
-DESIRED_VERSION="0.10.0"
+DESIRED_VERSION="0.11.0"
 # The sha256 of the v$DESIRED_VERSION release asset, and the version it was
 # taken from. A download is installed only if its sha256 equals SHA256_PIN; the
 # pin counts only while SHA256_PIN_VERSION equals DESIRED_VERSION. A release
 # sets all three after its build, from .build/dist/v<version>/CheSlackMCP.sha256
 # (RELEASING.md step 8). With no pin that counts, nothing is downloaded: the
 # digest GitHub lists next to an asset would match a replaced asset too.
-SHA256_PIN_VERSION="0.10.0"
-SHA256_PIN="c9661811d3e11800fb3a060146ca6e97c3bec167c4d77ef937ecce9c3cc6f1f6"
+SHA256_PIN_VERSION="0.11.0"
+SHA256_PIN="93a14e63e2c760d6c09604377d7574f36fd0e8d4c90a6d38bc8f7f1ed149da19"
+# 0.11.0 and later need macOS 15; 0.10.0 is the last version for macOS 13 and 14.
+OS_MAJOR=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
+if [[ "$OS_MAJOR" =~ ^[0-9]+$ ]] && (( OS_MAJOR < 15 )); then
+    DESIRED_VERSION="0.10.0"
+    SHA256_PIN_VERSION="0.10.0"
+    SHA256_PIN="c9661811d3e11800fb3a060146ca6e97c3bec167c4d77ef937ecce9c3cc6f1f6"
+fi
 # The pinned release only, never releases/latest: a pin could not match it.
 DOWNLOAD_URL="https://github.com/$GITHUB_REPO/releases/download/v$DESIRED_VERSION/$BINARY_NAME"
 
