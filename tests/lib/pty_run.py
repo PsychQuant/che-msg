@@ -44,7 +44,6 @@ import termios
 import time
 
 TIMEOUT = 20.0
-LATE_GRACE = 1.0  # seconds to collect a command that left the terminal before INPUT was written
 USAGE = "usage: pty_run.py [--timeout SECONDS] OUT INPUT CMD [ARG...]\n"
 
 
@@ -96,7 +95,7 @@ def run(cmd: list[str], typed: str, timeout: float) -> tuple[bytes, int]:
 
     deadline = time.monotonic() + timeout
     output = b""
-    status = None  # set once the command has exited within the deadline
+    status = None  # the command's own exit status; None if it had to be killed
     short_write = False
     try:
         data = typed.encode() + veof
@@ -109,10 +108,6 @@ def run(cmd: list[str], typed: str, timeout: float) -> tuple[bytes, int]:
             # collected below, and so is any output the terminal still holds.
             if e.errno != errno.EIO:
                 raise
-            # The same load can hold this process up past the deadline. The
-            # command had left the terminal by then, so give it a moment to be
-            # collected instead of calling it a timeout.
-            deadline = max(deadline, time.monotonic() + LATE_GRACE)
         if not short_write:
             output, closed = read_until_closed(master, deadline)
             # A command can close its copies of the terminal and keep running,
@@ -127,7 +122,11 @@ def run(cmd: list[str], typed: str, timeout: float) -> tuple[bytes, int]:
         # the command, which can then be gone by the time of the kill.
         if status is None:
             kill_group(proc)
-            proc.wait()
+            ended = proc.wait()
+            # A command that had already ended keeps its own status. This process
+            # can see that only after the deadline when the machine is busy (#178).
+            if ended != -signal.SIGKILL:
+                status = ended
         os.close(master)
 
     if short_write:

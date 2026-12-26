@@ -85,8 +85,9 @@ def popen(*args, **kwargs):
     started.append(proc)
     return proc
 def write_after_exit(fd, data):
+    pid = str(started[0].pid)  # the command; every ps below is started too
     give_up = time.monotonic() + pty_run.TIMEOUT
-    while not subprocess.run(["ps", "-o", "stat=", "-p", str(started[-1].pid)],
+    while not subprocess.run(["ps", "-o", "stat=", "-p", pid],
                              stdout=subprocess.PIPE).stdout.strip().startswith(b"Z"):
         assert time.monotonic() < give_up, "the command is still running"
         time.sleep(0.01)
@@ -109,7 +110,7 @@ else bad "exit before the input is written, status (exit $rc)"; fi
 # ended in time, so it is not reported as still running.
 LATE=0.4 pty_eio --timeout 0.3 $'250\n' /bin/bash -c 'exit 7'
 rc=$?
-if [ "$rc" -eq 7 ] && ! grep -q 'still running' "$OUT" && [ ! -s "$ERR" ]; then ok "the same, with the write held up past the deadline: the exit status, not a timeout"
+if [ "$rc" -eq 7 ] && [ -f "$OUT" ] && ! grep -q 'still running' "$OUT" && [ ! -s "$ERR" ]; then ok "the same, with the write held up past the deadline: the exit status, not a timeout"
 else bad "exit before the input is written, late (exit $rc)"; fi
 pty_out 'no newline' /bin/bash -c 'exit 0'
 rc=$?
