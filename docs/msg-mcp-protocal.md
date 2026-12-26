@@ -17,7 +17,7 @@
 | [Telegram 個人版](../che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift) | 舊工作分支 30，主分支基準 32 | 使用個人身分。主分支基準另有 `send_photo`、`send_document`，並為 `get_contacts` 增加 `limit`。 |
 | [Telegram Bot](../che-telegram-bot-mcp/Sources/CheTelegramBotMCPCore/Server.swift) | 31 | 以 Bot 身分收發和管理。`get_updates` 只取得 Bot 的更新事件，無法任意回查歷史。 |
 | [Slack](https://github.com/PsychQuant/che-msg/blob/9c94c40ba02bca278ff623c55671d53117c4cea8/che-slack-mcp/Sources/CheSlackMCPCore/SlackToolHandler.swift) | 主分支基準 9 | 較早的 3568a07 工作分支沒有 Slack 套件。多工作區時一般操作要指定 `workspace`。歷史訊息和討論串回覆分開讀取。 |
-| [LINE](../che-line-mcp/Sources/CheLineMCPCore/LineService.swift) | 預設 1，匯出 6，唯讀匯出或背景查詢各 5 | 預設只提供 `get_local_status`。`--native` 驗證通過才會再開放 5 項查詢。`--exports` 的第六項是 `download_chat_history`。指定來源時或加 `--read-only` 時不提供下載。 |
+| [LINE](../che-line-mcp/Sources/CheLineMCPCore/LineService.swift) | 預設 1，匯出 7，唯讀匯出或背景查詢各 5 | 預設只提供 `get_local_status`。`--native` 驗證通過才會再開放 5 項查詢。`--exports` 另有 `search_chat_list` 與 `download_chat_history`。指定來源時或加 `--read-only` 時不提供這兩項。 |
 
 比較使用的舊工作分支基準為 `3568a07`，主分支基準為本機 `origin/main` 的 [`9c94c40`](https://github.com/PsychQuant/che-msg/tree/9c94c40ba02bca278ff623c55671d53117c4cea8)，LINE 為工作區 `0.6.0-dev`。CSV 採兩個版本的聯集，同一服務的同名工具只列一次。使用前以目標連線的 `tools/list` 為準。
 
@@ -94,6 +94,7 @@
 | MCP 工具 | 參數 | 行為與界線 |
 |---|---|---|
 | `download_chat_history` | `{}` 或 `{"chat_title":"讀書會"}` | 取得已載入的訊息，傳入完整名稱時可在背景切換，結束前還原。切換可能觸發已讀。沒有座標、按鍵、檔名或路徑參數。 |
+| `search_chat_list` | `{"query":"小晴"}`，可加 `limit`（預設 20） | 唯讀。用名稱的一部分搜尋 LINE 的聊天清單，回傳名稱、`unique`、`whole_name` 與讀不到名稱的列數。不按、不切換，不回傳訊息。 |
 
 **選取與復原。** 沒有指定時必須只有一個聊天室。指定名稱時先找唯一的開啟視窗，再從同一個 LINE 主視窗的聊天清單核對原聊天室與目標。列標題除了名稱還有人數、最後訊息與日期。只有一列可能是傳入的名稱時才按下，再以聊天室上方的完整名稱確認。兩列以上可能符合時回報 `chat_ambiguous`，請使用者改名。打開的是另一個聊天室時還原，不擷取，回報 `other_chat_opened`。LINE 取得前景、使用者自行改選或復原失敗都要停止，不提交這次擷取的內容。
 
@@ -111,7 +112,7 @@
 6. 沒有 `[LINE]` 標頭的 Mac 文字檔以年月日及中文星期開頭。檢查日期與星期是否相符，以 24 小時制 `HH:mm ` 辨識每一筆，保留多行文字。沒有標題時回傳 `title=null`，標題搜尋標記 `title_unavailable`。無法可靠分離發言者名稱時，保留整段文字、標記 `sender_unavailable`，不把可讀紀錄算成跳過。
 7. 使用舊版互動式暫存目錄時，若按下儲存後等待逾時，使用本次 `recovery_token` 接續執行 `line-capture save --finish`。只核對專用私有資料夾的唯一新檔，拒絕任意路徑與覆蓋。須完成格式與內容解析、確認新檔並移入正式目錄，才可回報 `saved`。
 
-Telegram 的 30 項基準中，匯出檔模式提供下表前五項查詢。背景下載是 LINE 專屬的額外工具。其餘 25 項及 `get_local_status` 都不在匯出模式開放。
+Telegram 的 30 項基準中，匯出檔模式提供下表前五項查詢。背景下載與聊天清單搜尋是 LINE 專屬的額外工具。其餘 25 項及 `get_local_status` 都不在匯出模式開放。
 
 ## 已載入訊息的背景更新
 

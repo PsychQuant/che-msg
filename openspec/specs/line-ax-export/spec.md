@@ -316,7 +316,7 @@ tests:
 ---
 ### Requirement: Keep exports independent from native access
 
-The export server SHALL expose five read-only queries over designated exports without AX, network or native-store access. Only the default private export mode SHALL also expose the separate download_chat_history action. Other modes SHALL NOT read exports as a fallback.
+The export server SHALL expose five read-only queries over designated exports without AX, network or native-store access. Only the default private export mode SHALL also expose the separate download_chat_history action and the read-only search_chat_list, which reads the LINE chat list. Other modes SHALL NOT read exports as a fallback.
 
 #### Scenario: Discover and query exports
 
@@ -328,78 +328,6 @@ The export server SHALL expose five read-only queries over designated exports wi
 - **GIVEN** an exported message containing 集合
 - **WHEN** search_messages is called with 集合
 - **THEN** get_chat_history contains the same message ID
-
-
-<!-- @trace
-source: add-line-ax-export
-updated: 2026-12-20
-code:
-  - .claude-plugin/marketplace.json
-  - README.md
-  - che-line-mcp/Package.swift
-  - che-line-mcp/README.md
-  - che-line-mcp/Sources/CheLineMCP/SetupWindow.swift
-  - che-line-mcp/Sources/CheLineMCP/main.swift
-  - che-line-mcp/Sources/CheLineMCPCore/Catalog.swift
-  - che-line-mcp/Sources/CheLineMCPCore/LineService.swift
-  - che-line-mcp/Sources/CheLineMCPCore/Server.swift
-  - che-line-mcp/Sources/LineBackgroundKit/BackgroundCLI.swift
-  - che-line-mcp/Sources/LineBackgroundKit/Inspection.swift
-  - che-line-mcp/Sources/LineBackgroundKit/MessagePane.swift
-  - che-line-mcp/Sources/LineCapture/main.swift
-  - che-line-mcp/Sources/LineCaptureKit/AXChatNavigator.swift
-  - che-line-mcp/Sources/LineCaptureKit/AXDownloadSession.swift
-  - che-line-mcp/Sources/LineCaptureKit/Accessibility.swift
-  - che-line-mcp/Sources/LineCaptureKit/Actions.swift
-  - che-line-mcp/Sources/LineCaptureKit/ActivationMonitor.swift
-  - che-line-mcp/Sources/LineCaptureKit/Capture.swift
-  - che-line-mcp/Sources/LineCaptureKit/CaptureFlow.swift
-  - che-line-mcp/Sources/LineCaptureKit/ChatControls.swift
-  - che-line-mcp/Sources/LineCaptureKit/ChatSelection.swift
-  - che-line-mcp/Sources/LineCaptureKit/ChatWindow.swift
-  - che-line-mcp/Sources/LineCaptureKit/DownloadFlow.swift
-  - che-line-mcp/Sources/LineCaptureKit/FolderNavigation.swift
-  - che-line-mcp/Sources/LineCaptureKit/SavePanel.swift
-  - che-line-mcp/Sources/LineCaptureKit/Sidebar.swift
-  - che-line-mcp/Sources/LineChatKit/AX.swift
-  - che-line-mcp/Sources/LineChatKit/AXChatNavigator.swift
-  - che-line-mcp/Sources/LineChatKit/ActivationMonitor.swift
-  - che-line-mcp/Sources/LineChatKit/ChatControls.swift
-  - che-line-mcp/Sources/LineChatKit/ChatSelection.swift
-  - che-line-mcp/Sources/LineChatKit/ChatWindow.swift
-  - che-line-mcp/Sources/LineChatKit/LoadedDownload.swift
-  - che-line-mcp/Sources/LineLocalReader/CaptureFile.swift
-  - che-line-mcp/Sources/LineLocalReader/ExportReader.swift
-  - che-line-mcp/Sources/LineLocalReader/LinePermission.swift
-  - che-line-mcp/Sources/LineLocalReader/LoadedLibrary.swift
-  - che-line-mcp/Sources/LineLocalReader/OutputDirectory.swift
-  - che-line-mcp/Sources/LineLocalReader/Query.swift
-  - che-line-mcp/Sources/LineLocalReader/Snapshot.swift
-  - che-line-mcp/Tests/CheLineMCPCoreTests/DownloadServiceTests.swift
-  - che-line-mcp/Tests/LineBackgroundTests/LoadedPaneTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/CaptureTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/ChatControlTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/ChatSelectionTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/ChatWindowTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/DownloadFlowTests.swift
-  - che-line-mcp/Tests/LineLocalReaderTests/CaptureFileTests.swift
-  - che-line-mcp/Tests/LineLocalReaderTests/ExportReaderTests.swift
-  - che-line-mcp/Tests/LineLocalReaderTests/LinePermissionTests.swift
-  - che-line-mcp/Tests/LineLocalReaderTests/LoadedLibraryTests.swift
-  - che-line-mcp/Tools/check_stdio.py
-  - che-line-mcp/Tools/package_plugin.py
-  - docs/msg-mcp-comparison.csv
-  - docs/msg-mcp-protocal.md
-  - plugins/che-line-mcp/.claude-plugin/plugin.json
-  - plugins/che-line-mcp/.mcp.json
-  - plugins/che-line-mcp/README.md
-  - plugins/che-line-mcp/bin/che-line-mcp-wrapper.sh
-tests:
-  - che-line-mcp/Tests/ExportAcceptance/test_capture.py
-  - che-line-mcp/Tests/ExportAcceptance/test_export.py
-  - che-line-mcp/Tests/ExportAcceptance/test_permission.py
-  - tests/che-line-mcp/test_plugin.py
--->
 
 ---
 ### Requirement: Request permission explicitly
@@ -788,79 +716,7 @@ The che-msg marketplace SHALL provide a che-line-mcp entry that starts a local s
 #### Scenario: Discover tools through the plugin
 
 - **WHEN** the local plugin starts with a built executable
-- **THEN** the client discovers the same five read queries and one download action as --exports
-
-
-<!-- @trace
-source: add-line-ax-export
-updated: 2026-12-20
-code:
-  - .claude-plugin/marketplace.json
-  - README.md
-  - che-line-mcp/Package.swift
-  - che-line-mcp/README.md
-  - che-line-mcp/Sources/CheLineMCP/SetupWindow.swift
-  - che-line-mcp/Sources/CheLineMCP/main.swift
-  - che-line-mcp/Sources/CheLineMCPCore/Catalog.swift
-  - che-line-mcp/Sources/CheLineMCPCore/LineService.swift
-  - che-line-mcp/Sources/CheLineMCPCore/Server.swift
-  - che-line-mcp/Sources/LineBackgroundKit/BackgroundCLI.swift
-  - che-line-mcp/Sources/LineBackgroundKit/Inspection.swift
-  - che-line-mcp/Sources/LineBackgroundKit/MessagePane.swift
-  - che-line-mcp/Sources/LineCapture/main.swift
-  - che-line-mcp/Sources/LineCaptureKit/AXChatNavigator.swift
-  - che-line-mcp/Sources/LineCaptureKit/AXDownloadSession.swift
-  - che-line-mcp/Sources/LineCaptureKit/Accessibility.swift
-  - che-line-mcp/Sources/LineCaptureKit/Actions.swift
-  - che-line-mcp/Sources/LineCaptureKit/ActivationMonitor.swift
-  - che-line-mcp/Sources/LineCaptureKit/Capture.swift
-  - che-line-mcp/Sources/LineCaptureKit/CaptureFlow.swift
-  - che-line-mcp/Sources/LineCaptureKit/ChatControls.swift
-  - che-line-mcp/Sources/LineCaptureKit/ChatSelection.swift
-  - che-line-mcp/Sources/LineCaptureKit/ChatWindow.swift
-  - che-line-mcp/Sources/LineCaptureKit/DownloadFlow.swift
-  - che-line-mcp/Sources/LineCaptureKit/FolderNavigation.swift
-  - che-line-mcp/Sources/LineCaptureKit/SavePanel.swift
-  - che-line-mcp/Sources/LineCaptureKit/Sidebar.swift
-  - che-line-mcp/Sources/LineChatKit/AX.swift
-  - che-line-mcp/Sources/LineChatKit/AXChatNavigator.swift
-  - che-line-mcp/Sources/LineChatKit/ActivationMonitor.swift
-  - che-line-mcp/Sources/LineChatKit/ChatControls.swift
-  - che-line-mcp/Sources/LineChatKit/ChatSelection.swift
-  - che-line-mcp/Sources/LineChatKit/ChatWindow.swift
-  - che-line-mcp/Sources/LineChatKit/LoadedDownload.swift
-  - che-line-mcp/Sources/LineLocalReader/CaptureFile.swift
-  - che-line-mcp/Sources/LineLocalReader/ExportReader.swift
-  - che-line-mcp/Sources/LineLocalReader/LinePermission.swift
-  - che-line-mcp/Sources/LineLocalReader/LoadedLibrary.swift
-  - che-line-mcp/Sources/LineLocalReader/OutputDirectory.swift
-  - che-line-mcp/Sources/LineLocalReader/Query.swift
-  - che-line-mcp/Sources/LineLocalReader/Snapshot.swift
-  - che-line-mcp/Tests/CheLineMCPCoreTests/DownloadServiceTests.swift
-  - che-line-mcp/Tests/LineBackgroundTests/LoadedPaneTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/CaptureTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/ChatControlTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/ChatSelectionTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/ChatWindowTests.swift
-  - che-line-mcp/Tests/LineCaptureTests/DownloadFlowTests.swift
-  - che-line-mcp/Tests/LineLocalReaderTests/CaptureFileTests.swift
-  - che-line-mcp/Tests/LineLocalReaderTests/ExportReaderTests.swift
-  - che-line-mcp/Tests/LineLocalReaderTests/LinePermissionTests.swift
-  - che-line-mcp/Tests/LineLocalReaderTests/LoadedLibraryTests.swift
-  - che-line-mcp/Tools/check_stdio.py
-  - che-line-mcp/Tools/package_plugin.py
-  - docs/msg-mcp-comparison.csv
-  - docs/msg-mcp-protocal.md
-  - plugins/che-line-mcp/.claude-plugin/plugin.json
-  - plugins/che-line-mcp/.mcp.json
-  - plugins/che-line-mcp/README.md
-  - plugins/che-line-mcp/bin/che-line-mcp-wrapper.sh
-tests:
-  - che-line-mcp/Tests/ExportAcceptance/test_capture.py
-  - che-line-mcp/Tests/ExportAcceptance/test_export.py
-  - che-line-mcp/Tests/ExportAcceptance/test_permission.py
-  - tests/che-line-mcp/test_plugin.py
--->
+- **THEN** the client discovers the same five read queries, the chat list search and one download action as --exports
 
 ---
 ### Requirement: Switch to one named chat and restore
@@ -1089,3 +945,79 @@ A fragment stored under the title `AD` SHALL be treated as one without a title, 
 - **GIVEN** messages 1 to 20 of one chat, of which 1 to 5 are stored as `AD` and 9 to 13 as `讀書會`
 - **WHEN** a capture without a name holds messages 1 to 20
 - **THEN** the error is `ambiguous_overlap`, and both chats keep their five messages
+
+---
+### Requirement: Find a chat in the LINE chat list by part of its name
+
+The default private export mode SHALL expose the read-only tool `search_chat_list`, with a required `query` and an optional `limit` whose default is 20. The tool SHALL read the titles of the rows in the chat list of the only LINE window that shows one beside an open chat. It SHALL NOT press, select, scroll or focus anything, SHALL NOT read the message pane, and SHALL NOT ask LINE to be in the background. Other modes SHALL NOT list it.
+
+The titles of a row SHALL be its own and that of its only child, which SHALL be an `AXCell` or, as in LINE 26.7, an `AXButton`. A row of any other shape SHALL have no title. The download SHALL find and press rows by the same rule.
+
+A row SHALL give the name before the first `, ` of its title when the title has three or more fields separated by `, `, and the whole title otherwise. Anything after it may be the last message, also when a member count follows, so it SHALL NOT be compared or returned. When the titles of a row give different names, or an empty one, the row SHALL count as unreadable.
+
+A name SHALL match when it contains the query. Case, full and half width, and white space SHALL NOT matter. No part of the last message or the date SHALL be compared or returned.
+
+The result SHALL list the matching names in the order of the chat list, up to `limit`, each with `unique`, whether exactly one row with a title can be that `chat_title` by the rule of "Read a chat name from LINE 26.7 labels", and `whole_name`, which SHALL be false when more than the message and the date follow the name and the first of them is not a member count: the name may then go on, and the download has to confirm it in the header. It SHALL give the number of matches, of rows, and of rows without a readable name. `partial` SHALL be true when a row was unreadable, a match was left out, or the name of any row may go on. When nothing matches, `status` SHALL be `not_found` and the result SHALL NOT be an error; when a row was unreadable or its name may go on, a `message` SHALL say how many of each there are, that the chat may still exist, and that opening only that chat in LINE and downloading without a name works. When LINE has no chat list with 1 to 2048 rows, or finding and reading it takes more than 10 seconds, the error SHALL be `chat_list_unavailable`.
+
+#### Scenario: Search the rows of the chat list
+
+- **WHEN** `search_chat_list` compares a query with the rows of the chat list
+- **THEN** it returns the names that contain the query
+
+##### Example: Queries and the names they find
+
+- **GIVEN** the row titles `小晴🌻, 明天見, 昨天`, `Study Group, 5人, 小晴到了, 昨天`, `工作, 週會, 12人, 好, 昨天` and `讀書會, 小晴, 你好, 昨天`
+
+| `query` | Names |
+| ------- | ----- |
+| `小晴` | `小晴🌻` |
+| `study` | `Study Group` |
+| `ＳＴＵＤＹgroup` | `Study Group` |
+| `工作` | `工作` |
+| `週會` | none |
+| `你好` | none |
+| `昨天` | none |
+
+##### Example: Rows that cannot be read are counted
+
+- **GIVEN** the row title `讀書會, 好, 昨天`, a row whose title cannot be read and a row without a cell
+- **WHEN** the query is `小晴`
+- **THEN** `status` is `not_found`, `row_count` is 3, `unreadable_row_count` is 2, `partial` is true, and `message` names the 2 rows
+
+##### Example: Rows as LINE 26.7 builds them
+
+- **GIVEN** an `AXRow` whose only child is an `AXButton` titled `小晴🌻, 好, 昨天`
+- **WHEN** the query is `小晴`, and `小晴🌻` is then looked up for a download
+- **THEN** the search returns `小晴🌻`, and the download finds that button
+
+##### Example: Two chats with one name
+
+- **GIVEN** the row titles `讀書會, 好, 昨天`, `讀書會, 5人, 好, 昨天` and `讀書會二, 好, 昨天`
+- **WHEN** the query is `讀書會`
+- **THEN** the names are `讀書會`, `讀書會` and `讀書會二`, and only `讀書會二` is `unique`
+
+##### Example: A message never passes for a name
+
+| Row title | `小晴` finds | `unique` | `whole_name` | `4321` finds |
+| --------- | ------------ | -------- | ------------ | ------------ |
+| `小晴, 會議密碼 4321, 5人, 請保密, 昨天` | `小晴` | false | false | none |
+| `小晴, 會議密碼 4321, 請保密, 昨天` | `小晴` | true | false | none |
+| `小晴, 會議密碼 4321, 昨天` | `小晴` | true | true | none |
+| `小晴, 5人, 會議密碼 4321, 昨天` | `小晴` | true | true | none |
+
+##### Example: More matches than the limit
+
+- **GIVEN** the row titles `讀書會一, 好, 昨天`, `讀書會二, 好, 昨天` and `讀書會三, 好, 昨天`
+- **WHEN** the query is `讀書會` and the limit is 2
+- **THEN** two names are returned, `match_count` is 3 and `partial` is true
+
+#### Scenario: Offer the search only where a download is possible
+
+- **WHEN** a client lists the tools of each export mode
+- **THEN** only the default private export mode has `search_chat_list`, marked read-only
+
+##### Example: A caller that has only part of the name
+
+- **GIVEN** an open LINE whose chat list holds `小晴🌻`
+- **WHEN** `search_chat_list` is called with `小晴`
+- **THEN** the returned title is accepted as the `chat_title` of `download_chat_history`, and the message of `chat_window_not_found` names `search_chat_list`

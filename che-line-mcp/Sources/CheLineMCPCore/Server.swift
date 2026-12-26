@@ -68,13 +68,21 @@ public enum LineServer {
             await serve(LineService(exports: ExportReader(root: root)))
         }
         let download: LineService.Downloader?
+        let chatList: LineService.ChatListSearch?
         if allowDownload {
+            chatList = { query, limit in
+                let work = Task.detached(priority: .userInitiated) { try ChatList.search(query: query, limit: limit) }
+                return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+            }
             download = { title in
                 let work = Task.detached(priority: .userInitiated) { try LineDownload.run(chatTitle: title) }
                 return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
             }
-        } else { download = nil }
-        await serve(LineService(library: LoadedLibrary(), download: download))
+        } else {
+            download = nil
+            chatList = nil
+        }
+        await serve(LineService(library: LoadedLibrary(), download: download, chatList: chatList))
     }
 
     /// Queries never start a reader or interact with LINE.

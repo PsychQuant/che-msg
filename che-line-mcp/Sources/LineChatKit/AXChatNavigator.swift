@@ -76,16 +76,8 @@ final class AXChatNavigator: ChatNavigator {
         try check()
         guard let sidebar, ui.belongsToLine(sidebar),
               AX.same(sidebar, ChatControls.live.sidebar(in: window)) else { throw ReadFailure("view_changed") }
-        var count: CFIndex = 0
-        let key = kAXChildrenAttribute as CFString
-        guard AXUIElementGetAttributeValueCount(sidebar, key, &count) == .success,
-              (1...2048).contains(count) else { throw ReadFailure("sidebar_unavailable") }
-        var result: CFArray?
-        guard AXUIElementCopyAttributeValues(sidebar, key, 0, count, &result) == .success,
-              let result = result as? [AXUIElement], result.count == count else {
-            throw ReadFailure("sidebar_unavailable")
-        }
-        return result
+        guard let rows = AX.listRows(sidebar) else { throw ReadFailure("sidebar_unavailable") }
+        return rows
     }
 
     private func cell(in rows: [AXUIElement], title: String) throws -> AXUIElement {

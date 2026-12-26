@@ -10,7 +10,7 @@ CheLineMCP [--setup | --check-accessibility | --check | --verify-native | --nati
   --check         確認 LINE 已關閉後檢查檔頭，不讀取對話。
   --verify-native 唯讀驗證本機來源及指定測試聊天室，不印出訊息。受阻時結束碼為 3。
   --native        驗證後啟動 stdio MCP，僅開放已核對範圍。失敗時只提供診斷。
-  --exports       提供五項本機查詢與單次背景下載。只有呼叫下載工具時才會操作 LINE。
+  --exports       提供五項本機查詢、聊天清單搜尋與單次背景下載。只有呼叫下載工具時才會操作 LINE。
   --exports --read-only 或指定絕對路徑時只查詢，不提供下載。
   --background    查詢單一原始匯出檔及本機已確認的更新，不操作 LINE。
   --version       顯示版本。
