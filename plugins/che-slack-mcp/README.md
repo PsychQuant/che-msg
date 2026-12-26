@@ -25,11 +25,11 @@ slack-all auth import --from-desktop   # or from the Slack desktop app
 
 3. Restart Claude Code (or reconnect with `/mcp`), then ask, for example, "list my Slack workspaces".
 
-The server binary `CheSlackMCP` 0.10.0 ships with the che-msg release v0.10.0; the wrapper downloads it on first use, in the background, and checks its sha256 (see [How the wrapper works](#how-the-wrapper-works)). On a slow connection the first start ends while the download goes on; reconnect with `/mcp` a minute later. The binary is built for macOS 13 or later, and has not been tested on a macOS older than 26 ([#152](https://github.com/PsychQuant/che-msg/issues/152)).
+The server binary `CheSlackMCP` 0.11.0 ships with the che-msg release v0.11.0; the wrapper downloads it on first use, in the background, and checks its sha256 (see [How the wrapper works](#how-the-wrapper-works)). On a slow connection the first start ends while the download goes on; reconnect with `/mcp` a minute later. The binary is built for macOS 13 or later, and has not been tested on a macOS older than 26 ([#152](https://github.com/PsychQuant/che-msg/issues/152)).
 
 ## Get slack-all
 
-`slack-all` is built from source; the plugin does not download it, and for now no release carries it ([#112](https://github.com/PsychQuant/che-msg/issues/112)). You need macOS 13 or later and a Swift 6 toolchain (Xcode 16, or its Command Line Tools).
+`slack-all` is built from source; the plugin does not download it, and for now no release carries it ([#112](https://github.com/PsychQuant/che-msg/issues/112)). You need macOS 15 or later and Swift 6.2.3 or later (Xcode 26, or its Command Line Tools).
 
 ```bash
 git clone https://github.com/PsychQuant/che-msg.git ~/Developer/che-msg
@@ -182,7 +182,7 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 3. `~/.local/bin/CheSlackMCP`
 4. A source build at `~/Developer/che-msg/che-slack-mcp/.build/release/CheSlackMCP`
 
-If none is there, it downloads the asset `CheSlackMCP` of the pinned release (`DESIRED_VERSION`, now v0.10.0) into `~/bin` and records the version in `~/bin/.CheSlackMCP.version`. When the plugin later pins a newer version, the copy in `~/bin` is downloaded again, and also when the version record is missing or is not a plain `x.y.z`. The wrapper asks only for the pinned release, never for the latest one, and never replaces a binary outside `~/bin`.
+If none is there, it downloads the asset `CheSlackMCP` of the pinned release (`DESIRED_VERSION`, now v0.11.0) into `~/bin` and records the version in `~/bin/.CheSlackMCP.version`. When the plugin later pins a newer version, the copy in `~/bin` is downloaded again, and also when the version record is missing or is not a plain `x.y.z`. The wrapper asks only for the pinned release, never for the latest one, and never replaces a binary outside `~/bin`.
 
 - **Only the released file is installed.** The wrapper holds the sha256 of the release's `CheSlackMCP` (`SHA256_PIN`). A download that does not match is deleted; the binary already installed stays. A plugin with no sha256 for its version downloads nothing.
 - **The download runs in the background.** With a binary installed, that one starts at once and the new version is used from the next start after the download. With none, the wrapper waits 3 seconds, then stops and says that the download is still running. The download goes on after the wrapper has ended, only one runs at a time, and a transfer that was cut off is resumed by the next start. To wait longer on a first start, set `CHE_SLACK_MCP_INSTALL_WAIT` to a number of seconds up to 600; it helps only if Claude Code waits as long (`MCP_TIMEOUT`).
@@ -211,7 +211,7 @@ Download the binary next to its final place, then check it:
 
 ```bash
 mkdir -p ~/bin
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheSlackMCP -o ~/bin/CheSlackMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.11.0/CheSlackMCP -o ~/bin/CheSlackMCP.new
 shasum -a 256 ~/bin/CheSlackMCP.new
 ```
 
@@ -221,14 +221,14 @@ The value `shasum` prints must equal `SHA256_PIN` in the plugin's `bin/che-slack
 chmod +x ~/bin/CheSlackMCP.new
 xattr -dr com.apple.quarantine ~/bin/CheSlackMCP.new
 mv ~/bin/CheSlackMCP.new ~/bin/CheSlackMCP
-echo 0.10.0 > ~/bin/.CheSlackMCP.version
+echo 0.11.0 > ~/bin/.CheSlackMCP.version
 ```
 
 Moving the file into place leaves a session that is running the old binary undisturbed. The last line records the installed version; without it the wrapper downloads the binary again on the next start.
 
 ## Version
 
-Plugin version 0.1.1. Pins `CheSlackMCP` 0.10.0, which ships with the che-msg release v0.10.0. See [CHANGELOG.md](CHANGELOG.md).
+Plugin version 0.2.0. Pins `CheSlackMCP` 0.11.0, which ships with the che-msg release v0.11.0. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Source
 

@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 
 /// `archive_conversation_to_markdown`'s arguments, their form checked
 /// (spec: slack-chat-archive, "Slack archive tool parameters"). The offset

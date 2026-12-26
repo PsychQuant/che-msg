@@ -27,24 +27,24 @@ if let code = LinePermission.run(arguments, guide: { SetupWindow.show(targeted: 
 
 do {
     switch arguments {
-    case []: try await LineServer.run()
+    case []: await LineServer.run()
     case ["--check"]: print(String(decoding: try LineServer.check(), as: UTF8.self))
     case ["--verify-native"]:
         let result = try LineServer.verifyNative()
         print(String(decoding: result.report, as: UTF8.self))
         if !result.ready { exit(3) }
-    case ["--native"]: try await LineServer.run(native: true)
-    case ["--exports"]: try await LineServer.runExports(allowDownload: true)
-    case ["--exports", "--read-only"]: try await LineServer.runExports()
-    case ["--background"]: try await LineServer.runBackground()
+    case ["--native"]: await LineServer.run(native: true)
+    case ["--exports"]: await LineServer.runExports(allowDownload: true)
+    case ["--exports", "--read-only"]: await LineServer.runExports()
+    case ["--background"]: await LineServer.runBackground()
     case let args where args.count == 2 && ["--exports", "--background"].contains(args[0]):
         let path = args[1]
         guard path.hasPrefix("/"), path != "/",
               path.split(separator: "/").allSatisfy({ $0 != ".." && $0 != "." }),
               !path.split(separator: "/").isEmpty else { invalidUsage() }
         let source = URL(fileURLWithPath: path)
-        if args[0] == "--background" { try await LineServer.runBackground(base: source) }
-        else { try await LineServer.runExports(root: source) }
+        if args[0] == "--background" { await LineServer.runBackground(base: source) }
+        else { await LineServer.runExports(root: source) }
     case ["--version"]: print("\(LineServer.name) \(LineServer.version)")
     case ["--help"], ["-h"]: print(usage)
     default: invalidUsage()

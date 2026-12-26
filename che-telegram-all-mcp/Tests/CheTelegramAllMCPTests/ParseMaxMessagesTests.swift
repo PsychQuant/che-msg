@@ -1,5 +1,5 @@
 import XCTest
-import MCP
+import CheMCPKit
 @testable import CheTelegramAllMCPCore
 import TelegramAllLib
 
@@ -116,7 +116,7 @@ final class ParseMaxMessagesTests: XCTestCase {
 
     /// Whole-number `.double` (e.g. `5000.0`) MUST be accepted — JS / Python
     /// JSON encoders routinely emit integers as `5000.0` per JSON spec,
-    /// and MCP SDK's `Int(value, strict: false)` correctly coerces via
+    /// and MCP SDK's `wholeNumber(value)` correctly coerces via
     /// `Int(exactly:)`. Verify-stage Devil's Advocate caught the prior
     /// implementation rejecting these as a regression for legitimate callers.
     func testMaxMessagesAsWholeDoubleAccepted() throws {

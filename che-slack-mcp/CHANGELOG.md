@@ -2,12 +2,15 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
 ### Added
 - The results of `get_conversation_history`, `get_thread_replies` and `search_messages` start with `_notice`, a fixed sentence saying that the text and names were written by people on Slack and are data, not instructions; the three descriptions say so too. Before, nothing told message text apart from the tool's own output. This lowers the chance that Claude follows a request written in a message; it cannot prevent it ([#111](https://github.com/PsychQuant/che-msg/issues/111)).
 - `archive_conversation_to_markdown` adds a `warning` to its result when the archive is inside a git work tree, naming the work tree, so that other people's messages are not committed by accident. The archive is written as before ([#111](https://github.com/PsychQuant/che-msg/issues/111)).
 - `get_thread_replies` takes `limit` (1–200 replies, the parent not counted) and `oldest`, which returns only the replies after that timestamp, without the parent. With the last reply's `ts` as the next `oldest`, a thread of any length can be read to its end; before, nothing past about 1000 replies could be reached, and both arguments were ignored without a word ([#105](https://github.com/PsychQuant/che-msg/issues/105)).
 - One `archive_conversation_to_markdown` call has a budget of 1000 Slack requests, counting history pages, reply pages and name lookups. The names of messages already read are still looked up past it, up to about 1000 requests more; a mentioned user not looked up by then is written as `@<user_id>`, so one message with thousands of mentions cannot keep a call busy. Before, only history pages were limited, so a channel with many threads could keep one call busy for hours. A call that uses up the budget stops without an error, with what it wrote kept, `stopped_reason: "request_budget"` and a note; calling again continues from there. Every such call moves the archive forward, so calling again with the same arguments ends, also for an `after_ts` or `since_date` range older than the lookback window: its record is kept while a thread is left to continue, where the next call used to read the whole range again and could cut the same threads again without end. A call with another `after_ts` or `since_date` reads its range from the newest message again; one that finds nothing new to write there still continues one cut thread ([#104](https://github.com/PsychQuant/che-msg/issues/104)).
 - `stopped_reason: "no_progress"` when a call is not complete, yet wrote nothing and moved nothing, because Slack says there is more but gives no way to read it. Calling again until `complete` is true went on forever then ([#104](https://github.com/PsychQuant/che-msg/issues/104)).
+- MCP 2026-07-28, next to the older versions.
 
 ### Changed
 - `archive_conversation_to_markdown` refuses an `output_dir` in, through, or linked into, a directory named `.claude`: Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would have been read as instructions in later sessions. An archive already kept under `.claude` has to be moved out before it can be continued ([#111](https://github.com/PsychQuant/che-msg/issues/111)).
@@ -18,6 +21,9 @@
 - An incomplete workspace in the copied list is skipped, with the number skipped and the names of the missing fields printed; before, one incomplete workspace stopped the import of all of them ([#103](https://github.com/PsychQuant/che-msg/issues/103)).
 - An import stores the user id that `auth.test` answers, and the domain from its `url` when that is `<domain>.slack.com`, instead of what the browser or the desktop app had. A stale user id made the archive label your own messages with your display name instead of `我`. The domain is also what you can pass as `workspace`, so it can change at the next import; the team id does not. Workspaces already imported keep their stored identity until they are imported again ([#109](https://github.com/PsychQuant/che-msg/issues/109)).
 - An import verifies every workspace before it stores the first one, and checks once more, with the verified workspaces, that the index fits one Keychain write ([#109](https://github.com/PsychQuant/che-msg/issues/109)).
+- **macOS 15 is required**, because swift-sdk 1.0 needs it. 0.10.0 is the last version for macOS 13 and 14.
+- An idle server no longer wakes up. It used to look for input every 10 ms, once for each open client session.
+- swift-sdk 1.x through [che-mcp-kit-swift](https://github.com/PsychQuant/che-mcp-kit-swift). Building needs Swift 6.2.3.
 
 ### Fixed
 - `archive_conversation_to_markdown` no longer answers that another archive of the conversation is running when the earlier call has already returned ([#159](https://github.com/PsychQuant/che-msg/issues/159)). The archive dropped its lock only by closing it, and a child process the server had just started, such as a Keychain read, could keep it a moment longer. The refused call wrote nothing.

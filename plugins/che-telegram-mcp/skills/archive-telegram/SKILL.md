@@ -117,7 +117,7 @@ chats:
 
 工具回 `isError: true` 時，記下錯誤的 `type`（例如 `tdlib_in_use`）或訊息，這個聊天的索引除了 `utc_offset` 與 `last_run.error` 以外都不動，繼續下一個聊天。訊息寫著「another archive of chat … is running」時，表示另一個 session 正在歸檔同一個聊天到同一個目錄，等它結束再跑。每份 manifest 留到 Step 5 使用。
 
-manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.10.0 之後的 binary 才有），看它寫的工作樹路徑：Step 2 做過探測、而且這個路徑和 `TOPLEVEL` 完全相同時，Step 2 已經確認 git 會忽略這些檔案，不必處理或回報；其他情形（Step 2 略過了探測，或路徑不同）都在 Step 7 回報。Step 2 只看 `output_dir` 所在的 repo，看不到 `<chat_id>/` 是連到別的 repo 的 symlink，或 `output_dir` 底下另有 `.git`。檔案已經寫好，核對與書籤照 Step 5、Step 6 進行。
+manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary 才有），看它寫的工作樹路徑：Step 2 做過探測、而且這個路徑和 `TOPLEVEL` 完全相同時，Step 2 已經確認 git 會忽略這些檔案，不必處理或回報；其他情形（Step 2 略過了探測，或路徑不同）都在 Step 7 回報。Step 2 只看 `output_dir` 所在的 repo，看不到 `<chat_id>/` 是連到別的 repo 的 symlink，或 `output_dir` 底下另有 `.git`。檔案已經寫好，核對與書籤照 Step 5、Step 6 進行。
 
 ## Step 5：結尾核對
 

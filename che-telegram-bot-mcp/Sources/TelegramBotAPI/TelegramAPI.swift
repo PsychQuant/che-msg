@@ -2,7 +2,7 @@ import Foundation
 
 /// Lightweight Telegram Bot API client using URLSession.
 /// All methods map directly to https://core.telegram.org/bots/api
-public final class TelegramAPI {
+public final class TelegramAPI: Sendable {
     private let token: String
     private let baseURL: String
     private let session: URLSession

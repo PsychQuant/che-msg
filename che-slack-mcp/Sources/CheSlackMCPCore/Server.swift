@@ -1,16 +1,16 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SlackWebLib
 
 /// The che-slack-mcp server: one process for every imported workspace
 /// (design: 一個 process 管多個 workspace). Nothing is read from the
 /// Keychain at startup; each tool call reads what it needs, so a workspace
 /// imported or removed while the server runs is seen on the next call.
-public final class CheSlackMCPServer {
+public final class CheSlackMCPServer: Sendable {
     public static let name = "che-slack-mcp"
     /// The version reported as `serverInfo.version`. `slack-all` reports its
     /// own copy of the same number (Sources/slack-all/main.swift); bump both.
-    public static let version = "0.10.0"
+    public static let version = "0.11.0"
 
     /// The line `CheSlackMCP --version` prints. The release build runs the
     /// built binary with `--version` and expects exactly this line
@@ -27,7 +27,6 @@ public final class CheSlackMCPServer {
     }
 
     private let server: Server
-    private let transport: StdioTransport
     let handler: SlackToolHandler
 
     /// The production server: the Keychain through `security`, and Slack
@@ -46,20 +45,19 @@ public final class CheSlackMCPServer {
             version: Self.version,
             capabilities: .init(tools: .init())
         )
-        transport = StdioTransport()
         await registerHandlers()
     }
 
-    public func run() async throws {
-        try await server.start(transport: transport)
-        await server.waitUntilCompleted()
+    /// Serves standard input and output until the input ends, and then ends the process.
+    public func run() async -> Never {
+        await StdioServer.run(server)
     }
 
     private func registerHandlers() async {
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             .init(tools: SlackToolHandler.tools)
         }
-        await server.withMethodHandler(CallTool.self) { [handler] params in
+        await server.setHandler(for: CallTool.self) { [handler] params, _ in
             await handler.callTool(name: params.name, arguments: params.arguments)
         }
     }

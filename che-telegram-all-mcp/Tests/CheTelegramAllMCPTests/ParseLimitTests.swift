@@ -1,5 +1,5 @@
 import XCTest
-import MCP
+import CheMCPKit
 @testable import CheTelegramAllMCPCore
 import TelegramAllLib
 
@@ -25,7 +25,7 @@ final class ParseLimitTests: XCTestCase {
     /// #25 parity with `parseMaxMessages`: JS / Python JSON encoders emit
     /// integers as doubles (`50.0`), MCP transport surfaces them as
     /// `.double(50.0)`. `parseLimit` accepts whole-number doubles per
-    /// MCP SDK's `Int(_:strict:false)` (parity with #8 commit `f0203ac`).
+    /// `wholeNumber` (parity with #8 commit `f0203ac`).
     func testLimitAcceptsWholeNumberDouble() throws {
         let parsed = try parseGetChatHistoryArgs([
             "chat_id": .int(100),
@@ -93,7 +93,7 @@ final class ParseLimitTests: XCTestCase {
 
     /// `limit: .null` returns the caller's default. Mutation guard for the
     /// `.null` branch in `parseLimit`: deleting `if case .null = raw { ... }`
-    /// makes `.null` fall through to `Int(_:strict:false)` → nil → wrongly
+    /// makes `.null` fall through to `wholeNumber` → nil → wrongly
     /// throw "limit must be an integer". No prior test covered this branch
     /// (flagged by logic L2 + devil's-advocate as a surviving mutant).
     func testLimitNullUsesDefault() throws {

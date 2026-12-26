@@ -1,4 +1,4 @@
-import MCP
+import CheMCPKit
 
 // MARK: - Message text is marked as data (PsychQuant/che-msg#151)
 
@@ -28,6 +28,6 @@ internal let messageNotice = """
 /// local-cache note, which stays the second item; returns every other result unchanged.
 internal func withMessageNotice(_ result: CallTool.Result, tool: String) -> CallTool.Result {
     guard result.isError != true, messageTextTools.contains(tool) else { return result }
-    return CallTool.Result(content: result.content + [.text(text: messageNotice, annotations: nil, _meta: nil)],
+    return CallTool.Result(content: result.content + [.text(messageNotice)],
                            isError: result.isError)
 }

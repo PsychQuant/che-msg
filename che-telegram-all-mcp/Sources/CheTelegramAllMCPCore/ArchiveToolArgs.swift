@@ -1,6 +1,6 @@
 import Foundation
-import MCP
-import TelegramAllLib
+import CheMCPKit
+@preconcurrency import TelegramAllLib
 
 /// Arguments of `archive_chat_to_markdown` and `download_message_media` (PsychQuant/che-msg#69).
 /// Every refusal is a `HandlerArgError` naming the argument, raised before anything is read
@@ -115,7 +115,7 @@ private func messageIdListArg(_ args: [String: Value], _ key: String) throws -> 
     if case .null = raw { return nil }
     guard let items = raw.arrayValue else { throw HandlerArgError(message: "\(key) must be a list of message ids") }
     return try items.enumerated().map { index, item in
-        guard let id = Int(item, strict: false), id > 0 else {
+        guard let id = wholeNumber(item), id > 0 else {
             throw HandlerArgError(message: "\(key) must hold positive integer message ids; item \(index) is not one")
         }
         return Int64(id)

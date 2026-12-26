@@ -1,7 +1,7 @@
 import Foundation
 import LineLocalReader
 import LineChatKit
-import MCP
+import CheMCPKit
 
 enum OutputOperation: String, CaseIterable, Sendable {
     case dump = "dump_chat_to_markdown"
