@@ -6,7 +6,7 @@
 
 - 受保護目錄加入七項，各自是一個項目：`~/Library/Containers/com.apple.Safari`、`~/Library/Application Support/BraveSoftware`、`~/Library/Application Support/Microsoft Edge`、`~/Library/Application Support/Arc`、`~/Library/Application Support/Chromium`、`~/Library/Application Support/Vivaldi`、`~/Library/Application Support/com.operasoftware.Opera`。
 - 比對方式與拒絕原因不變（`in a protected directory`）。
-- CHANGELOG 同步。工具描述已經寫 browser data directories，不必改。
+- README 的 Security Notes 列出完整清單，CHANGELOG 同步。工具描述已經寫 browser data directories，不必改。
 
 ## Non-Goals
 
@@ -27,5 +27,5 @@
 
 - Affected specs: telegram-file-sending
 - Affected code:
-  - Modified: che-telegram-all-mcp/Sources/TelegramAllLib/SendFileCheck.swift, che-telegram-all-mcp/Tests/TelegramAllLibTests/SendFileCheckTests.swift, che-telegram-all-mcp/CHANGELOG.md
+  - Modified: che-telegram-all-mcp/Sources/TelegramAllLib/SendFileCheck.swift, che-telegram-all-mcp/Tests/TelegramAllLibTests/SendFileCheckTests.swift, che-telegram-all-mcp/CHANGELOG.md, che-telegram-all-mcp/README.md
   - Removed: (none)

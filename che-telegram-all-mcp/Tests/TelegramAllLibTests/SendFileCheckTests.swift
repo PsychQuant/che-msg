@@ -123,6 +123,24 @@ final class SendFileCheckTests: XCTestCase {
         }
     }
 
+    // spectra-scenario: telegram-file-sending / A file inside a protected directory refuses the whole call / Safari's container and the other listed browsers are refused
+    func testSafarisContainerAndTheOtherListedBrowsersAreRefused() throws {
+        for relative in ["Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+                         "Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies",
+                         "Library/Application Support/Microsoft Edge/Default/Cookies",
+                         "Library/Application Support/Arc/User Data/Default/Cookies",
+                         "Library/Application Support/Chromium/Default/Cookies",
+                         "Library/Application Support/Vivaldi/Default/Cookies",
+                         "Library/Application Support/com.operasoftware.Opera/Default/Cookies"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .inProtectedDirectory), relative)
+        }
+        for relative in ["Library/Containers/com.example.notes/Data/notes.txt",
+                         "Library/Application Support/Arcade/notes.txt"] {
+            XCTAssertNil(rejection([try makeFile(relative)]), relative)
+        }
+    }
+
     // spec-example: telegram-file-sending / Any tool's settings under the config directory are refused
     func testAnyToolsSettingsUnderTheConfigDirectoryAreRefused() throws {
         for relative in [".config/gh/hosts.yml", ".config/other-tool/settings.json"] {

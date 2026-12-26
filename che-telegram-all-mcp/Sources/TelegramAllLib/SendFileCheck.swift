@@ -46,6 +46,10 @@ public enum SendFileCheck {
         "Library/Keychains", ".config",
         "Library/Cookies", "Library/Safari",
         "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox",
+        "Library/Containers/com.apple.Safari",
+        "Library/Application Support/BraveSoftware", "Library/Application Support/Microsoft Edge",
+        "Library/Application Support/Arc", "Library/Application Support/Chromium",
+        "Library/Application Support/Vivaldi", "Library/Application Support/com.operasoftware.Opera",
     ]
 
     /// The protected files, relative to the home directory (#131): credential
