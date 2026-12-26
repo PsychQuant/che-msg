@@ -43,14 +43,15 @@ package enum ChatList {
                                        wholeName: match.labels.allSatisfy(ChatWindow.listsWholeName))
         }
         let unreadable = rows.count - readable.count
+        let open = readable.count { !$0.labels.allSatisfy(ChatWindow.listsWholeName) }
         return ChatListResult(status: matches.isEmpty ? "not_found" : "found", items: items, matchCount: matches.count,
                               rowCount: rows.count, unreadableRowCount: unreadable,
-                              partial: unreadable > 0 || items.count < matches.count,
-                              message: matches.isEmpty && unreadable > 0 ? missed(unreadable) : nil)
+                              partial: unreadable + open > 0 || items.count < matches.count,
+                              message: matches.isEmpty && unreadable + open > 0 ? missed(unreadable, open) : nil)
     }
 
-    private static func missed(_ rows: Int) -> String {
-        "清單有 \(rows) 列讀不到名稱，找不到不代表沒有這個聊天室。可以在 LINE 裡打開那個聊天室，再不指定名稱執行 download_chat_history。"
+    private static func missed(_ unreadable: Int, _ open: Int) -> String {
+        "清單有 \(unreadable) 列讀不到名稱，\(open) 列只看得到「, 」之前的部分，找不到不代表沒有這個聊天室。可以在 LINE 裡只打開那個聊天室，再不指定名稱執行 download_chat_history。"
     }
 
     /// The name all titles of the row agree on.
@@ -66,13 +67,13 @@ package enum ChatList {
     }
 
     package static func search(query: String, limit: Int) throws -> ChatListResult {
-        let ui = try AXClient()
-        let failure = ReadFailure("chat_list_unavailable")
         let deadline = ContinuousClock.now + .seconds(10)
+        let failure = ReadFailure("chat_list_unavailable")
         func check() throws {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline else { throw failure }
         }
+        let ui = try AXClient()
         guard let windows = AX.attribute(ui.app, kAXWindowsAttribute) as? [AXUIElement], windows.count <= 12
         else { throw failure }
         let controls = ChatControls<AXUIElement>.live

@@ -9,7 +9,10 @@ struct ChatListServiceTests {
     private static let reader = ExportReader(root: URL(fileURLWithPath: "/never-open-this-file"))
 
     private func service(_ search: @escaping LineService.ChatListSearch) -> LineService {
-        LineService(exports: Self.reader, download: { _ in throw ReadFailure("chat_window_not_found") }, chatList: search)
+        LineService(exports: Self.reader, download: { title in
+            guard title == "小晴🌻" else { throw ReadFailure("chat_window_not_found") }
+            return LoadedSummary(status: "current", matched: 3, added: 0, messages: 3, skipped: 0)
+        }, chatList: search)
     }
 
     // spectra-scenario: line-ax-export / Offer the search only where a download is possible / A caller that has only part of the name
@@ -24,7 +27,9 @@ struct ChatListServiceTests {
         #expect(answer["items"] == [["title": "小晴🌻", "unique": true, "whole_name": true]])
         #expect(answer["row_count"] == 1 && answer["unreadable_row_count"] == 0 && answer["match_count"] == 1)
         #expect(!String(describing: result).contains("內文"))
-        try Route.download.definition.validate(["chat_title": "小晴🌻"])
+        let title = try #require(answer["items"]?.arrayValue?.first?.objectValue?["title"])
+        let saved = try await service.call("download_chat_history", arguments: ["chat_title": title])
+        #expect(saved.isError == false)
         let missed = try await service.call("download_chat_history", arguments: ["chat_title": "小晴"])
         #expect(missed.structuredContent?.objectValue?["message"]?.stringValue?.contains("search_chat_list") == true)
     }

@@ -35,7 +35,9 @@ struct ChatListTests {
         let found = try search(rows, query)
         #expect(found.items.map(\.title) == names)
         #expect(found.status == (names.isEmpty ? "not_found" : "found"))
-        #expect(found.rowCount == 4 && found.unreadableRowCount == 0 && !found.partial)
+        // One name may go on after its first `, `, so a miss is not certain.
+        #expect(found.rowCount == 4 && found.unreadableRowCount == 0 && found.partial)
+        #expect((found.message != nil) == names.isEmpty)
     }
 
     // spectra-scenario: line-ax-export / Search the rows of the chat list / Rows that cannot be read are counted
@@ -43,7 +45,7 @@ struct ChatListTests {
         let found = try search([Self.row("讀書會, 好, 昨天"), Self.row(""), Node()], "小晴")
         #expect(found.status == "not_found" && found.items.isEmpty && found.matchCount == 0)
         #expect(found.rowCount == 3 && found.unreadableRowCount == 2 && found.partial)
-        #expect(found.message?.contains("2 列") == true && found.message?.contains("不指定名稱") == true)
+        #expect(found.message?.contains("有 2 列讀不到") == true && found.message?.contains("不指定名稱") == true)
         let complete = try search([Self.row("讀書會, 好, 昨天")], "小晴")
         #expect(complete.status == "not_found" && complete.message == nil && !complete.partial)
     }
@@ -73,12 +75,13 @@ struct ChatListTests {
     /// The download looks at every row with a title, also at one this
     /// search cannot name.
     @Test func aRowWithoutAClearNameStillCounts() throws {
-        var other = Self.row("讀書會, 好, 昨天")
-        other.children[0].title = "讀書會, 二, 好, 昨天"
-        other.title = "讀書會二, 好, 昨天"
-        let rows = [Self.row("讀書會, 好, 昨天"), Self.row("讀書會, 5人, 好, 昨天"), other]
-        let result = try search(rows, "讀書會")
-        #expect(result.unreadableRowCount == 1 && result.items.map(\.unique) == [false, false])
+        var other = Self.row("讀書會, 二")
+        other.title = "讀書會, 二, 好, 昨天"
+        let rows = [Self.row("讀書會, 二"), other]
+        let result = try search(rows, "二")
+        #expect(result.unreadableRowCount == 1 && result.items.map(\.title) == ["讀書會, 二"])
+        #expect(result.items.map(\.unique) == [false])
+        #expect(throws: ReadFailure("chat_ambiguous")) { try controls.namedCell(rows, title: "讀書會, 二") }
     }
 
     // spectra-scenario: line-ax-export / Search the rows of the chat list / More matches than the limit
