@@ -39,7 +39,7 @@ The server SHALL offer two tools that send local files from the user's own accou
 
 Before any upload, every entry of `paths` SHALL be checked. An entry SHALL be accepted only when it is an absolute path that, with every symlink resolved, names an existing regular file that is none of the protected locations below. The protected locations are three closed lists; nothing is added to them by similarity.
 
-- Protected directories: the server's data directory (`~/Library/Application Support/che-telegram-all-mcp`, which holds the TDLib database), `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, `~/Library/Keychains`, `~/.config`, `~/Library/Cookies`, `~/Library/Safari`, `~/Library/Application Support/Google/Chrome`, `~/Library/Application Support/Firefox`, and the directory named by `GH_CONFIG_DIR` when that variable is set and not empty. An entry is in a protected directory when its resolved path is that directory or lies inside it, compared component by component and without regard to letter case, with each directory's own symlinks resolved when it exists, or when the entry or one of its ancestor directories has the same device and inode as an existing protected directory (which covers the same directory reached through an APFS firmlink such as `/System/Volumes/Data`).
+- Protected directories: the server's data directory (`~/Library/Application Support/che-telegram-all-mcp`, which holds the TDLib database), `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, `~/Library/Keychains`, `~/.config`, `~/Library/Cookies`, `~/Library/Safari`, `~/Library/Application Support/Google/Chrome`, `~/Library/Application Support/Firefox`, `~/Library/Containers/com.apple.Safari`, `~/Library/Application Support/BraveSoftware`, `~/Library/Application Support/Microsoft Edge`, `~/Library/Application Support/Arc`, `~/Library/Application Support/Chromium`, `~/Library/Application Support/Vivaldi`, `~/Library/Application Support/com.operasoftware.Opera`, and the directory named by `GH_CONFIG_DIR` when that variable is set and not empty. An entry is in a protected directory when its resolved path is that directory or lies inside it, compared component by component and without regard to letter case, with each directory's own symlinks resolved when it exists, or when the entry or one of its ancestor directories has the same device and inode as an existing protected directory (which covers the same directory reached through an APFS firmlink such as `/System/Volumes/Data`).
 - Protected files: `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`. An entry is a protected file when its resolved path equals one of them, compared as above, or when it has the same device and inode as an existing one.
 - Protected file names: a file whose name is `.env` or begins with `.env.`, without regard to letter case, wherever it is, when either the name in the given path or the name after resolving symlinks matches.
 
@@ -84,6 +84,20 @@ When any entry is not accepted, the call SHALL fail with an error naming that en
 | `<home>/Library/Safari/History.db` | `in a protected directory` |
 | `<home>/Library/Application Support/Google/Chrome/Default/Cookies` | `in a protected directory` |
 | `<home>/Library/Application Support/Firefox/Profiles/a.default/cookies.sqlite` | `in a protected directory` |
+
+##### Example: Safari's container and the other listed browsers are refused
+
+| Entry | Reason |
+| ----- | ------ |
+| `<home>/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies` | `in a protected directory` |
+| `<home>/Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies` | `in a protected directory` |
+| `<home>/Library/Application Support/Microsoft Edge/Default/Cookies` | `in a protected directory` |
+| `<home>/Library/Application Support/Arc/User Data/Default/Cookies` | `in a protected directory` |
+| `<home>/Library/Application Support/Chromium/Default/Cookies` | `in a protected directory` |
+| `<home>/Library/Application Support/Vivaldi/Default/Cookies` | `in a protected directory` |
+| `<home>/Library/Application Support/com.operasoftware.Opera/Default/Cookies` | `in a protected directory` |
+| `<home>/Library/Containers/com.example.notes/Data/notes.txt` | accepted |
+| `<home>/Library/Application Support/Arcade/notes.txt` | accepted |
 
 ##### Example: Any tool's settings under the config directory are refused
 
