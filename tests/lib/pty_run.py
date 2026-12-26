@@ -18,10 +18,10 @@ killed and OUT says so. A command that ends before INPUT is written still
 gets its exit status reported. INPUT is then dropped if no other process has
 the terminal open, and on macOS OUT may lack what the command printed: the
 terminal there can discard output that is still unread when the last process
-closes it. Exits 127 if CMD cannot be
-started, and 2 if called wrongly. Once the arguments name OUT, it is written
-on every exit, with the reason when the command did not run to the end, so a
-caller cannot read a previous run's output by mistake.
+closes it. Exits 127 if CMD cannot be started, and 2 if called wrongly. Once
+the arguments name OUT, it is written on every exit, with the reason when the
+command did not run to the end, so a caller cannot read a previous run's output
+by mistake.
 tests/che-archive-lines/test-pty-run.sh tests these exits.
 
 Why not `script -q /dev/null CMD`: macOS script(1) does give the command a
