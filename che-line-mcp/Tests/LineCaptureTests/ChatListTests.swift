@@ -1,0 +1,119 @@
+import ApplicationServices
+import LineLocalReader
+import Testing
+@testable import LineChatKit
+
+/// All row titles here are synthetic.
+struct ChatListTests {
+    struct Node: Equatable {
+        var role = "AXRow"
+        var title = ""
+        var children: [Node] = []
+    }
+
+    private let controls = ChatControls<Node>(role: { $0.role }, attribute: { node, key in
+        #expect(key == kAXTitleAttribute)
+        return node.title
+    }, children: { $0.children })
+
+    private static func row(_ title: String) -> Node {
+        Node(children: [Node(role: "AXCell", title: title)])
+    }
+
+    private func search(_ rows: [Node], _ query: String, limit: Int = 20) throws -> ChatListResult {
+        ChatList.search(try controls.rowTitles(rows), query: query, limit: limit)
+    }
+
+    // spectra-scenario: line-ax-export / Search the rows of the chat list / Queries and the names they find
+    @Test(arguments: [
+        ("小晴", ["小晴🌻"]), ("study", ["Study Group"]), ("ＳＴＵＤＹgroup", ["Study Group"]),
+        ("週會", ["工作, 週會"]), ("你好", []), ("昨天", []), (" 小 晴 ", ["小晴🌻"]), ("，", ["工作, 週會"]),
+    ] as [(String, [String])])
+    func onlyNamesAreCompared(query: String, names: [String]) throws {
+        let rows = ["小晴🌻, 明天見, 昨天", "Study Group, 5人, 小晴到了, 昨天",
+                    "工作, 週會, 12人, 好, 昨天", "讀書會, 小晴, 你好, 昨天"].map(Self.row)
+        let found = try search(rows, query)
+        #expect(found.items.map(\.title) == names)
+        #expect(!found.items.map(\.selectable).contains(false))
+        #expect(found.status == (names.isEmpty ? "not_found" : "found"))
+        #expect(found.rowCount == 4 && found.unreadableRowCount == 0 && !found.partial)
+    }
+
+    // spectra-scenario: line-ax-export / Search the rows of the chat list / Rows that cannot be read are counted
+    @Test func unreadableRowsAreCountedNotHidden() throws {
+        let found = try search([Self.row("讀書會, 好, 昨天"), Self.row(""), Node()], "小晴")
+        #expect(found.status == "not_found" && found.items.isEmpty && found.matchCount == 0)
+        #expect(found.rowCount == 3 && found.unreadableRowCount == 2 && found.partial)
+        #expect(found.message?.contains("2 列") == true && found.message?.contains("不指定名稱") == true)
+        let complete = try search([Self.row("讀書會, 好, 昨天")], "小晴")
+        #expect(complete.status == "not_found" && complete.message == nil && !complete.partial)
+    }
+
+    // spectra-scenario: line-ax-export / Search the rows of the chat list / Two chats with one name
+    @Test func aNameOfTwoRowsIsNotSelectable() throws {
+        let found = try search(["讀書會, 好, 昨天", "讀書會, 5人, 好, 昨天", "讀書會二, 好, 昨天"].map(Self.row), "讀書會")
+        #expect(found.items.map(\.title) == ["讀書會", "讀書會", "讀書會二"])
+        #expect(found.items.map(\.selectable) == [false, false, true])
+    }
+
+    // spectra-scenario: line-ax-export / Search the rows of the chat list / More matches than the limit
+    @Test func leavingOutAMatchIsPartial() throws {
+        let found = try search(["讀書會一, 好, 昨天", "讀書會二, 好, 昨天", "讀書會三, 好, 昨天"].map(Self.row), "讀書會", limit: 2)
+        #expect(found.items.map(\.title) == ["讀書會一", "讀書會二"])
+        #expect(found.matchCount == 3 && found.partial && found.unreadableRowCount == 0)
+    }
+
+    /// `selectable` has to agree with the lookup of the download.
+    @Test(arguments: [
+        "小晴🌻, 好, 昨天", "讀書會, 5人, 好, 昨天", "工作, 週會, 12人, 好, 昨天", "讀書會, 二, 好, 昨天", "讀書會, 預覽",
+        "讀書會", "讀書會, 5人", ", 好, 昨天", "讀書會 , 好, 昨天",
+    ])
+    func selectableNamesAreFoundByTheDownload(label: String) throws {
+        let rows = [Self.row(label), Self.row("別的聊天室, 好, 昨天")]
+        for item in try search(rows, String(label.prefix(1))).items where item.title != "別的聊天室" {
+            let title = ChatWindow.name(from: item.title)
+            let accepted = ChatWindow.validTitle(title) && (try? controls.namedCell(rows, title: title).label) == label
+            #expect(item.selectable == accepted, "\(item.title)")
+        }
+    }
+
+    @Test func aRowThatDisagreesWithItsCellIsUnreadable() throws {
+        var row = Self.row("讀書會, 好, 昨天")
+        row.title = "別的, 好, 昨天"
+        let conflicting = try search([row], "讀書會")
+        #expect(conflicting.unreadableRowCount == 1 && conflicting.items.isEmpty)
+        row.title = "讀書會, 好, 昨天"
+        let agreeing = try search([row], "讀書會")
+        #expect(agreeing.matchCount == 1)
+    }
+
+    // spectra-scenario: line-ax-export / Search the rows of the chat list / Rows as LINE 26.7 builds them
+    @Test(arguments: ["AXCell", "AXButton"])
+    func theOnlyChildOfARowNamesItsChat(role: String) throws {
+        let cell = Node(role: role, title: "小晴🌻, 好, 昨天")
+        let rows = [Node(children: [cell]), Self.row("讀書會, 好, 昨天")]
+        let found = try search(rows, "小晴")
+        #expect(found.items == [.init(title: "小晴🌻", selectable: true)] && found.unreadableRowCount == 0)
+        #expect(try controls.namedCell(rows, title: "小晴🌻").cell == cell)
+        #expect(try controls.checkedCell(cell, in: rows, title: "小晴🌻", same: ==) == cell.title)
+    }
+
+    @Test func otherChildrenDoNotNameAChat() throws {
+        let label = "讀書會, 好, 昨天"
+        let rows = [Node(children: [Node(role: "AXStaticText", title: label)]), Node(role: "AXGroup", children: [Node(role: "AXButton", title: label)]),
+                    Node(children: [Node(role: "AXButton", title: label), Node(role: "AXButton", title: label)]), Node(role: "", title: "")]
+        let found = try search(rows, "讀書會")
+        #expect(found.unreadableRowCount == 4 && found.items.isEmpty)
+    }
+
+    @Test func aReadThatTakesTooLongStops() throws {
+        var checks = 0
+        let error = #expect(throws: ReadFailure.self) {
+            try controls.rowTitles(Array(repeating: Self.row("讀書會, 好, 昨天"), count: 5)) {
+                checks += 1
+                if checks == 3 { throw ReadFailure("chat_list_unavailable") }
+            }
+        }
+        #expect(error?.reason == "chat_list_unavailable" && checks == 3)
+    }
+}

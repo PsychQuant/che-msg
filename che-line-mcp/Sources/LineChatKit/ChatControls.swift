@@ -68,12 +68,22 @@ extension ChatControls {
         return found.labels[0]
     }
 
+    /// The titles of each row, nil when it has none. `check` runs before
+    /// every row and can stop a read that takes too long.
+    func rowTitles(_ rows: [Node], check: () throws -> Void = {}) rethrows -> [[String]?] {
+        try rows.map { row in
+            try check()
+            return titledCell(row)?.labels
+        }
+    }
+
     /// The cell of a chat list row with its title attributes, the cell's
-    /// first. Nil without a title. Never infer the selected conversation
+    /// first. LINE 26.7 has a button in its place. Nil without a title. Never infer the selected conversation
     /// from the row's index.
     private func titledCell(_ row: Node) -> (cell: Node, labels: [String])? {
         let cells = children(row)
-        guard role(row) == kAXRowRole, cells.count == 1, let cell = cells.first, role(cell) == kAXCellRole else { return nil }
+        guard role(row) == kAXRowRole, cells.count == 1, let cell = cells.first,
+              [kAXCellRole, kAXButtonRole].contains(role(cell)) else { return nil }
         let labels = [cell, row].map { attribute($0, kAXTitleAttribute) }.filter { !$0.isEmpty }
         return labels.isEmpty ? nil : (cell, labels)
     }

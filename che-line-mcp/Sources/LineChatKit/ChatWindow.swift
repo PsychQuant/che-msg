@@ -105,11 +105,22 @@ extension ChatWindow {
     static func row(_ label: String, canBe title: String) -> Bool {
         let fields = label.components(separatedBy: ", ")
         guard fields.count >= 3 else { return label == title }
-        let count = fields.indices.dropFirst().dropLast(2).first {
+        if let count = memberCount(in: fields) { return fields[..<count].joined(separator: ", ") == title }
+        return (1...(fields.count - 2)).contains { fields[..<$0].joined(separator: ", ") == title }
+    }
+
+    /// The name to show for a row: the one before a member count, or else
+    /// the shortest the row can have, so no message text passes for a name.
+    static func listedName(_ label: String) -> String {
+        let fields = label.components(separatedBy: ", ")
+        guard fields.count >= 3 else { return label }
+        return fields[..<(memberCount(in: fields) ?? 1)].joined(separator: ", ")
+    }
+
+    private static func memberCount(in fields: [String]) -> Int? {
+        fields.indices.dropFirst().dropLast(2).first {
             fields[$0].range(of: "^[0-9][0-9,]*人$", options: .regularExpression) != nil
         }
-        if let count { return fields[..<count].joined(separator: ", ") == title }
-        return (1...(fields.count - 2)).contains { fields[..<$0].joined(separator: ", ") == title }
     }
 
     package static func title(of window: AXUIElement) -> String? {

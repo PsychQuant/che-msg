@@ -119,6 +119,22 @@ swift test --disable-automatic-resolution --filter 'SyncTests|InspectionTests|Me
 
 將上方設定的 `args` 改為 `["--exports"]`，或使用 [che-msg 外掛](../plugins/che-line-mcp/)。讓 LINE 保持開啟、留在背景，視窗不要隱藏或縮到 Dock。MCP 啟動、列舉工具及查詢均不會操作 LINE。只有主動呼叫 `download_chat_history` 才會擷取。
 
+### 用部分名稱找聊天室
+
+只記得名稱的一部分時，先呼叫 `search_chat_list`，再把回傳的 `title` 交給 `download_chat_history`。還沒下載過的聊天室也能找。它與 `search_chats` 不同：`search_chats` 只搜本機已保存的紀錄。
+
+```json
+{"query": "小晴"}
+```
+
+- 只讀 LINE 主視窗左側的聊天清單，不按、不切換、不捲動，不觸發已讀。LINE 在前景也可以用，但要開著主視窗並已選取一個聊天室。
+- 比對名稱時忽略大小寫、全形半形和空白。不比對最後一則訊息，也不回傳它。
+- `selectable` 為 `false` 表示這個名稱對應不到唯一一列，例如同名，無法直接用來下載。
+- 名稱本身含有「, 」且沒有人數時，只會列出第一個「, 」之前的部分。
+- **`unreadable_row_count` 不是 0 時，找不到不代表沒有這個聊天室。** LINE 26.7 有許多列不提供名稱，哪些列讀得到會隨時間改變（[#182](https://github.com/PsychQuant/che-msg/issues/182)）。2026-12-27 在 594 列的清單上，同一個晚上只讀得到 165 到 203 列。這時請在 LINE 裡打開那個聊天室，再不指定名稱下載。
+
+### 下載
+
 | 傳入參數 | 執行範圍 |
 |---|---|
 | `{}` | 目前唯一開啟的聊天室。多個聊天室同時開啟時，請指定名稱。 |

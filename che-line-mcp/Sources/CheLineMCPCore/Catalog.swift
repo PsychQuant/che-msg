@@ -14,6 +14,7 @@ enum OutputOperation: String, CaseIterable, Sendable {
 enum Route: Hashable, Sendable {
     case status
     case download
+    case chatList
     case read(ReadOperation)
     case output(OutputOperation)
 
@@ -21,6 +22,7 @@ enum Route: Hashable, Sendable {
         switch self {
         case .status: return "get_local_status"
         case .download: return "download_chat_history"
+        case .chatList: return "search_chat_list"
         case .read(let operation): return operation.rawValue
         case .output(let operation): return operation.rawValue
         }
@@ -32,7 +34,9 @@ enum Route: Hashable, Sendable {
         let days = ["since_date", "until_date"]
         switch self {
         case .download:
-            return Definition("只擷取 LINE 已載入的訊息，並在私有資料夾保存可核對的片段。可用 chat_title 指定完整名稱，必要時會在背景切換後還原。切換可能觸發已讀。需要輔助使用權限，不會開啟儲存視窗或傳送訊息。回傳筆數和範圍，無法保證完整歷史。", optional: ["chat_title"])
+            return Definition("只擷取 LINE 已載入的訊息，並在私有資料夾保存可核對的片段。可用 chat_title 指定完整名稱（只知道一部分時先用 search_chat_list 查），必要時會在背景切換後還原。切換可能觸發已讀。需要輔助使用權限，不會開啟儲存視窗或傳送訊息。回傳筆數和範圍，無法保證完整歷史。", optional: ["chat_title"])
+        case .chatList:
+            return Definition("用名稱的一部分搜尋 LINE 的聊天清單，回傳完整名稱，可直接交給 download_chat_history。還沒下載過的聊天室也找得到。只讀清單，不切換聊天室，不觸發已讀。只比對名稱，不回傳訊息。unreadable_row_count 是讀不到名稱的列數，不是 0 時，找不到不代表沒有這個聊天室。需要輔助使用權限。", ["query"], optional: ["limit"], limit: 20)
         case .status:
             return Definition("分別檢查 LINE 資料庫檔頭（reason）和訊息讀取器（reader_status）。不讀取對話，不啟動 LINE，不連網。")
         case .read(.chats):
@@ -88,7 +92,7 @@ enum Route: Hashable, Sendable {
             }
         } else { description = fields.description }
         let note: String
-        if library && self != .download {
+        if library && self != .download && self != .chatList {
             note = " 包含私有目錄中已確認的背景片段，不會自行擷取。沒有傳送日期的訊息依觀察時間排序及篩選。"
         } else if background {
             note = " 資料含本機已確認的背景更新。未提供傳送日期的紀錄依觀察時間排序及篩選，可能有缺漏。"
