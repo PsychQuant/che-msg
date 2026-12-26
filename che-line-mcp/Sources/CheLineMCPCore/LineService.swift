@@ -205,7 +205,15 @@ private struct ToolFailure: Encodable {
             type = "selection_unconfirmed"
             reason = code
             message = "無法確認聊天室切換或復原結果，已停止操作，未寫入訊息。"
-        case "chat_ambiguous", "chat_window_not_found", "chat_title_unavailable", "sidebar_unavailable":
+        case "chat_ambiguous":
+            type = "target_unavailable"
+            reason = code
+            message = "有兩個以上的聊天室可能是這個名稱，或與目前開著的聊天室分不開，沒有切換。請在 LINE 裡把其中一個改名，再試一次。"
+        case "other_chat_opened":
+            type = "target_unavailable"
+            reason = code
+            message = "打開的是名稱相近的另一個聊天室，已回到原本的聊天室，沒有存下訊息。那個聊天室可能顯示已讀。請先在 LINE 裡打開要的聊天室，再不指定名稱執行。"
+        case "chat_window_not_found", "chat_title_unavailable", "sidebar_unavailable":
             type = "target_unavailable"
             reason = code
             message = "無法依完整名稱找到唯一可操作的 LINE 聊天室，未改用其他聊天室。"
