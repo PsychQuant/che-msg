@@ -26,6 +26,20 @@ final class IdListArgTests: XCTestCase {
         }
     }
 
+    /// #188: the error names the argument that is missing.
+    func testCreateGroupNeedsATitle() throws {
+        let ids: Value = .array([.int(11)])
+        for args in [["user_ids": ids], ["user_ids": ids, "title": .null], ["user_ids": ids, "title": .int(5)]] {
+            XCTAssertThrowsError(try parseCreateGroupArgs(args)) { error in
+                XCTAssertEqual((error as? HandlerArgError)?.message, "title is required")
+            }
+        }
+        let group = try parseCreateGroupArgs(["title": "Trip", "user_ids": ids])
+        XCTAssertEqual(group.title, "Trip")
+        XCTAssertEqual(group.userIds, [11])
+        XCTAssertThrowsError(try parseCreateGroupArgs(["title": "Trip", "user_ids": .array([.string("12x")])]))
+    }
+
     /// Without TDLib, that the tools read their lists this way, and before their request, can only
     /// be read in the source.
     func testTheToolsReadTheirListsBeforeTheRequest() throws {
@@ -34,11 +48,14 @@ final class IdListArgTests: XCTestCase {
             .appendingPathComponent("Sources/CheTelegramAllMCPCore/Server.swift"), encoding: .utf8)
         let cases = source.components(separatedBy: "\n            case \"")
         for (tool, key) in [("delete_messages", "message_ids"), ("mark_as_read", "message_ids"),
-                            ("create_group", "user_ids"), ("forward_messages", "message_ids")] {
+                            ("forward_messages", "message_ids")] {
             let handler = try XCTUnwrap(cases.first { $0.hasPrefix("\(tool)\":\n") }, tool)
             let reading = try XCTUnwrap(handler.range(of: "try requiredInt64List(args, \"\(key)\")"), "\(tool) reads \(key)")
             let request = try XCTUnwrap(handler.range(of: "await tdlib."), tool)
             XCTAssertLessThan(reading.lowerBound, request.lowerBound, tool)
         }
+        let group = try XCTUnwrap(cases.first { $0.hasPrefix("create_group\":\n") })
+        XCTAssertLessThan(try XCTUnwrap(group.range(of: "try parseCreateGroupArgs(args)")).lowerBound,
+                          try XCTUnwrap(group.range(of: "await tdlib.")).lowerBound)
     }
 }

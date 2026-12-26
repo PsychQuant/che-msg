@@ -767,11 +767,8 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Group Creation
             case "create_group":
-                guard let title = args["title"]?.stringValue else {
-                    return errorResult("title is required")
-                }
-                let userIds = try requiredInt64List(args, "user_ids")
-                result = try await tdlib.createGroup(title: title, userIds: userIds)
+                let group = try parseCreateGroupArgs(args)
+                result = try await tdlib.createGroup(title: group.title, userIds: group.userIds)
 
             case "add_chat_member":
                 let ids = try parseChatUserIds(args)

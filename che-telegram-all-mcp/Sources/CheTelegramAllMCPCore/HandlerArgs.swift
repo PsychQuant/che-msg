@@ -498,6 +498,13 @@ internal func requiredInt64List(_ args: [String: Value], _ key: String) throws -
     }
 }
 
+/// `create_group`: a `title` and the whole list of `user_ids`, both read
+/// before the request, because a group cannot be taken back.
+internal func parseCreateGroupArgs(_ args: [String: Value]) throws -> (title: String, userIds: [Int64]) {
+    guard let title = args["title"]?.stringValue else { throw HandlerArgError(message: "title is required") }
+    return (title, try requiredInt64List(args, "user_ids"))
+}
+
 /// `chat_id` (required) + `reply_to_message_id` (optional). Used by
 /// `send_message`. #33 behavior change: a junk `reply_to_message_id` now throws
 /// instead of silently dropping the reply target; absent / `.null` still yields
