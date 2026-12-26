@@ -64,15 +64,19 @@ else bad "signal exit (exit $rc)"; fi
 # SIGTERM case above). Linux keeps the write in the terminal's buffer instead,
 # so this runs pty_run.py in-process with os.write replaced: it waits until the
 # command has exited, then raises EIO the way macOS does. Same on every run.
-# Popen.wait does the waiting: os.waitid is missing on macOS before Python 3.13.
+# It asks ps, so that the exit status is still uncollected, as in the real case.
 # These commands print nothing, and output is not checked: when a command exits,
 # macOS can drop what nobody has read (https://bugs.ruby-lang.org/issues/20682).
-pty_eio() {  # $@ = INPUT CMD [ARG...]
+pty_eio() {  # $@ = [--timeout SECONDS] INPUT CMD [ARG...]
+    local options=()
+    if [ "$1" = --timeout ]; then options=("$1" "$2"); shift 2; fi
     rm -f "$OUT"
-    python3 - "$(dirname "$PTY_RUN")" "$OUT" "$@" 2> "$ERR" <<'PY'
-import errno, os, subprocess, sys
+    python3 - "$(dirname "$PTY_RUN")" ${options[@]+"${options[@]}"} "$OUT" "$@" 2> "$ERR" <<'PY'
+import errno, os, subprocess, sys, time
 sys.path.insert(0, sys.argv[1])
 import pty_run
+
+late = float(os.environ.get("LATE", "0"))  # how long the write is held up after that
 
 started = []
 real_popen = subprocess.Popen
@@ -81,7 +85,12 @@ def popen(*args, **kwargs):
     started.append(proc)
     return proc
 def write_after_exit(fd, data):
-    started[-1].wait(timeout=pty_run.TIMEOUT)  # Popen keeps the status for run()
+    give_up = time.monotonic() + pty_run.TIMEOUT
+    while not subprocess.run(["ps", "-o", "stat=", "-p", str(started[-1].pid)],
+                             stdout=subprocess.PIPE).stdout.strip().startswith(b"Z"):
+        assert time.monotonic() < give_up, "the command is still running"
+        time.sleep(0.01)
+    time.sleep(late)
     raise OSError(errno.EIO, os.strerror(errno.EIO))
 subprocess.Popen = popen
 os.write = write_after_exit
@@ -96,6 +105,12 @@ pty_eio $'250\n' /bin/bash -c 'exit 7'
 rc=$?
 if [ "$rc" -eq 7 ] && [ -f "$OUT" ] && [ ! -s "$ERR" ]; then ok "the command exits before its input is written (EIO): its exit status is passed through, OUT written, nothing on stderr"
 else bad "exit before the input is written, status (exit $rc)"; fi
+# On a machine this busy the write can also come after the deadline. The command
+# ended in time, so it is not reported as still running.
+LATE=0.4 pty_eio --timeout 0.3 $'250\n' /bin/bash -c 'exit 7'
+rc=$?
+if [ "$rc" -eq 7 ] && ! grep -q 'still running' "$OUT" && [ ! -s "$ERR" ]; then ok "the same, with the write held up past the deadline: the exit status, not a timeout"
+else bad "exit before the input is written, late (exit $rc)"; fi
 pty_out 'no newline' /bin/bash -c 'exit 0'
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'must be empty or end with a newline' "$OUT"; then ok "input that does not end in a newline: exit 2, and OUT says why"

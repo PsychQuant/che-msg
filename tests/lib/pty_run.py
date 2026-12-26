@@ -15,9 +15,10 @@ terminal's echo of INPUT, goes to the file OUT.
 Exits with the command's exit status, 128 + N if signal N ended it, or 124 if
 it is still running after SECONDS (default TIMEOUT); its process group is then
 killed and OUT says so. A command that ends before INPUT is written still
-gets its exit status reported; INPUT is then dropped, and on macOS OUT may
-lack what the command printed: the terminal there can discard output that is
-still unread when the last process closes it. Exits 127 if CMD cannot be
+gets its exit status reported. INPUT is then dropped if no other process has
+the terminal open, and on macOS OUT may lack what the command printed: the
+terminal there can discard output that is still unread when the last process
+closes it. Exits 127 if CMD cannot be
 started, and 2 if called wrongly. Once the arguments name OUT, it is written
 on every exit, with the reason when the command did not run to the end, so a
 caller cannot read a previous run's output by mistake.
@@ -43,6 +44,7 @@ import termios
 import time
 
 TIMEOUT = 20.0
+LATE_GRACE = 1.0  # seconds to collect a command that left the terminal before INPUT was written
 USAGE = "usage: pty_run.py [--timeout SECONDS] OUT INPUT CMD [ARG...]\n"
 
 
@@ -107,6 +109,10 @@ def run(cmd: list[str], typed: str, timeout: float) -> tuple[bytes, int]:
             # collected below, and so is any output the terminal still holds.
             if e.errno != errno.EIO:
                 raise
+            # The same load can hold this process up past the deadline. The
+            # command had left the terminal by then, so give it a moment to be
+            # collected instead of calling it a timeout.
+            deadline = max(deadline, time.monotonic() + LATE_GRACE)
         if not short_write:
             output, closed = read_until_closed(master, deadline)
             # A command can close its copies of the terminal and keep running,
