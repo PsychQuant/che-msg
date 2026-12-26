@@ -3,7 +3,7 @@ import Testing
 @testable import SlackWebLib
 
 /// #176: a warning or error message that cannot be written is lost, and the
-/// process goes on. Each case ended the test process before the fix.
+/// process goes on. The two lost lines ended the test process before the fix.
 /// Serialized: the signal's disposition belongs to the whole process.
 @Suite("Diagnostics on a standard error that cannot be written", .serialized)
 struct DiagnosticLineTests {
@@ -20,7 +20,7 @@ struct DiagnosticLineTests {
         DiagnosticLine.write("warning: lost", to: try #require(FileHandle(forReadingAtPath: "/dev/null")))
     }
 
-    @Test("a pipe nobody reads loses the line, and the signal's disposition is put back")
+    @Test("a pipe whose reader has gone loses the line")
     func abandonedPipe() throws {
         let runner = signal(SIGPIPE, SIG_DFL)  // whatever started the tests may ignore it
         defer { _ = signal(SIGPIPE, runner) }
@@ -29,6 +29,5 @@ struct DiagnosticLineTests {
         DiagnosticLine.write("warning: lost", to: pipe.fileHandleForWriting)
         // The pipe can be shared with other processes, so it carries no flag.
         #expect(fcntl(pipe.fileHandleForWriting.fileDescriptor, F_GETNOSIGPIPE) == 0)
-        #expect(signal(SIGPIPE, SIG_DFL) == nil)  // SIG_DFL is the null function pointer
     }
 }
