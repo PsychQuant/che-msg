@@ -29,12 +29,6 @@ final class SendFilesContentTests: XCTestCase {
         XCTAssertEqual(document.document, .inputFileLocal(InputFileLocal(path: "/real/a.png")))
     }
 
-    func testAMessageAlreadySentOrFailedNeedsNoWait() {
-        XCTAssertEqual(TDLibClient.immediateOutcome(sendingState: nil, messageId: 9), .sent(messageId: 9))
-        XCTAssertNil(TDLibClient.immediateOutcome(
-            sendingState: .messageSendingStatePending(MessageSendingStatePending(sendingId: 0)), messageId: 9))
-    }
-
     func testATDLibErrorKeepsItsCodeAndMessage() {
         let parts = TDLibClient.errorParts(TDLibClient.TDError.tdlibError(code: 400, message: "MEDIA_EMPTY"))
         XCTAssertEqual(parts.code, 400)

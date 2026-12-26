@@ -1,7 +1,7 @@
 import Foundation
 import LineLocalReader
 import LineChatKit
-import MCP
+import CheMCPKit
 
 /// Per-server capability selection. The executable never accepts credentials,
 /// source paths, test fixtures or a decoder chosen by a tool caller.
@@ -19,7 +19,9 @@ actor LineService {
     }
 
     typealias Downloader = @Sendable (String?) async throws -> LoadedSummary
+    typealias ChatListSearch = @Sendable (String, Int) async throws -> ChatListResult
     private let download: Downloader?
+    private let chatList: ChatListSearch?
     private var downloading = false
     let tools: [Tool]
     private let routes: [String: Route]
@@ -37,6 +39,7 @@ actor LineService {
          appState: @escaping @Sendable () -> LineAppState = LineAppState.current,
          scope: NativeScope? = nil) {
         download = nil
+        chatList = nil
         sourceMode = .native
         self.scope = scope
         let readerOperations = snapshot == nil ? nil : operations
@@ -64,12 +67,12 @@ actor LineService {
     }
 
     /// Only the host can opt in to an action. Queries never touch AX.
-    init(exports reader: ExportReader, download: Downloader? = nil) {
-        self.init(mode: .exportFile, download: download) { try reader.snapshot() }
+    init(exports reader: ExportReader, download: Downloader? = nil, chatList: ChatListSearch? = nil) {
+        self.init(mode: .exportFile, download: download, chatList: chatList) { try reader.snapshot() }
     }
 
-    init(library: LoadedLibrary, download: Downloader? = nil) {
-        self.init(mode: .exportFile, library: true, download: download) { try library.snapshot() }
+    init(library: LoadedLibrary, download: Downloader? = nil, chatList: ChatListSearch? = nil) {
+        self.init(mode: .exportFile, library: true, download: download, chatList: chatList) { try library.snapshot() }
     }
 
     init(background store: BackgroundStore) {
@@ -77,8 +80,10 @@ actor LineService {
     }
 
     private init(mode: AccountSnapshot.Origin, background: BackgroundStore? = nil,
-                 library: Bool = false, download: Downloader? = nil, read: (@Sendable () throws -> AccountSnapshot)? = nil) {
+                 library: Bool = false, download: Downloader? = nil, chatList: ChatListSearch? = nil,
+                 read: (@Sendable () throws -> AccountSnapshot)? = nil) {
         self.download = download
+        self.chatList = chatList
         self.background = background
         sourceMode = mode
         scope = nil
@@ -88,6 +93,7 @@ actor LineService {
             snapshot = { [try read()] }
         } else { snapshot = nil }
         var available: [Route] = [.read(.chats), .read(.chat), .read(.chatSearch), .read(.history), .read(.search)]
+        if chatList != nil { available.append(.chatList) }
         if download != nil { available.append(.download) }
         routes = Dictionary(uniqueKeysWithValues: available.map { ($0.name, $0) })
         tools = available.map { $0.makeTool(export: true, background: mode == .background, library: library) }
@@ -111,6 +117,10 @@ actor LineService {
                       receipt.added + receipt.matched <= receipt.messages, receipt.skipped >= 0
                 else { throw ReadFailure("capture_unavailable") }
                 return try result(receipt)
+            }
+            if case .chatList = route {
+                guard let chatList, let query = args["query"]?.stringValue else { throw ReadFailure("reader_unavailable") }
+                return try result(await chatList(query, args["limit"]?.intValue ?? route.definition.limit))
             }
             func string(_ key: String) -> String? { args[key]?.stringValue }
             if let scope {
@@ -155,11 +165,11 @@ actor LineService {
                     request = .media(directory: try required("output_dir"), messageID: try required("message_id"))
                 }
                 return try result(output.write(request, account: account, chatID: required("chat_id")))
-            case .status, .download:
+            case .status, .download, .chatList:
                 throw ReadFailure("reader_unavailable")
             }
         } catch {
-            return try result(ToolFailure(error, mode: route == .download ? .background : sourceMode), error: true)
+            return try result(ToolFailure(error, mode: [.download, .chatList].contains(route) ? .background : sourceMode), error: true)
         }
     }
 
@@ -167,7 +177,7 @@ actor LineService {
         let json = try lineJSON(value)
         let structured = try JSONDecoder().decode(Value.self, from: json)
         let text = String(decoding: json, as: UTF8.self)
-        return CallTool.Result(content: [.text(text: text, annotations: nil, _meta: nil)],
+        return CallTool.Result(content: [.text(text)],
                                structuredContent: Optional.some(structured), isError: error)
     }
 }
@@ -205,10 +215,22 @@ private struct ToolFailure: Encodable {
             type = "selection_unconfirmed"
             reason = code
             message = "無法確認聊天室切換或復原結果，已停止操作，未寫入訊息。"
-        case "chat_ambiguous", "chat_window_not_found", "chat_title_unavailable", "sidebar_unavailable":
+        case "chat_ambiguous":
             type = "target_unavailable"
             reason = code
-            message = "無法依完整名稱找到唯一可操作的 LINE 聊天室，未改用其他聊天室。"
+            message = "有兩個以上的聊天室可能是這個名稱，或與目前開著的聊天室分不開，沒有切換。請在 LINE 裡把其中一個改名，再試一次。"
+        case "other_chat_opened":
+            type = "target_unavailable"
+            reason = code
+            message = "打開的是名稱相近的另一個聊天室，已回到原本的聊天室，沒有存下訊息。那個聊天室可能顯示已讀。請先在 LINE 裡打開要的聊天室，再不指定名稱執行。"
+        case "chat_window_not_found", "chat_title_unavailable", "sidebar_unavailable":
+            type = "target_unavailable"
+            reason = code
+            message = "無法依完整名稱找到唯一可操作的 LINE 聊天室，未改用其他聊天室。名稱要一字不差，表情符號也算。可用 search_chat_list 以部分名稱查出完整名稱。"
+        case "chat_list_unavailable":
+            type = "target_unavailable"
+            reason = code
+            message = "讀不到 LINE 的聊天清單。請確認 LINE 的主視窗開著、左側顯示聊天清單，而且已選取一個聊天室，再試一次。"
         case "capture_busy", "line_not_identified", "unexpected_panel", "window_unconfirmed",
              "view_changed", "chat_unconfirmed", "panel_changed", "chat_menu_unavailable",
              "menu_unconfirmed", "press_required", "panel_unconfirmed", "action_unconfirmed",

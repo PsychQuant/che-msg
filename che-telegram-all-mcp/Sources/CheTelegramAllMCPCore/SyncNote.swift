@@ -1,6 +1,6 @@
 import Foundation
-import MCP
-import TelegramAllLib
+import CheMCPKit
+@preconcurrency import TelegramAllLib
 
 // MARK: - Sync note (PsychQuant/che-msg#63)
 
@@ -49,7 +49,7 @@ internal func withSyncNote(_ result: CallTool.Result, tool: String, authReady: B
                            snapshot: TDLibSyncState.Snapshot) -> CallTool.Result {
     guard result.isError != true, authReady, shouldAttachSyncNote(tool: tool),
           let note = syncNote(snapshot) else { return result }
-    return CallTool.Result(content: result.content.prefix(1) + [.text(text: note, annotations: nil, _meta: nil)]
+    return CallTool.Result(content: result.content.prefix(1) + [.text(note)]
                            + result.content.dropFirst(), isError: result.isError)
 }
 
@@ -60,6 +60,6 @@ internal func chatSearchResult(_ answer: ChatSearchAnswer) -> CallTool.Result {
         "search: incomplete\nTDLib found no chat for this query, and the server's own search of the private chats by name "
             + "stopped early: \($0). Chats can be missing from this result; try again later."
     }
-    return CallTool.Result(content: ([answer.json] + [note].compactMap { $0 }).map { .text(text: $0, annotations: nil, _meta: nil) },
+    return CallTool.Result(content: ([answer.json] + [note].compactMap { $0 }).map { .text($0) },
                            isError: false)
 }

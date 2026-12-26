@@ -1,5 +1,5 @@
 import XCTest
-import MCP
+import CheMCPKit
 import TelegramAllLib
 @testable import CheTelegramAllMCPCore
 
@@ -13,7 +13,7 @@ final class SyncNoteTests: XCTestCase {
               updatingSeconds: state == "connectionStateUpdating" ? seconds : 0)
     }
 
-    private let answer = CallTool.Result(content: [.text(text: "[]", annotations: nil, _meta: nil)], isError: false)
+    private let answer = CallTool.Result(content: [.text("[]")], isError: false)
 
     private func texts(_ result: CallTool.Result) -> [String] {
         result.content.compactMap { if case .text(let text, _, _) = $0 { return text } else { return nil } }
@@ -80,7 +80,7 @@ final class SyncNoteTests: XCTestCase {
     }
 
     func testFailedCallsCarryNoNote() {
-        let failure = CallTool.Result(content: [.text(text: "Error: x", annotations: nil, _meta: nil)], isError: true)
+        let failure = CallTool.Result(content: [.text("Error: x")], isError: true)
         XCTAssertEqual(texts(withSyncNote(failure, tool: "get_chats", authReady: true, snapshot: snapshot("connectionStateUpdating", 40))), ["Error: x"])
     }
 

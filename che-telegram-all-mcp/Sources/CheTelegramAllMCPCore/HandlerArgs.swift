@@ -1,6 +1,6 @@
 import Foundation
-import MCP
-import TelegramAllLib
+import CheMCPKit
+@preconcurrency import TelegramAllLib
 
 /// Parsed arguments for the `get_chat_history` MCP tool.
 /// Isolated from the MCP handler so we can unit-test the parsing/validation
@@ -64,7 +64,7 @@ internal func errorResultFromParse(_ error: Error) -> CallTool.Result {
         message = rawMessage
     }
     return CallTool.Result(
-        content: [.text(text: "Error: \(message)", annotations: nil, _meta: nil)],
+        content: [.text("Error: \(message)")],
         isError: true
     )
 }
@@ -236,6 +236,11 @@ internal func validateDumpOutputPath(_ path: String) throws {
     }
 }
 
+/// The whole number that a client sent, as a number or as text: models send both. `5000.0` is whole, `0.5` is not.
+internal func wholeNumber(_ value: Value) -> Int? {
+    value.intValue ?? value.doubleValue.flatMap { Int(exactly: $0) } ?? value.stringValue.flatMap { Int($0) }
+}
+
 /// Parse and validate the optional `max_messages` arg.
 ///
 /// Subsumes #20 + closes #8 A1: previously
@@ -244,7 +249,7 @@ internal func validateDumpOutputPath(_ path: String) throws {
 /// completely bypassing the cap check. The user's explicit (but
 /// type-mismatched) request was silently ignored.
 ///
-/// Resolution order via MCP SDK's `Int(_:strict:false)` (Value.swift:320):
+/// Resolution order (`wholeNumber`):
 /// 1. Key absent → return `nil` (caller applies its own default).
 /// 2. `.int(n)` → `n`.
 /// 3. `.double(d)` where `Int(exactly: d) != nil` → `n` (whole-number
@@ -259,7 +264,7 @@ internal func validateDumpOutputPath(_ path: String) throws {
 /// can leak through that bypasses the 0 / 10_000 invariant.
 internal func parseMaxMessages(_ args: [String: Value]) throws -> Int? {
     guard let raw = args["max_messages"] else { return nil }
-    guard let value = Int(raw, strict: false) else {
+    guard let value = wholeNumber(raw) else {
         throw HandlerArgError(message: "max_messages must be an integer")
     }
     try validateMaxMessagesCap(value)
@@ -281,7 +286,7 @@ internal func parseMaxMessages(_ args: [String: Value]) throws -> Int? {
 /// whose contract IS the cap call, making it testable independently.
 internal func parseMaxMessagesWithDefault(_ args: [String: Value], default defaultValue: Int) throws -> Int {
     if let raw = args["max_messages"] {
-        guard let value = Int(raw, strict: false) else {
+        guard let value = wholeNumber(raw) else {
             throw HandlerArgError(message: "max_messages must be an integer")
         }
         try validateMaxMessagesCap(value)
@@ -340,7 +345,7 @@ internal func validateLimitCap(_ value: Int) throws {
 /// Server.swift handler now routes through this — directly, or via
 /// `requiredInt64` / the grouped parsers below.
 ///
-/// Resolution order (uses MCP SDK's `Int(_:strict:false)` for parity with
+/// Resolution order (uses `wholeNumber` for parity with
 /// `parseMaxMessages`):
 /// 1. Key absent → return `nil` (caller decides default vs. throw)
 /// 2. Explicit `.null` → return `nil` (treat as absent)
@@ -356,7 +361,7 @@ internal func validateLimitCap(_ value: Int) throws {
 internal func int64ArgValueStrict(_ args: [String: Value], _ key: String) throws -> Int64? {
     guard let raw = args[key] else { return nil }
     if case .null = raw { return nil }
-    if let n = Int(raw, strict: false) {
+    if let n = wholeNumber(raw) {
         return Int64(n)
     }
     if let s = raw.stringValue {
@@ -376,7 +381,7 @@ internal func int64ArgValueStrict(_ args: [String: Value], _ key: String) throws
 /// `parseMaxMessages` shape (#8 A1) for consistency across numeric option
 /// args.
 ///
-/// Resolution order via MCP SDK's `Int(_:strict:false)`:
+/// Resolution order (`wholeNumber`):
 /// 1. Key absent → return `defaultValue` (validated against the cap)
 /// 2. Explicit `.null` → return `defaultValue` (treat as absent; cap-validated)
 /// 3. `.int(n)` / whole `.double(d)` / numeric `.string(s)` → `n`
@@ -399,7 +404,7 @@ internal func parseLimit(_ args: [String: Value], default defaultValue: Int) thr
     }
     guard let raw = args["limit"] else { return try cappedDefault() }
     if case .null = raw { return try cappedDefault() }
-    guard let value = Int(raw, strict: false) else {
+    guard let value = wholeNumber(raw) else {
         throw HandlerArgError(message: "limit must be an integer")
     }
     if value <= 0 {
@@ -475,6 +480,21 @@ internal func parseChatForwardIds(_ args: [String: Value]) throws -> ChatForward
     )
 }
 
+/// The `message_ids` of `forward_messages` (#130). The answer has one entry per id, so an
+/// item that is not an integer is an error; dropped, it would leave the answer one short.
+internal func parseForwardMessageIds(_ args: [String: Value]) throws -> [Int64] {
+    guard let items = args["message_ids"]?.arrayValue, !items.isEmpty else {
+        throw HandlerArgError(message: "message_ids is required")
+    }
+    return try items.enumerated().map { index, item in
+        let name = "message_ids[\(index)]"
+        guard let id = try int64ArgValueStrict([name: item], name) else {
+            throw HandlerArgError(message: "\(name) must be an integer")
+        }
+        return id
+    }
+}
+
 /// `chat_id` (required) + `reply_to_message_id` (optional). Used by
 /// `send_message`. #33 behavior change: a junk `reply_to_message_id` now throws
 /// instead of silently dropping the reply target; absent / `.null` still yields
@@ -505,6 +525,19 @@ internal struct SendFilesArgs: Equatable {
 }
 
 internal let sendFilesTimeoutRange = 1...1800
+
+/// `timeout_seconds` of `send_message` / `forward_messages` (#130): how long
+/// to wait for the send results, 1 to 1800 (the range of the file tools),
+/// default 60 because a text message usually settles within seconds.
+internal let sendWaitDefaultSeconds = 60
+
+internal func parseSendWaitSeconds(_ args: [String: Value]) throws -> Int {
+    let seconds = try int64ArgValueStrict(args, "timeout_seconds").map(Int.init) ?? sendWaitDefaultSeconds
+    guard sendFilesTimeoutRange.contains(seconds) else {
+        throw HandlerArgError(message: "timeout_seconds must be between 1 and 1800; got \(seconds)")
+    }
+    return seconds
+}
 internal let sendFilesDefaultTimeout = 300
 
 internal func parseSendFilesArgs(_ args: [String: Value], photo: Bool) throws -> SendFilesArgs {

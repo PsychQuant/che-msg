@@ -33,7 +33,7 @@ def verify():
         with client(str(path), version) as (_, tools):
             assert {t["name"] for t in tools} == {
                 "get_chats", "get_chat", "search_chats", "get_chat_history",
-                "search_messages", "download_chat_history"}
+                "search_messages", "search_chat_list", "download_chat_history"}
             assert all(t["annotations"]["readOnlyHint"] == (t["name"] != "download_chat_history") for t in tools)
             download = next(t for t in tools if t["name"] == "download_chat_history")
             assert set(download["inputSchema"]["properties"]) == {"chat_title"}
@@ -60,7 +60,7 @@ def verify():
         with tempfile.TemporaryDirectory(prefix="unpacked plugin ", dir="/private/tmp") as dest:
             subprocess.run(["/usr/bin/unzip", "-q", str(archive), "-d", dest], check=True)
             check_tools(Path(dest)/"che-line-mcp"/"bin"/wrapper.name)
-    print("PASS che-msg marketplace, local and packaged LINE plugin, six MCP tools")
+    print("PASS che-msg marketplace, local and packaged LINE plugin, seven MCP tools")
 
 
 if __name__ == "__main__":

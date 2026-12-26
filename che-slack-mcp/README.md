@@ -8,7 +8,7 @@ Credentials live only in the macOS Keychain. They are imported with the `slack-a
 
 ## Build
 
-Requires macOS 13+ and a Swift 6 toolchain (Xcode 16 or its Command Line Tools).
+Requires macOS 15+ and Swift 6.2.3 or later (Xcode 26 or its Command Line Tools).
 
 ```bash
 git clone https://github.com/PsychQuant/che-msg.git

@@ -671,7 +671,12 @@ public final class TDLibClient {
 
     // MARK: - Message Operations
 
-    public func sendMessage(chatId: Int64, text: String, replyToMessageId: Int64? = nil) async throws -> String {
+    /// Sends `text` and answers once its send result is known or `timeout`
+    /// has passed (#130), as `SendSettle.respond` builds it: the message with
+    /// `status` "sent" and its final id, or "unconfirmed" with the temporary
+    /// id and a note; a failed or deleted send throws.
+    public func sendMessage(chatId: Int64, text: String, replyToMessageId: Int64? = nil,
+                            timeout: Duration = .seconds(60)) async throws -> String {
         try requireOpen(authorized: true)
         try await knownChat(chatId)
         let content = InputMessageContent.inputMessageText(
@@ -695,7 +700,9 @@ public final class TDLibClient {
             replyTo: replyTo,
             topicId: nil
         ) }
-        return try toJSON(messageToDict(result), afterChange: true)
+        let outcome = await SendSettle.settle(
+            messages: [(SendKey(chatId: result.chatId, messageId: result.id), SendState(result.sendingState))], waiter: sendResults, timeout: timeout)
+        return try toJSON(SendSettle.respond(messageToDict(result), outcome: outcome.first ?? .unconfirmed), afterChange: true)
     }
 
     public func editMessage(chatId: Int64, messageId: Int64, text: String) async throws -> String {
@@ -724,21 +731,22 @@ public final class TDLibClient {
         return "{\"ok\": true}"
     }
 
-    public func forwardMessages(chatId: Int64, fromChatId: Int64, messageIds: [Int64]) async throws -> String {
+    /// Forwards `messageIds` and reports each message's result once it is known or
+    /// `timeout` has passed (#130), as `ForwardResult.report` builds it. The answer is
+    /// read raw, so a message TDLib could not forward (`null`) is reported on its own
+    /// and does not make the call fail; once TDLib accepted the request, no entry's
+    /// result is thrown.
+    public func forwardMessages(chatId: Int64, fromChatId: Int64, messageIds: [Int64],
+                                timeout: Duration = .seconds(60)) async throws -> String {
         try requireOpen(authorized: true)
         try await knownChat(fromChatId)
         try await knownChat(chatId)
-        let result = try await tdlibCall { try await openClient.forwardMessages(
-            chatId: chatId,
-            fromChatId: fromChatId,
-            messageIds: messageIds,
-            options: nil,
-            removeCaption: false,
-            sendCopy: false,
-            topicId: nil
-        ) }
-        let messages = result.messages?.map { messageToDict($0) } ?? []
-        return try toJSON(messages, afterChange: true)
+        let query = ForwardMessages(chatId: chatId, fromChatId: fromChatId, messageIds: messageIds,
+                                    options: nil, removeCaption: false, sendCopy: false, topicId: nil)
+        let answer = try await tdlibCall { try await openClient.rawAnswer(to: query) }
+        return try toJSON(await ForwardResult.report(
+            answer: answer, sourceIds: messageIds, waiter: sendResults, timeout: timeout,
+            fields: messageToDict), afterChange: true)
     }
 
     public func searchMessages(chatId: Int64, query: String, limit: Int = 50) async throws -> String {

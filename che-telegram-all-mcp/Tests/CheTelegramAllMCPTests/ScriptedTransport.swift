@@ -1,6 +1,6 @@
 import Foundation
 import Logging
-import MCP
+import CheMCPKit
 
 /// A transport that delivers `messages` and then ends its input, as stdin does
 /// when the client closes it, and keeps what the server sends (#57).
@@ -23,7 +23,7 @@ actor ScriptedTransport: Transport {
     func connect() async throws {}
     func disconnect() async {}
 
-    func send(_ data: Data) async throws {
+    func send(_ data: Data, options: TransportSendOptions) async throws {
         if sendDelay > 0 { try? await Task.sleep(nanoseconds: UInt64(sendDelay * 1_000_000_000)) }
         if let sendError { throw sendError }
         sent.append(data)

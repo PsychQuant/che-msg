@@ -131,7 +131,7 @@ The files of one call SHALL be sent in input order. Consecutive entries sent in 
 ---
 ### Requirement: The tools wait for each file's send result
 
-After the sends of a call are issued, the tool SHALL wait for each file's result, matched by the temporary message id that TDLib returned when the message was created: `updateMessageSendSucceeded` (by its `old_message_id`) SHALL mark the file `sent` with the new message id; `updateMessageSendFailed` SHALL mark it `failed` with TDLib's error code and message; `updateDeleteMessages` naming the temporary id with `from_cache` false SHALL mark it `deleted` (a message removed only from the cache is not deleted). Results are matched by chat id and temporary id. A result that arrives before the tool starts waiting for that id SHALL still be matched. When `timeout_seconds` (default 300) passes, every file still without a result SHALL be marked `unconfirmed`, with the message "still uploading or already sent; check the chat before sending again", and no upload SHALL be cancelled.
+After the sends of a call are issued, the tool SHALL wait for each file's result, matched by the temporary message id that TDLib returned when the message was created: `updateMessageSendSucceeded` (by its `old_message_id`) SHALL mark the file `sent` with the new message id; `updateMessageSendFailed` SHALL mark it `failed` with TDLib's error code and message, except that the message SHALL be empty when the code is 406 (TDLib requires such a message not to be shown), and a message TDLib returns already in the failed state SHALL follow the same rule; `updateDeleteMessages` naming the temporary id with `from_cache` false SHALL mark it `deleted` (a message removed only from the cache is not deleted). Results are matched by chat id and temporary id. A result that arrives before the tool starts waiting for that id SHALL still be matched. When `timeout_seconds` (default 300) passes, every file still without a result SHALL be marked `unconfirmed`, with the message "still uploading or already sent; check the chat before sending again", and no upload SHALL be cancelled.
 
 The first final result TDLib reports for a message SHALL be the one that is reported: a later update for the same message, such as its deletion after a failure, SHALL NOT replace it, whether or not the tool was already waiting. Results SHALL be recorded in the order in which TDLib delivers the updates. When the timeout passes, every file of the call SHALL be decided in one step, so that a result recorded afterwards changes no part of the answer. Every wait for a message SHALL get that message's result, also when the message is named twice in one wait or by two waits at the same time. A recorded result SHALL be kept for one hour, and longer while a send that was in progress when the result arrived has not ended. A failure SHALL be recorded when its chat id, its `old_message_id` and its error can be read, also when the new message id is missing or not a number.
 
@@ -228,6 +228,47 @@ The first final result TDLib reports for a message SHALL be the one that is repo
 - **GIVEN** a send in progress, `sent(5112)` recorded for temporary id 112, and 3601 seconds later another result
 - **WHEN** the results of `[112]` are asked for before the send ends, and, in a second run, after it has ended and one more result was recorded
 - **THEN** the first run gives `sent(5112)` and the second `unconfirmed`
+
+#### Scenario: A failure with code 406 is reported without its message
+
+- **WHEN** a file's send fails with error code 406
+- **THEN** the file SHALL be reported `failed` with code 406 and an empty message
+
+##### Example: Code 406 drops the failure message
+
+| Source of the failure | Code | Message in the report |
+| --------------------- | ---- | --------------------- |
+| `updateMessageSendFailed` | 406 | "" |
+| message returned in `messageSendingStateFailed` | 406 | "" |
+| `updateMessageSendFailed` | 400 | "PEER_ID_INVALID" |
+
+
+<!-- @trace
+source: idd-130-send-result-wait
+updated: 2026-12-22
+code:
+  - che-telegram-all-mcp/CHANGELOG.md
+  - che-telegram-all-mcp/README.md
+  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/HandlerArgs.swift
+  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/ForwardResult.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/SendResultWaiter.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/SendSettle.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient+SendFiles.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
+  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibRequests.swift
+  - che-telegram-all-mcp/Sources/telegram-all/TelegramAllCLI.swift
+  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/SendResultToolsTests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllCLITests/SendCommandTests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllLibTests/ForwardResultTests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllLibTests/RawAnswerTests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllLibTests/SendFailure406Tests.swift
+  - che-telegram-all-mcp/Tests/TelegramAllLibTests/SendSettleTests.swift
+  - plugins/che-telegram-mcp/CHANGELOG.md
+  - plugins/che-telegram-mcp/README.md
+  - plugins/che-telegram-mcp/skills/send/SKILL.md
+  - plugins/che-telegram-mcp/skills/telegram-messaging/SKILL.md
+-->
 
 ---
 ### Requirement: Results are reported per file

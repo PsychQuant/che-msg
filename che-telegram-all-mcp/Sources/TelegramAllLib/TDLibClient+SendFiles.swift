@@ -42,7 +42,7 @@ extension TDLibClient {
         let sending = sendResults.beginSend()
         defer { sendResults.endSend(sending) }
         var outcomes: [Int: SendOutcome] = [:]
-        var waiting: [Int: SendKey] = [:]
+        var created: [(index: Int, key: SendKey, state: SendState)] = []
         for position in groups.indices {
             let group = groups[position]
             let messages: [Message]
@@ -59,15 +59,12 @@ extension TDLibClient {
                     continue
                 }
                 let message = messages[offset]
-                if let outcome = Self.immediateOutcome(sendingState: message.sendingState, messageId: message.id) {
-                    outcomes[file.index] = outcome
-                } else {
-                    waiting[file.index] = SendKey(chatId: chatId, messageId: message.id)
-                }
+                created.append((file.index, SendKey(chatId: message.chatId, messageId: message.id), SendState(message.sendingState)))
             }
         }
-        let results = await sendResults.results(for: Array(waiting.values), timeout: timeout)
-        for (index, key) in waiting { outcomes[index] = results[key] ?? .unconfirmed }
+        let settled = await SendSettle.settle(
+            messages: created.map { ($0.key, $0.state) }, waiter: sendResults, timeout: timeout)
+        for (message, outcome) in zip(created, settled) { outcomes[message.index] = outcome }
         return SendReport.make(chatId: chatId, files: groups.flatMap(\.files), outcomes: outcomes)
     }
 
@@ -87,17 +84,6 @@ extension TDLibClient {
         case .document:
             return .inputMessageDocument(InputMessageDocument(
                 caption: caption, disableContentTypeDetection: true, document: input, thumbnail: nil))
-        }
-    }
-
-    /// The outcome of a message TDLib returned already settled: no sending
-    /// state means it was sent; a failed state carries TDLib's error. Nil
-    /// while it is pending, when its result comes as an update.
-    static func immediateOutcome(sendingState: MessageSendingState?, messageId: Int64) -> SendOutcome? {
-        switch sendingState {
-        case .none: return .sent(messageId: messageId)
-        case .messageSendingStateFailed(let failed): return .failed(code: failed.error.code, message: failed.error.message)
-        case .messageSendingStatePending: return nil
         }
     }
 

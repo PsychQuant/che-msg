@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SlackWebLib
 
 /// The `workspace` argument as the caller gave it.

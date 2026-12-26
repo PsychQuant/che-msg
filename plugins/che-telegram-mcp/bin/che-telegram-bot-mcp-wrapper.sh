@@ -23,7 +23,7 @@ GITHUB_REPO="PsychQuant/che-msg"
 INSTALL_DIR="$HOME/bin"
 INSTALLED_BINARY="$INSTALL_DIR/$BINARY_NAME"
 VERSION_FILE="$INSTALL_DIR/.${BINARY_NAME}.version"
-DESIRED_VERSION="0.10.0"
+DESIRED_VERSION="0.11.0"
 # The sha256 of the v$DESIRED_VERSION release asset, and the version it was
 # taken from (PsychQuant/che-msg#50). A download is installed only if its
 # sha256 equals SHA256_PIN; the pin counts only while SHA256_PIN_VERSION equals
@@ -34,8 +34,8 @@ DESIRED_VERSION="0.10.0"
 # digest GitHub lists both equal. With no pin that
 # counts, nothing is downloaded: the digest GitHub lists next to an asset
 # would match a replaced asset too.
-SHA256_PIN_VERSION="0.10.0"
-SHA256_PIN="a0484e50096eed0d4a594fa4d23fd58c3ca0cc305a71edfeed691d6c416e05d8"
+SHA256_PIN_VERSION="0.11.0"
+SHA256_PIN="5d4f1a25ba8de060fefb44308bf273fc09ea027dd6f203020874b0f2e6bc1ca1"
 # The pinned release only, never releases/latest: a pin could not match it.
 DOWNLOAD_URL="https://github.com/$GITHUB_REPO/releases/download/v$DESIRED_VERSION/$BINARY_NAME"
 

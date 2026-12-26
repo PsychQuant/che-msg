@@ -1,5 +1,5 @@
 import CTDLibSQLite
-import MCP
+import CheMCPKit
 import XCTest
 @testable import CheTelegramAllMCPCore
 @testable import TelegramAllLib

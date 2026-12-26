@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SlackWebLib
 
 /// `send_message` (spec: slack-mcp-tools, "Send message"). Arguments are

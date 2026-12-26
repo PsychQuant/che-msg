@@ -1,0 +1,92 @@
+## MODIFIED Requirements
+
+### Requirement: forward_messages reports each message's result
+
+`forward_messages` SHALL return an array with one entry per id in `message_ids`, in the same order. Each entry SHALL carry `source_message_id` and `status` (`sent`, `failed`, `deleted` or `unconfirmed`), decided as `send_message` decides them, with `timeout_seconds` (1 to 1800, default 60) bounding the wait for all entries together; a pending message's result SHALL be matched by the chat id and temporary id in TDLib's answer. Only a `sent` entry SHALL carry the forwarded message's fields, when they can be read, and it SHALL always carry the new id; a `failed` entry SHALL carry `error` with TDLib's code and message (empty for code 406); an entry that is `unconfirmed` because no result arrived in time SHALL carry the temporary id and the same `note` as `send_message`. A message TDLib returns as `null` SHALL be reported `failed` with a message saying it could not be forwarded, and nothing else SHALL be reported that way: when TDLib has accepted the request but its answer for a message cannot be read, the message SHALL be reported `unconfirmed` without an id, with a `note` saying that the answer could not be read, that the message may have been forwarded, and that the chat is to be checked before forwarding again. An object in TDLib's answer SHALL be used only when its type is the expected one (`messages` for the answer, `message` for an item, `error` for an error; an item or an error without a type counts as one), and a field only when it has the type TDLib documents; anything else SHALL count as unreadable. An answer whose list is missing, or does not have one item per id in `message_ids`, SHALL count as unreadable for every message. A sending state SHALL be read by its type first: a failed state SHALL be reported `failed` only with the code and message TDLib gave and SHALL count as unreadable without them, and any other sending state, known or not, SHALL be waited for like a pending one whatever its other fields hold. A returned message whose full fields do not decode SHALL still be reported from its id, chat id and sending state. Once TDLib has accepted the request, the tool SHALL NOT return an error result, also when some entries failed; when TDLib refuses the request, the tool SHALL return TDLib's error, and an answer of type `error` SHALL count as a refusal also when its code or message cannot be read; without a readable code the error SHALL carry code 0 and an empty message, because the code may be 406.
+
+#### Scenario: One message cannot be forwarded
+
+- **WHEN** three messages are forwarded and TDLib returns the second as `null`
+- **THEN** the tool SHALL report the first and third from their own results and the second as `failed`, and the call SHALL NOT be an error
+
+##### Example: Forward result with a null entry is read per message
+
+- **GIVEN** `message_ids` `[11, 12, 13]` and TDLib's answer `{"@type":"messages","total_count":3,"messages":[{"id":301,"chat_id":42,...}, null, {"id":303,"chat_id":42,"sending_state":{"@type":"messageSendingStatePending"},...}]}`
+- **WHEN** the answer is read
+- **THEN** the entries are `11 → message 301, sent`, `12 → cannot be forwarded`, `13 → message 303, pending`
+
+##### Example: Forwarded entry without decodable fields keeps its result
+
+- **GIVEN** an answer whose only message has `"id":304,"chat_id":42` and a `content` of an unknown type
+- **WHEN** the answer is read
+- **THEN** the entry is `message 304, sent` without message fields
+
+##### Example: Forward report keeps the input order
+
+| Source id | Outcome | Entry |
+| --------- | ------- | ----- |
+| 11 | `sent(7001)` | `source_message_id` 11, `status` "sent", `id` 7001 |
+| 12 | cannot be forwarded | `source_message_id` 12, `status` "failed", `error` message says it could not be forwarded |
+| 13 | `unconfirmed` | `source_message_id` 13, `status` "unconfirmed", `id` 303, `note` present |
+
+#### Scenario: TDLib accepted the forward but its answer cannot be read
+
+- **WHEN** TDLib accepts the request and its answer has no message list, a list of another length, or an item that is neither `null` nor a readable message
+- **THEN** the tool SHALL return one entry per id in `message_ids`, report the messages it cannot read as `unconfirmed`, and SHALL NOT return an error or say they could not be forwarded
+
+##### Example: Unreadable forward answers are unconfirmed
+
+- **GIVEN** `message_ids` `[11, 12]`
+
+| `messages` in TDLib's answer | Entry for 11 | Entry for 12 |
+| ---------------------------- | ------------ | ------------ |
+| `null` | unconfirmed, no `id` | unconfirmed, no `id` |
+| `[{"id":301,"chat_id":42}]` | unconfirmed, no `id` | unconfirmed, no `id` |
+| `[{"id":301,"chat_id":42}, 7]` | sent, `id` 301 | unconfirmed, no `id` |
+| `[{"id":301,"chat_id":42}, {"chat_id":42}]` | sent, `id` 301 | unconfirmed, no `id` |
+| `[null, {"id":302,"chat_id":42}]` | failed, could not be forwarded | sent, `id` 302 |
+
+#### Scenario: A sending state has fields that cannot be read
+
+- **WHEN** a forwarded message comes back with a sending state of an unknown type, or a failed state without TDLib's error
+- **THEN** the unknown state SHALL be waited for, and the failed state SHALL be reported `unconfirmed` as an answer that cannot be read
+
+##### Example: The type of a sending state decides how it is read
+
+- **GIVEN** a forwarded message with temporary id 306, and `updateMessageSendSucceeded` for it with new id 7006 where the message is waited for
+
+| `sending_state` in TDLib's answer | Entry |
+| --------------------------------- | ----- |
+| `{"@type":"messageSendingStateFuture","error":"x"}` | sent, `id` 7006 |
+| `{}` | sent, `id` 7006 |
+| `{"@type":"messageSendingStateFailed","error":{"code":400,"message":"PEER_ID_INVALID"}}` | failed, "PEER_ID_INVALID" |
+| `{"@type":"messageSendingStateFailed"}` | unconfirmed, no `id` |
+
+#### Scenario: TDLib refuses the request with an error that cannot be read in full
+
+- **WHEN** TDLib answers the request with an object of type `error`
+- **THEN** the tool SHALL return an error result with the fields that can be read
+
+##### Example: An error answer is a refusal whatever its fields hold
+
+| TDLib's answer | Error |
+| -------------- | ----- |
+| `{"@type":"error","code":400,"message":7}` | code 400, empty message |
+| `{"@type":"error","code":true,"message":"SECRET_REASON"}` | code 0, empty message |
+| `{"@type":"error","code":"406","message":"SECRET_REASON"}` | code 0, empty message |
+| `{"@type":"error"}` | code 0, empty message |
+
+#### Scenario: An object in the answer has another type
+
+- **WHEN** TDLib's answer, or an item of its list, is an object of another type than the expected one
+- **THEN** the messages it stands for SHALL be reported `unconfirmed` as an answer that cannot be read
+
+##### Example: An object of another type is not read
+
+- **GIVEN** `message_ids` `[11]`
+
+| TDLib's answer | Entry for 11 |
+| -------------- | ------------ |
+| `{"@type":"ok","messages":[null]}` | unconfirmed, no `id` |
+| `{"@type":"messages","messages":[{"@type":"chat","id":301,"chat_id":42}]}` | unconfirmed, no `id` |
+| `{"@type":"messages","messages":[{"@type":"message","id":301,"chat_id":42}]}` | sent, `id` 301 |

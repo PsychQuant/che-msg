@@ -1,6 +1,6 @@
 import Foundation
-import MCP
-import TelegramAllLib
+import CheMCPKit
+@preconcurrency import TelegramAllLib
 
 /// Format elapsed wall-clock since `start` and emit to stderr with `[startup]`
 /// prefix. Used by `CheTelegramAllMCPServer.init` when
@@ -28,9 +28,9 @@ internal func shouldLogStartup(env: [String: String]) -> Bool {
     return env["CHE_TELEGRAM_LOG_STARTUP"] == "1"
 }
 
-public final class CheTelegramAllMCPServer {
+public final class CheTelegramAllMCPServer: Sendable {
     private let server: Server
-    private let transport: PendingRequestTransport
+    private let transport: any Transport
     /// How long `run()` waits, once the input has ended, for the answers to
     /// requests already read (#57).
     private let answerTimeout: TimeInterval
@@ -120,7 +120,7 @@ public final class CheTelegramAllMCPServer {
             capabilities: .init(tools: .init())
         )
 
-        self.transport = await PendingRequestTransport(wrapping: transport)
+        self.transport = transport
         self.answerTimeout = answerTimeout
 
         let registerStart = DispatchTime.now()
@@ -141,22 +141,20 @@ public final class CheTelegramAllMCPServer {
                 }
             }
         }
+        // Holds back the end of the input until the requests read before it are
+        // answered, for as long as `answerTimeout` (#57).
+        let answering = AnsweringTransport(transport, limit: .seconds(answerTimeout))
         do {
-            try await server.start(transport: transport)
-            await server.waitUntilCompleted()
+            try await server.start(transport: answering)
         } catch {
             idleChecks?.cancel()
             await lifecycle.shutdown()
             throw error
         }
-        // The SDK answers each request in a task of its own, and the receive
-        // loop above ends with the input, not with those tasks; answer the
-        // requests already read before closing TDLib (#57).
-        if await !transport.waitUntilAnswered(timeout: answerTimeout) {
-            let unanswered = await transport.unansweredCount
-            fputs("che-telegram-all-mcp: \(unanswered) request(s) still unanswered "
-                  + String(format: "%g", answerTimeout) + " s after the input ended; closing TDLib without them\n",
-                  stderr)
+        do {
+            try await server.waitUntilFinished()
+        } catch {
+            fputs("che-telegram-all-mcp: \(error); closing TDLib\n", stderr)
         }
         // Close TDLib here, before returning, rather than leaving it to a
         // deinit that may run on another thread while the process exits.
@@ -284,11 +282,16 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id"]),
 
             tool("send_message",
-                 description: "Send a text message to any chat (personal, group, channel)",
+                 description: "Send a text message to any chat (personal, group, channel). Answers once Telegram "
+                    + "reports the send result: the message with status \"sent\" and its final id; an error result "
+                    + "when the send failed or the message was deleted before it was sent; status \"unconfirmed\" "
+                    + "with the temporary id and a note when no result arrived within timeout_seconds (the message may "
+                    + "already have been sent: check the chat before sending again or editing it).",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "text": prop("string", "Message text"),
                     "reply_to_message_id": prop("integer", "Optional: message ID to reply to"),
+                    "timeout_seconds": prop("integer", "Optional: how long to wait for the send result, 1 to 1800 (default 60)"),
                  ],
                  required: ["chat_id", "text"]),
 
@@ -329,11 +332,18 @@ public final class CheTelegramAllMCPServer {
                  required: ["chat_id", "message_ids"]),
 
             tool("forward_messages",
-                 description: "Forward messages from one chat to another. \(messageTextIsData)",
+                 description: "Forward messages from one chat to another. Answers once Telegram reports each "
+                    + "message's result: one entry per message_ids item, in order, each with source_message_id and "
+                    + "status (\"sent\" with the final id and, when they can be read, the forwarded message's fields; \"failed\" with error, also for "
+                    + "a message that cannot be forwarded; \"deleted\"; \"unconfirmed\" with the temporary id and a "
+                    + "note when no result arrived within timeout_seconds, or with a note but no id when TDLib's answer for the "
+                    + "message could not be read: check the chat before forwarding again). "
+                    + "Some entries failing does not make the call an error. \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Target chat ID"),
                     "from_chat_id": prop("integer", "Source chat ID"),
                     "message_ids": arrayOfIntsProp("List of message IDs to forward"),
+                    "timeout_seconds": prop("integer", "Optional: how long to wait for the send results, 1 to 1800 (default 60)"),
                  ],
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
@@ -481,11 +491,11 @@ public final class CheTelegramAllMCPServer {
     // MARK: - Handler Registration
 
     private func registerHandlers() async {
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             ListTools.Result(tools: self.tools)
         }
 
-        await server.withMethodHandler(CallTool.self) { params in
+        await server.setHandler(for: CallTool.self) { params, _ in
             await self.handleToolCall(name: params.name, arguments: params.arguments ?? [:])
         }
     }
@@ -678,7 +688,9 @@ public final class CheTelegramAllMCPServer {
                 guard let text = args["text"]?.stringValue else {
                     return errorResult("text is required")
                 }
-                result = try await tdlib.sendMessage(chatId: ids.chatId, text: text, replyToMessageId: ids.replyToMessageId)
+                let wait = try parseSendWaitSeconds(args)
+                result = try await tdlib.sendMessage(chatId: ids.chatId, text: text, replyToMessageId: ids.replyToMessageId,
+                                                     timeout: .seconds(wait))
 
             case "send_document", "send_photo":
                 let request = try parseSendFilesArgs(args, photo: name == "send_photo")
@@ -705,10 +717,10 @@ public final class CheTelegramAllMCPServer {
 
             case "forward_messages":
                 let ids = try parseChatForwardIds(args)
-                guard let msgIds = int64ArrayArg(args, "message_ids") else {
-                    return errorResult("message_ids is required")
-                }
-                result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds)
+                let msgIds = try parseForwardMessageIds(args)
+                let wait = try parseSendWaitSeconds(args)
+                result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds,
+                                                         timeout: .seconds(wait))
 
             case "search_messages":
                 let chatId = try requiredInt64(args, "chat_id")
@@ -786,7 +798,7 @@ public final class CheTelegramAllMCPServer {
                 return errorResult("Unknown tool: \(name)")
             }
 
-            return CallTool.Result(content: [.text(text: result, annotations: nil, _meta: nil)], isError: false)
+            return CallTool.Result(content: [.text(result)], isError: false)
 
         } catch {
             // A TDLib error with its code and message (#71); see toolErrorResult.
@@ -857,8 +869,8 @@ public final class CheTelegramAllMCPServer {
                                                              exportRoot: exportRoot)
             }
             return CallTool.Result(content: [
-                .text(text: answer.json, annotations: nil, _meta: nil),
-                .text(text: localCacheNote(holderPid: holderPid, result: answer), annotations: nil, _meta: nil),
+                .text(answer.json),
+                .text(localCacheNote(holderPid: holderPid, result: answer)),
             ], isError: false)
         } catch let error as LocalReaderError {
             return localReaderUnavailableResult(error, holderPid: holderPid)
@@ -880,7 +892,7 @@ public final class CheTelegramAllMCPServer {
     }
 
     private func errorResult(_ message: String) -> CallTool.Result {
-        CallTool.Result(content: [.text(text: "Error: \(message)", annotations: nil, _meta: nil)], isError: true)
+        CallTool.Result(content: [.text("Error: \(message)")], isError: true)
     }
 
     // MARK: - Schema Builder Helpers

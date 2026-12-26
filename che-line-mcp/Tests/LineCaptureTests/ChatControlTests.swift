@@ -74,7 +74,7 @@ struct ChatControlTests {
         let cell = Node(role: "AXCell", title: "讀書會")
         let row = Node(role: "AXRow", children: [cell])
         let other = Node(role: "AXRow", children: [Node(role: "AXCell", title: "讀書會二")])
-        #expect(try controls.namedCell([row, other], title: "讀書會") == cell)
+        #expect(try controls.namedCell([row, other], title: "讀書會").cell == cell)
         for rows in [[row, row], [other], [Node(role: "AXRow", title: "其他", children: [cell])],
                      [Node(role: "AXRow", children: [Node(role: "AXCell", help: "讀書會")])],
                      [Node(role: "AXRow", children: [Node(role: "AXCell", title: "讀書會, 預覽")])]] {

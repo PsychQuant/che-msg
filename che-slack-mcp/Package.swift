@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "CheSlackMCP",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "SlackWebLib", targets: ["SlackWebLib"]),
         .library(name: "CheSlackMCPCore", targets: ["CheSlackMCPCore"]),
@@ -12,7 +12,7 @@ let package = Package(
         .executable(name: "slack-all", targets: ["slack-all"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.0"),
+        .package(url: "https://github.com/PsychQuant/che-mcp-kit-swift.git", .upToNextMinor(from: "0.3.0")),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.5.0"),
     ],
     targets: [
@@ -24,7 +24,7 @@ let package = Package(
             name: "CheSlackMCPCore",
             dependencies: [
                 "SlackWebLib",
-                .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "CheMCPKit", package: "che-mcp-kit-swift"),
             ],
             path: "Sources/CheSlackMCPCore"
         ),
@@ -62,7 +62,7 @@ let package = Package(
             dependencies: [
                 "CheSlackMCPCore",
                 "SlackWebLib",
-                .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "CheMCPKit", package: "che-mcp-kit-swift"),
             ],
             path: "Tests/CheSlackMCPCoreTests"
         ),

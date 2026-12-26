@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SlackWebLib
 
 /// The `tools/list` entries for the read tools. The ranges and defaults

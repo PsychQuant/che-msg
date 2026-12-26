@@ -1,5 +1,5 @@
 import XCTest
-import MCP
+import CheMCPKit
 import TelegramAllLib
 @testable import CheTelegramAllMCPCore
 
@@ -101,7 +101,7 @@ final class RunAnswersBeforeExitTests: XCTestCase {
         let objects = await transport.sentObjects
         let call = try XCTUnwrap(objects.first { $0["id"] as? Int == 2 })
         let result = try XCTUnwrap(call["result"] as? [String: Any], "\(call)")
-        XCTAssertEqual(result["isError"] as? Bool, false, "\(result)")
+        XCTAssertNil(result["isError"], "false is the default, and the SDK leaves it out: \(result)")
         let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String
         XCTAssertEqual(text, #"{"exported":true}"#)
     }
@@ -126,8 +126,8 @@ final class RunAnswersBeforeExitTests: XCTestCase {
         XCTAssertFalse(isOpen)
     }
 
-    /// A request whose params the SDK cannot read is answered at once with a
-    /// random id; `run()` must not wait for an answer under its own id.
+    /// A request whose params the SDK cannot read is answered at once with an
+    /// error; `run()` must not wait for another answer.
     func testARequestTheSDKCannotReadDoesNotHoldRun() async throws {
         let transport = ScriptedTransport([ScriptedMessages.initialize(id: 1),
                                            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"n":1e999}}"#])
@@ -138,8 +138,8 @@ final class RunAnswersBeforeExitTests: XCTestCase {
         let objects = await transport.sentObjects
         XCTAssertEqual(objects.count, 2, "\(objects)")
         XCTAssertTrue(objects.contains { $0["id"] as? Int == 1 && $0["result"] != nil }, "\(objects)")
-        XCTAssertTrue(objects.contains { $0["id"] is String && $0["error"] != nil },
-                      "the SDK answers the unreadable request with an error under a random id: \(objects)")
+        XCTAssertTrue(objects.contains { $0["id"] as? Int == 2 && $0["error"] != nil },
+                      "the SDK answers the unreadable request with an error under its own id: \(objects)")
     }
 
     func testTheDefaultBoundIsTheTDLibCloseTimeout() {
