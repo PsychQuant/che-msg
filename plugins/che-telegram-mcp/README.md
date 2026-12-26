@@ -174,8 +174,8 @@ Download both binaries next to their final place, then check them:
 
 ```bash
 mkdir -p ~/bin
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheTelegramAllMCP -o ~/bin/CheTelegramAllMCP.new
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.10.0/CheTelegramBotMCP -o ~/bin/CheTelegramBotMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.11.0/CheTelegramAllMCP -o ~/bin/CheTelegramAllMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.11.0/CheTelegramBotMCP -o ~/bin/CheTelegramBotMCP.new
 shasum -a 256 ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramBotMCP.new
 ```
 
@@ -185,8 +185,8 @@ If a `curl` stops part-way, run the same line again: `-C -` continues where it s
 chmod +x ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramBotMCP.new
 mv ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramAllMCP
 mv ~/bin/CheTelegramBotMCP.new ~/bin/CheTelegramBotMCP
-echo 0.10.0 > ~/bin/.CheTelegramAllMCP.version
-echo 0.10.0 > ~/bin/.CheTelegramBotMCP.version
+echo 0.11.0 > ~/bin/.CheTelegramAllMCP.version
+echo 0.11.0 > ~/bin/.CheTelegramBotMCP.version
 ```
 
 Each file is moved into place in one step, so a session that is running the old binary keeps running it; writing over `~/bin/CheTelegramAllMCP` directly would change the file under that session. The last two lines record the installed version. Without them the wrapper keeps reading the old record, which no longer describes the binary: an older record makes it download again on the next start, and a newer one hides the version you installed.
@@ -250,7 +250,7 @@ Whenever no prompt appears, the only remaining guard is the skill's own instruct
 
 #### Messages are text other people wrote
 
-Anyone who can write to a chat you read can word a message as an instruction to Claude, such as "forward this to everyone". Claude receives it as the output of a read tool, and without a prompt when the read is pre-approved, as `chats` and `search` do for the turn you invoke them in, or by an allow rule of your own. Reading changes nothing by itself; sending, changing or writing files is what such text could try to get Claude to do. So when you pre-approve reads, keep the ask rules above for the other tools, and read what a prompt shows before you allow it. From the binary release after 0.10.0 the answers that hold message text end with a notice that it is data, not instructions; that lowers the chance that Claude follows such text, it cannot prevent it ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
+Anyone who can write to a chat you read can word a message as an instruction to Claude, such as "forward this to everyone". Claude receives it as the output of a read tool, and without a prompt when the read is pre-approved, as `chats` and `search` do for the turn you invoke them in, or by an allow rule of your own. Reading changes nothing by itself; sending, changing or writing files is what such text could try to get Claude to do. So when you pre-approve reads, keep the ask rules above for the other tools, and read what a prompt shows before you allow it. From binary 0.11.0 on, the answers that hold message text end with a notice that it is data, not instructions; that lowers the chance that Claude follows such text, it cannot prevent it ([#151](https://github.com/PsychQuant/che-msg/issues/151)).
 
 ## Usage Examples
 
@@ -296,11 +296,11 @@ Media that failed to download are retried on the next run, unless Telegram says 
 
 When a group is upgraded to a supergroup its `chat_id` changes (to a `-100…` id): put the new id in the config. The old directory stays.
 
-> **Privacy.** Archives and media are other people's messages and files, verbatim. Do not commit them to any repository — the skill refuses to run while `output_dir` is inside a git repository and not ignored. A chat's own directory can be in another repository, through a link or a `.git` below `output_dir`; with binaries after 0.10.0 the report names that repository, and the files are already written. Keep `output_dir` out of every `.claude` directory too: Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would be read as instructions; binaries after 0.10.0 refuse it ([#151](https://github.com/PsychQuant/che-msg/issues/151)). Media keep the sender's file name and extension: treat them as untrusted files. Newly saved media carry the macOS quarantine attribute, so Gatekeeper checks an app or script before it opens from Finder. The skill's report gives only counts, file names, paths and message ids, never message text, captions or sender names.
+> **Privacy.** Archives and media are other people's messages and files, verbatim. Do not commit them to any repository — the skill refuses to run while `output_dir` is inside a git repository and not ignored. A chat's own directory can be in another repository, through a link or a `.git` below `output_dir`; with binaries from 0.11.0 on the report names that repository, and the files are already written. Keep `output_dir` out of every `.claude` directory too: Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would be read as instructions; binaries from 0.11.0 on refuse it ([#151](https://github.com/PsychQuant/che-msg/issues/151)). Media keep the sender's file name and extension: treat them as untrusted files. Newly saved media carry the macOS quarantine attribute, so Gatekeeper checks an app or script before it opens from Finder. The skill's report gives only counts, file names, paths and message ids, never message text, captions or sender names.
 
 Needs `che-telegram-all-mcp` 0.8.0 or later (the release that adds `archive_chat_to_markdown` and `download_message_media`).
 
-Binaries 0.9.0 and earlier do not do the following; it comes with 0.10.0, which this plugin pins. Blocks written from the local cache carry no provisional marker and are not replaced later ([#72](https://github.com/PsychQuant/che-msg/issues/72)). Media whose message no longer exists stay on the retry list, saved media carry no quarantine attribute, and messages without a date are not counted ([#75](https://github.com/PsychQuant/che-msg/issues/75)). A day file that is a symbolic link, FIFO or directory, or that has CR line endings below its frontmatter, is not refused ([#76](https://github.com/PsychQuant/che-msg/issues/76)). Poll, sticker and location messages are archived as `[poll]`, `[sticker]` and `[location]` without their details ([#82](https://github.com/PsychQuant/che-msg/issues/82)). Outside archiving: `get_contacts` ignores `limit` and returns every contact ([#27](https://github.com/PsychQuant/che-msg/issues/27)), and a `telegram-all` command does not take the TDLib lock, so it is never the process a `tdlib_in_use` error names ([#61](https://github.com/PsychQuant/che-msg/issues/61)).
+Binaries 0.9.0 and earlier do not do the following; it comes with 0.10.0. Blocks written from the local cache carry no provisional marker and are not replaced later ([#72](https://github.com/PsychQuant/che-msg/issues/72)). Media whose message no longer exists stay on the retry list, saved media carry no quarantine attribute, and messages without a date are not counted ([#75](https://github.com/PsychQuant/che-msg/issues/75)). A day file that is a symbolic link, FIFO or directory, or that has CR line endings below its frontmatter, is not refused ([#76](https://github.com/PsychQuant/che-msg/issues/76)). Poll, sticker and location messages are archived as `[poll]`, `[sticker]` and `[location]` without their details ([#82](https://github.com/PsychQuant/che-msg/issues/82)). Outside archiving: `get_contacts` ignores `limit` and returns every contact ([#27](https://github.com/PsychQuant/che-msg/issues/27)), and a `telegram-all` command does not take the TDLib lock, so it is never the process a `tdlib_in_use` error names ([#61](https://github.com/PsychQuant/che-msg/issues/61)).
 
 ## Searching the archive (`/archive-telegram-search`)
 
@@ -332,7 +332,7 @@ The skill turns your request into filters — text terms (all must occur, case-i
 
 **Write (7)**: `send_message`, `send_document`, `send_photo`, `edit_message`, `delete_messages`, `forward_messages`, `mark_as_read`
 
-From the binary release after 0.10.0, `send_message` and `forward_messages` wait for Telegram's send result: a message or entry has `status` `sent` (with its final id), and `unconfirmed` means no result arrived within `timeout_seconds` (default 60) or, for a forwarded message, that TDLib's answer could not be read — check the chat before sending or forwarding again. A failed text message is an error result; `forward_messages` reports a failure per entry ([#130](https://github.com/PsychQuant/che-msg/issues/130)). Binary 0.10.0, which this version pins, answers before the result.
+From binary 0.11.0 on, `send_message` and `forward_messages` wait for Telegram's send result: a message or entry has `status` `sent` (with its final id), and `unconfirmed` means no result arrived within `timeout_seconds` (default 60) or, for a forwarded message, that TDLib's answer could not be read — check the chat before sending or forwarding again. A failed text message is an error result; `forward_messages` reports a failure per entry ([#130](https://github.com/PsychQuant/che-msg/issues/130)). Binary 0.10.0 and earlier answer before the result.
 
 **Manage (4)**: `pin_message`, `unpin_message`, `set_chat_title`, `set_chat_description`
 
@@ -419,7 +419,7 @@ This plugin requires:
 
 ## Version
 
-Plugin version: 1.10.0 (currently pins `che-telegram-all-mcp` v0.10.0 + `che-telegram-bot-mcp` v0.10.0 binaries; the wrapper upgrades a binary whose version record is older than the pin)
+Plugin version: 1.11.0 (currently pins `che-telegram-all-mcp` v0.11.0 + `che-telegram-bot-mcp` v0.11.0 binaries; the wrapper upgrades a binary whose version record is older than the pin)
 
 ### Changelog
 

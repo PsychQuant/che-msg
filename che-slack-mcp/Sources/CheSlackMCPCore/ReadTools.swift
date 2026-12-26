@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SlackWebLib
 
 /// The read tools (spec: slack-mcp-tools, "Conversation read tools" and

@@ -6,7 +6,7 @@ import Foundation
 /// `makeAPI()` clears it.
 final class StubbedTelegram: URLProtocol {
     private static let lock = NSLock()
-    private static var recorded: [(method: String, body: [String: Any])] = []
+    nonisolated(unsafe) private static var recorded: [(method: String, body: [String: Any])] = []
 
     /// The JSON bodies sent since `makeAPI()`, in order; an unreadable one is empty.
     static var bodies: [[String: Any]] { lock.withLock { recorded.map(\.body) } }

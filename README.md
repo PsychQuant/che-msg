@@ -37,7 +37,7 @@ See [plugins/che-telegram-mcp](plugins/che-telegram-mcp/), [plugins/che-slack-mc
 | [che-slack-mcp](che-slack-mcp/) | Your Slack account, in every workspace you import | Yes (conversations you are in) | Yes | URLSession only | Browser session imported with `slack-all` |
 | [che-line-mcp](che-line-mcp/) | LINE macOS 本機查詢與背景下載 | 可查匯出與已載入訊息 | 可搜尋已保存的片段 | Swift MCP SDK、SQLite | 不處理登入 |
 
-LINE 的 [`--exports` 模式](che-line-mcp/README.md#從-mcp-下載聊天室)提供五項唯讀查詢和 `download_chat_history`。先用 `CheLineMCP --setup` 請求權限。傳入 `{"chat_title":"讀書會"}` 可指定完整名稱，必要時會在背景切換並還原原聊天室。切換可能觸發已讀。只擷取已載入的訊息，不會開啟儲存視窗。指定檔案或使用 `--exports --read-only` 只提供查詢。原生 Path 0 在這台 Mac 仍無法讀取對話。
+LINE 的 [`--exports` 模式](che-line-mcp/README.md#從-mcp-下載聊天室)提供五項唯讀查詢和 `download_chat_history`。先用 `CheLineMCP --setup` 請求權限。傳入 `{"chat_title":"讀書會"}` 可指定完整名稱（只記得一部分時先用 `search_chat_list` 查），必要時會在背景切換並還原原聊天室。切換可能觸發已讀。只擷取已載入的訊息，不會開啟儲存視窗。指定檔案或使用 `--exports --read-only` 只提供查詢。原生 Path 0 在這台 Mac 仍無法讀取對話。
 
 [背景更新實驗](che-line-mcp/README.md#背景更新)透過獨立的 `line-background` 工具讀取已載入的訊息，查詢時使用 `--background`。已在 LINE 26.6.0 實測背景唯讀比對，能接上原始匯出檔並確認待新增紀錄。實機增量存檔與持續監看仍待驗證。
 

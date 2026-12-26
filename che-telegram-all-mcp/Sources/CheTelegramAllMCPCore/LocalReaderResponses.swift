@@ -1,6 +1,6 @@
 import Foundation
-import MCP
-import TelegramAllLib
+import CheMCPKit
+@preconcurrency import TelegramAllLib
 
 /// Responses while another process holds TDLib (PsychQuant/che-msg#58). Each
 /// error is `isError: true` with one JSON text item carrying a `type` field.
@@ -81,6 +81,6 @@ private func holderDescription(_ pid: Int32?) -> String {
 
 private func jsonErrorResult(_ payload: [String: Any]) -> CallTool.Result {
     let data = (try? JSONOutput.data(payload)) ?? Data()
-    return CallTool.Result(content: [.text(text: String(decoding: data, as: UTF8.self), annotations: nil, _meta: nil)],
+    return CallTool.Result(content: [.text(String(decoding: data, as: UTF8.self))],
                            isError: true)
 }

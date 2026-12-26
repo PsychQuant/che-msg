@@ -116,6 +116,13 @@ P=$(fresh); perl -pi -e 's/^(DESIRED_VERSION="[0-9.]+")$/$1\n[ -n "\${PIN:-}" ] 
 applied "$P/bin/che-slack-mcp-wrapper.sh" 'DESIRED_VERSION="$PIN"'
 expect_fail "conditional override after the literal pin" "FAIL \(b2\)"
 
+P=$(fresh); perl -pi -e 's/^(    (?:DESIRED_VERSION|SHA256_PIN_VERSION))=.*/$1="99.0.0"/' "$P/bin/che-slack-mcp-wrapper.sh"
+applied "$P/bin/che-slack-mcp-wrapper.sh" '    DESIRED_VERSION="99.0.0"'
+expect_fail "the version for an older macOS is not older" "FAIL \(b2\)"
+P=$(fresh); perl -pi -e 's/ && \(\( OS_MAJOR < 15 \)\); then$/; then/' "$P/bin/che-slack-mcp-wrapper.sh"
+applied "$P/bin/che-slack-mcp-wrapper.sh" '=~ ^[0-9]+$ ]]; then'
+expect_fail "the older version is installed on every macOS" "FAIL \(b2\)"
+
 # (b3) (PsychQuant/che-msg#107)
 W="bin/che-slack-mcp-wrapper.sh"
 P=$(fresh); perl -pi -e 's/^SHA256_PIN=.*/SHA256_PIN=""/; s/^SHA256_PIN_VERSION=.*/SHA256_PIN_VERSION=""/' "$P/$W"

@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "CheLineMCP",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "CheLineMCP", targets: ["CheLineMCP"]),
         .executable(name: "line-capture", targets: ["LineCapture"]),
@@ -12,7 +12,7 @@ let package = Package(
         .library(name: "CheLineMCPCore", targets: ["CheLineMCPCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.0"),
+        .package(url: "https://github.com/PsychQuant/che-mcp-kit-swift.git", .upToNextMinor(from: "0.3.0")),
     ],
     targets: [
         .target(name: "LineLocalReader"),
@@ -24,12 +24,12 @@ let package = Package(
         .executableTarget(name: "LineCapture", dependencies: ["LineCaptureKit"]),
         .testTarget(name: "LineCaptureTests", dependencies: ["LineCaptureKit", "LineChatKit", "LineLocalReader"]),
         .target(name: "CheLineMCPCore", dependencies: [
-            "LineLocalReader", "LineChatKit", .product(name: "MCP", package: "swift-sdk"),
+            "LineLocalReader", "LineChatKit", .product(name: "CheMCPKit", package: "che-mcp-kit-swift"),
         ]),
         .executableTarget(name: "CheLineMCP", dependencies: ["CheLineMCPCore", "LineLocalReader"]),
         .testTarget(name: "LineLocalReaderTests", dependencies: ["LineLocalReader"]),
         .testTarget(name: "CheLineMCPCoreTests", dependencies: [
-            "CheLineMCPCore", "LineLocalReader", "LineChatKit", .product(name: "MCP", package: "swift-sdk"),
+            "CheLineMCPCore", "LineLocalReader", "LineChatKit", .product(name: "CheMCPKit", package: "che-mcp-kit-swift"),
         ]),
     ]
 )

@@ -1,7 +1,7 @@
 import Foundation
 import LineChatKit
 import LineLocalReader
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheLineMCPCore
 
@@ -76,6 +76,17 @@ struct DownloadServiceTests {
                 #expect(result.structuredContent?.objectValue?["message"]?.stringValue?.contains("--setup") == true)
             }
         }
+    }
+
+    // spectra-scenario: line-ax-export / The pressed row belongs to another name / What the caller is told
+    @Test(arguments: [("chat_ambiguous", "改名"), ("other_chat_opened", "已讀")])
+    func refusedTargetSaysWhatToDo(reason: String, hint: String) async throws {
+        let service = LineService(exports: ExportReader(root: URL(fileURLWithPath: "/unused")),
+                                  download: { _ in throw ReadFailure(reason) })
+        let result = try await service.call("download_chat_history", arguments: ["chat_title": "讀書會"])
+        let answer = try #require(result.structuredContent?.objectValue)
+        #expect(result.isError == true && answer["type"] == "target_unavailable" && answer["reason"] == .string(reason))
+        #expect(answer["message"]?.stringValue?.contains(hint) == true)
     }
 
     @Test func targetIsExactAndNotReflectedToTheCaller() async throws {

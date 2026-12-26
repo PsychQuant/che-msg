@@ -76,23 +76,19 @@ final class AXChatNavigator: ChatNavigator {
         try check()
         guard let sidebar, ui.belongsToLine(sidebar),
               AX.same(sidebar, ChatControls.live.sidebar(in: window)) else { throw ReadFailure("view_changed") }
-        var count: CFIndex = 0
-        let key = kAXChildrenAttribute as CFString
-        guard AXUIElementGetAttributeValueCount(sidebar, key, &count) == .success,
-              (1...2048).contains(count) else { throw ReadFailure("sidebar_unavailable") }
-        var result: CFArray?
-        guard AXUIElementCopyAttributeValues(sidebar, key, 0, count, &result) == .success,
-              let result = result as? [AXUIElement], result.count == count else {
-            throw ReadFailure("sidebar_unavailable")
-        }
-        return result
+        guard let rows = AX.listRows(sidebar) else { throw ReadFailure("sidebar_unavailable") }
+        return rows
     }
 
     private func cell(in rows: [AXUIElement], title: String) throws -> AXUIElement {
-        let button = try ChatControls.live.namedCell(rows, title: title)
+        let button = try ChatControls.live.namedCell(rows, title: title).cell
+        try requirePress(button)
+        return button
+    }
+
+    private func requirePress(_ button: AXUIElement) throws {
         guard ui.belongsToLine(button), AX.flag(button, kAXEnabledAttribute),
               AX.actions(button).contains(kAXPressAction) else { throw ReadFailure("press_required") }
-        return button
     }
 
     func validatePair(original: String, target: String) throws {
@@ -106,23 +102,24 @@ final class AXChatNavigator: ChatNavigator {
     }
 
     func select(_ title: String, from expected: String) throws {
-        let control = try cell(in: rows(), title: title)
-        let pinned = title == originalName ? originalCell : targetCell
-        guard AX.same(pinned, control), try selected() == expected else { throw ReadFailure("view_changed") }
+        guard let control = title == originalName ? originalCell : targetCell else { throw ReadFailure("view_changed") }
+        let label = try ChatControls.live.checkedCell(control, in: rows(), title: title) { AX.same($0, $1) }
+        try requirePress(control)
+        guard try selected() == expected else { throw ReadFailure("view_changed") }
         try monitor.check()
         // Never retry an unconfirmed action or change the focused element.
         let code = AXUIElementPerformAction(control, kAXPressAction as CFString)
         guard code == .success || code == .cannotComplete else { throw ReadFailure("action_unconfirmed") }
         let deadline = ContinuousClock.now + .seconds(5)
-        var consecutive = 0
+        var watch = SelectionWatch(expected: expected, title: title, label: label)
         repeat {
             monitor.wait(0.15)
             try monitor.check()
-            if let current = ChatWindow.title(of: window) {
-                guard current == expected || current == title else { throw ReadFailure("view_changed") }
-                consecutive = current == title ? consecutive + 1 : 0
-                if consecutive >= 2 { try check(); return }
-            } else { consecutive = 0 }
+            switch try watch.observe(ChatWindow.title(of: window)) {
+            case .waiting: continue
+            case .opened: try check(); return
+            case .other(let other): try check(); throw OtherChatOpened(title: other)
+            }
         } while ContinuousClock.now < deadline
         throw ReadFailure("selection_unconfirmed")
     }

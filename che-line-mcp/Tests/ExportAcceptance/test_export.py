@@ -39,7 +39,7 @@ def verify(exe):
     # spectra-scenario: line-ax-export / Discover the download action
     # Discovery alone must never interact with LINE or open the default folder.
     with client(exe, version, exports="") as (request, tools):
-        assert {t["name"] for t in tools} == EXPECTED | {"download_chat_history"}
+        assert {t["name"] for t in tools} == EXPECTED | {"download_chat_history", "search_chat_list"}
         action = next(t for t in tools if t["name"] == "download_chat_history")
         assert not action["annotations"]["readOnlyHint"] and not action["annotations"]["idempotentHint"]
         assert not action["annotations"]["destructiveHint"]
@@ -51,7 +51,11 @@ def verify(exe):
         assert action["inputSchema"]["properties"]["chat_title"]["type"] == "string"
         assert action["inputSchema"]["properties"]["chat_title"]["maxLength"] == 256
         assert all(t["annotations"]["readOnlyHint"] for t in tools if t != action)
-        assert all("片段" in t["description"] for t in tools if t != action)
+        finder = next(t for t in tools if t["name"] == "search_chat_list")
+        assert finder["inputSchema"]["required"] == ["query"]
+        assert set(finder["inputSchema"]["properties"]) == {"query", "limit"}
+        assert "已讀" in finder["description"] and "名稱" in finder["description"]
+        assert all("片段" in t["description"] for t in tools if t not in (action, finder))
     with client(exe, version, exports="--read-only") as (request, tools):
         assert {t["name"] for t in tools} == EXPECTED
         denied = request("tools/call", {"name": "download_chat_history", "arguments": {}}, 3)

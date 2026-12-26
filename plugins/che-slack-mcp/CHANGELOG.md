@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
 ### Changed
+- The wrapper installs `CheSlackMCP` 0.11.0, which does nothing while idle and serves MCP 2026-07-28. It needs macOS 15; on macOS 13 and 14 the wrapper installs 0.10.0, the last version for them.
 - **Behavior change:** the download runs in the background. An installed binary starts at once and a new version is used from the next start after its download. With nothing installed, the start answers after 3 seconds that the download is still running, instead of blocking until it ends; reconnect with `/mcp`, or set `CHE_SLACK_MCP_INSTALL_WAIT` ([#107](https://github.com/PsychQuant/che-msg/issues/107)).
 - Stopping the wrapper takes effect at once: SIGTERM no longer waits for the transfer. A transfer that was cut off is resumed by the next start, and one process at a time downloads.
 - The wrapper downloads the pinned release's asset directly and no longer asks the GitHub API for it.

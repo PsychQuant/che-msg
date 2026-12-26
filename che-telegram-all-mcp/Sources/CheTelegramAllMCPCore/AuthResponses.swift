@@ -1,6 +1,6 @@
 import Foundation
-import MCP
-import TelegramAllLib
+import CheMCPKit
+@preconcurrency import TelegramAllLib
 
 // MARK: - auth_status response
 
@@ -47,7 +47,7 @@ internal func authStatusResult(
         ?? Data(#"{"state":"unknown","next_step":null,"last_error":null,"connection_state":null,"unsynced_seconds":0,"sync_stalled":false,"keychain_lookup":null}"#.utf8)
     let json = String(data: data, encoding: .utf8) ?? ""
     return CallTool.Result(
-        content: [.text(text: json, annotations: nil, _meta: nil)],
+        content: [.text(json)],
         isError: false
     )
 }

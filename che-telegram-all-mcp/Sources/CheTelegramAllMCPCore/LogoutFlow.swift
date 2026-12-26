@@ -1,6 +1,6 @@
 import Foundation
-import MCP
-import TelegramAllLib
+import CheMCPKit
+@preconcurrency import TelegramAllLib
 
 /// The `logout` tool (PsychQuant/che-msg#63): a local reset that sends no
 /// log-out request to Telegram. On success TDLib is released (`discard`) and the sync
@@ -12,7 +12,7 @@ import TelegramAllLib
 internal func performLocalReset(client: TDLibClosable, directory: URL, now: Date,
                                 discard: () async -> Void, resetSync: () -> Void) async -> CallTool.Result {
     func failure(_ message: String) -> CallTool.Result {
-        CallTool.Result(content: [.text(text: "Error: \(message)", annotations: nil, _meta: nil)], isError: true)
+        CallTool.Result(content: [.text("Error: \(message)")], isError: true)
     }
     let renamed: URL
     do {
@@ -37,8 +37,7 @@ internal func performLocalReset(client: TDLibClosable, directory: URL, now: Date
             + "do not move it back while a new session is in use.",
     ]
     let data = (try? JSONOutput.data(payload)) ?? Data(#"{"ok":true}"#.utf8)
-    return CallTool.Result(content: [.text(text: String(data: data, encoding: .utf8) ?? #"{"ok":true}"#,
-                                           annotations: nil, _meta: nil)], isError: false)
+    return CallTool.Result(content: [.text(String(data: data, encoding: .utf8) ?? #"{"ok":true}"#)], isError: false)
 }
 
 /// Lets one `logout` run at a time in a server (#64, finding 3). A second
@@ -55,10 +54,10 @@ internal final class LogoutGate: @unchecked Sendable {
     /// without calling `body`.
     func run(_ body: () async -> CallTool.Result) async -> CallTool.Result {
         guard enter() else {
-            return CallTool.Result(content: [.text(text: "Error: another logout is already running in this server; "
+            return CallTool.Result(content: [.text("Error: another logout is already running in this server; "
                                                    + "this call did nothing. Wait for that logout's result before "
                                                    + "calling logout again; if it never arrives, reconnect "
-                                                   + "telegram-all with /mcp.", annotations: nil, _meta: nil)],
+                                                   + "telegram-all with /mcp.")],
                                    isError: true)
         }
         defer { leave() }

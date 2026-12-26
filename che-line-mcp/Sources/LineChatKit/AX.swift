@@ -51,6 +51,16 @@ package enum AX {
               let items = result as? [Element], items.count == count else { return [] }
         return items
     }
+    /// All rows of the chat list, which can be far longer than `children` allows.
+    static func listRows(_ list: Element) -> [Element]? {
+        let key = kAXChildrenAttribute as CFString
+        var count: CFIndex = 0
+        var result: CFArray?
+        guard AXUIElementGetAttributeValueCount(list, key, &count) == .success, (1...2048).contains(count),
+              AXUIElementCopyAttributeValues(list, key, 0, count, &result) == .success,
+              let rows = result as? [Element], rows.count == count else { return nil }
+        return rows
+    }
     package static func role(_ e: Element) -> String { string(e, kAXRoleAttribute) }
     package static func actions(_ e: Element) -> [String] {
         var names: CFArray?

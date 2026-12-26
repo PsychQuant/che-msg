@@ -1,5 +1,5 @@
 import Darwin
-import MCP
+import CheMCPKit
 import XCTest
 import TelegramAllLib
 @testable import CheTelegramAllMCPCore

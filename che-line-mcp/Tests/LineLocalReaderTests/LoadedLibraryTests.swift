@@ -62,6 +62,62 @@ struct LoadedLibraryTests {
         }
     }
 
+    // spectra-scenario: line-ax-export / Continue a fragment stored under the advertisement label / A fragment stored as AD
+    @Test func fragmentStoredAsTheAdvertisementLabelTakesTheRealName() throws {
+        try withScratch { root in
+            let library = LoadedLibrary(root: root)
+            _ = try library.update(at: start, read: { LoadedTranscript(initial, title: "AD") })
+            let saved = try library.update(at: start, read: { LoadedTranscript(initial + [extra], title: "讀書會") })
+            #expect(saved.status == "updated" && saved.added == 1 && saved.matched == 3)
+            let chats = try library.snapshot().chats
+            #expect(chats.map(\.title) == ["讀書會"])
+            #expect(chats.first?.messages.count == 4)
+            // A capture without a name keeps the one stored.
+            let unnamed = try library.update(at: start, read: { LoadedTranscript(initial + [extra, extra]) })
+            #expect(unnamed.status == "updated" && unnamed.added == 1)
+            #expect(try library.snapshot().chats.map(\.title) == ["讀書會"])
+        }
+    }
+
+    // spectra-scenario: line-ax-export / Continue a fragment stored under the advertisement label / A verified capture without news
+    @Test func verifiedCaptureWithoutNewMessagesNamesTheFragment() throws {
+        try withScratch { root in
+            let library = LoadedLibrary(root: root)
+            _ = try library.update(at: start, read: { LoadedTranscript(initial, title: "AD") })
+            let saved = try library.update(at: start, read: { LoadedTranscript(initial, title: "讀書會") })
+            #expect(saved.status == "current" && saved.added == 0 && saved.matched == 3)
+            let chat = try #require(try library.snapshot().chats.first)
+            #expect(chat.title == "讀書會" && chat.messages.count == 3)
+        }
+    }
+
+    // spectra-scenario: line-ax-export / Continue a fragment stored under the advertisement label / A named chat comes first
+    @Test func namedChatIsPreferredOverAFragmentStoredAsAD() throws {
+        try withScratch { root in
+            let library = LoadedLibrary(root: root)
+            let rows = (0..<20).map { BackgroundRow("合成訊息第\($0)筆", minute: 480 + $0) }
+            _ = try library.update(at: start, read: { LoadedTranscript(Array(rows[0..<5]), title: "AD") })
+            _ = try library.update(at: start, read: { LoadedTranscript(Array(rows[8..<13]), title: "讀書會") })
+            let saved = try library.update(at: start, read: { LoadedTranscript(rows, title: "讀書會") })
+            #expect(saved.status == "updated" && saved.added == 7)
+            #expect(try library.snapshot().chats.map(\.title).sorted { ($0 ?? "") < ($1 ?? "") } == ["AD", "讀書會"])
+        }
+    }
+
+    // spectra-scenario: line-ax-export / Continue a fragment stored under the advertisement label / A capture without a name
+    @Test func captureWithoutANameDoesNotChooseTheNamedChat() throws {
+        try withScratch { root in
+            let library = LoadedLibrary(root: root)
+            let rows = (0..<20).map { BackgroundRow("合成訊息第\($0)筆", minute: 480 + $0) }
+            _ = try library.update(at: start, read: { LoadedTranscript(Array(rows[0..<5]), title: "AD") })
+            _ = try library.update(at: start, read: { LoadedTranscript(Array(rows[8..<13]), title: "讀書會") })
+            #expect(throws: ReadFailure("ambiguous_overlap")) {
+                try library.update(at: start, read: { LoadedTranscript(rows, title: nil) })
+            }
+            #expect(try library.snapshot().chats.map(\.messages.count).sorted() == [5, 5])
+        }
+    }
+
     // spectra-scenario: line-ax-export / Reject a gap or ambiguity
     @Test func neverGuessTheAccountOrCommitOnViewChange() throws {
         try withScratch { root in
