@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `telegram-messaging` says what an answer of `create_group` with a `note` means, which comes with the binary release after 0.11.0: the group exists, so the call is not repeated ([#172](https://github.com/PsychQuant/che-msg/issues/172)).
+- `send` and `telegram-messaging` say what comes with the binary release after 0.11.0: files held back by Telegram's rate limit are sent again within `timeout_seconds`, except those of an album in which another file failed for good, and messages that were not sent carry `sending_state` ([#181](https://github.com/PsychQuant/che-msg/issues/181), [#192](https://github.com/PsychQuant/che-msg/issues/192)).
+
 ## [1.11.0] - 2026-12-26
 
 ### Changed

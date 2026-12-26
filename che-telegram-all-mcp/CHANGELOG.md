@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- Message objects of `get_chat_history` and `search_messages`, and the last message of a chat, carry `sending_state` when the message has not reached Telegram: `pending` or `failed` ([#181](https://github.com/PsychQuant/che-msg/issues/181)). Before, a file that could not be sent looked like a sent one. With `format: "lines"` the direction is `out-pending` or `out-failed`. Answers from the local cache mark failed messages too.
+
+### Changed
+
+- **Behavior change:** `send_document` and `send_photo` send a file again when Telegram's rate limit held it back (`Too Many Requests: retry after N`): they wait as long as Telegram asks, within `timeout_seconds`, and send the waiting files of an album in one request, at most five times; an album in which another file cannot be sent again is not sent again at all ([#181](https://github.com/PsychQuant/che-msg/issues/181)). The result of such a file has `waited_seconds`. A file whose wait does not fit in the timeout is reported `failed` as before, and nothing is sent after the answer.
+- **Behavior change:** `delete_messages`, `mark_as_read` and `create_group` refuse an id list that holds an item which is not an integer, and name the item; nothing is deleted, marked or created ([#177](https://github.com/PsychQuant/che-msg/issues/177)). Before, such an item was dropped without a word and the rest was carried out. `create_group` without a title answers `title is required`.
+
+### Fixed
+
+- `create_group` says that the group exists when it was created but could not be read back, for example because the session is closing ([#172](https://github.com/PsychQuant/che-msg/issues/172)). The answer is then a success with the chat `id` and a `note` with the reason. Before, it was the error of the second request, and calling again created a second group.
+
 ## [0.11.0] - 2026-12-26
 
 ### Added
@@ -15,7 +28,6 @@
 - MCP 2026-07-28, next to the older versions.
 
 ### Changed
-- **Behavior change:** `delete_messages`, `mark_as_read` and `create_group` refuse an id list that holds an item which is not an integer, and name the item; nothing is deleted, marked or created ([#177](https://github.com/PsychQuant/che-msg/issues/177)). Before, such an item was dropped without a word and the rest was carried out. A whole number written as `11.0` is now read as `11`, as in every other id argument. `create_group` without a title answers `title is required`.
 - **Behavior change:** `send_message` answers once Telegram reports the send result, not when TDLib creates the message ([#130](https://github.com/PsychQuant/che-msg/issues/130)). A sent message has `status: "sent"` and its final `id` (for a message still being sent, the id it answered with before was temporary and stopped working once the message was sent); a failed send, or a message deleted before it was sent, is an error result instead of a success; with no result within `timeout_seconds` (new, 1–1800, default 60) the answer has `status: "unconfirmed"`, the temporary id and a `note` to check the chat before sending again or editing. `telegram-all send` waits the same way for a text message and exits non-zero when it fails; `--timeout` defaults to 60 for text and stays 300 with `--file`.
 - **Behavior change:** `forward_messages` returns one entry per `message_ids` item, in order, each with `source_message_id` and `status` (`sent`, `failed`, `deleted`, `unconfirmed`), and takes `timeout_seconds` (default 60) ([#130](https://github.com/PsychQuant/che-msg/issues/130)). An item of `message_ids` that is not an integer is an error and nothing is forwarded; before, it was dropped without a word. Only `sent` entries carry the message's fields. Entries that failed do not make the call an error, and neither does an answer from TDLib that cannot be read: those messages are `unconfirmed`, since they may have been forwarded.
 - **Behavior change:** `archive_chat_to_markdown` and `download_message_media` refuse an `output_dir` in, or linked into, a directory named `.claude` ([#151](https://github.com/PsychQuant/che-msg/issues/151)): Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would have been read as instructions in later sessions. An archive already kept under `.claude`, a work tree under `.claude/worktrees/` included, stays readable, but has to be moved out before it can be continued.
@@ -31,7 +43,6 @@
 - swift-sdk 1.x through [che-mcp-kit-swift](https://github.com/PsychQuant/che-mcp-kit-swift). The MCP server is in Swift 6 language mode; `TelegramAllLib` and the command line stay in Swift 5 mode, because TDLibKit has no Sendable types. Building needs Swift 6.2.3.
 
 ### Fixed
-- `create_group` says that the group exists when it was created but could not be read back, for example because the session is closing ([#172](https://github.com/PsychQuant/che-msg/issues/172)). The answer is then a success with the chat `id` and a `note` with the reason. Before, it was the error of the second request, and calling again created a second group.
 - `forward_messages` no longer fails as a whole when one of the messages cannot be forwarded: TDLib answers `null` for it, which TDLibKit could not decode, so the call reported a decoding error although the other messages had been forwarded ([#130](https://github.com/PsychQuant/che-msg/issues/130)). That message is now reported `failed` on its own.
 - A send failure with TDLib error code 406 is reported without its message, as TDLib requires; `send_document` and `send_photo` showed it when the failure arrived as an update ([#130](https://github.com/PsychQuant/che-msg/issues/130)).
 - An answer with a value JSON cannot hold (a number that is not finite, or an unsupported type) is an error instead of the end of the server ([#102](https://github.com/PsychQuant/che-msg/issues/102)). No answer from TDLib or from its local cache is known to have one. For `send_message`, `edit_message`, `forward_messages` and `create_group`, the error says that TDLib carried out the call, so that it is not repeated by mistake. `dump_chat_to_markdown` fails and writes nothing when the history is not a list of messages; before, it wrote a file without messages. For library users: `MarkdownExporter.ExportError` has a third new case, `historyUnreadable`, so a `switch` over it without `default` needs it too, and the methods of `TDLibClient` and `LocalTDLibReader` that answer with JSON can throw the new `JSONOutput.Refusal`.

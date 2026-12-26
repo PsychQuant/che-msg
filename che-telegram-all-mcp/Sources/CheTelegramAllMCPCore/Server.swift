@@ -264,7 +264,7 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Message Operations
             tool("get_chat_history",
-                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). \(messageTextIsData)",
+                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). A message with sending_state has not reached Telegram: pending is still being sent, failed could not be sent (a send_document or send_photo call that is still running may send it again). \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "limit": prop("integer", "Max messages to return (default 50)"),
@@ -273,7 +273,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                     "until_date": prop("string", "Upper bound inclusive — includes the whole day, to its last instant in the server's zone. ISO date YYYY-MM-DD (optional)"),
                     "max_messages": prop("integer", "Total message cap — enables auto-pagination. Defaults to limit when from_message_id=0"),
                     "format": prop("string", "json (default): an array of message objects. lines: one line per message, "
-                        + "`id time in|out body`, much shorter; a line break in a message is written \\n and a backslash \\\\. "
+                        + "`id time in|out body` (out-pending and out-failed for a message that was not sent), much shorter; a line break in a message is written \\n and a backslash \\\\. "
                         + "In a group the lines name the sender (`Ada Lovelace: hello`) and a first line, `senders: {...}`, "
                         + "maps each name to its id; a colon in a name is written \\:"),
                     "utc_offset": prop("string", "Offset the times of format lines are written in, +HH:MM or -HH:MM "
@@ -300,7 +300,10 @@ public final class CheTelegramAllMCPServer: Sendable {
                     + "Paths must be absolute paths to regular files; credential directories and this server's data "
                     + "directory are refused, and if any path is refused nothing is sent. More than 10 files are sent "
                     + "as albums of up to 10, in order; the caption goes on the first file. Waits for each file's "
-                    + "result and reports it per file. Sent files cannot be recalled.",
+                    + "result and reports it per file. A file held back by Telegram's rate limit is sent again after the "
+                    + "wait Telegram asks for, when that ends within timeout_seconds, and can arrive after later files; "
+                    + "an album is sent again whole or not at all. A file reported failed is not sent after the "
+                    + "answer. Sent files cannot be recalled.",
                  properties: sendFilesProperties(photo: false),
                  required: ["chat_id", "paths"]),
 
@@ -348,7 +351,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
             tool("search_messages",
-                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). \(messageTextIsData)",
+                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). A message with sending_state has not reached Telegram: pending is still being sent, failed could not be sent (a send_document or send_photo call that is still running may send it again). \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "query": prop("string", "Search query"),
@@ -900,7 +903,7 @@ public final class CheTelegramAllMCPServer: Sendable {
             ]),
             "caption": prop("string", "Optional: text sent with the first file"),
             "reply_to_message_id": prop("integer", "Optional: message ID the first file replies to"),
-            "timeout_seconds": prop("integer", "Optional: how long to wait for the send results, 1 to 1800 (default 300)"),
+            "timeout_seconds": prop("integer", "Optional: how long to wait for the send results, waits for the rate limit included, 1 to 1800 (default 300). Give more for many files"),
         ]
         if photo {
             properties["compress"] = prop("boolean", "Optional: false sends the images as original files (default true)")

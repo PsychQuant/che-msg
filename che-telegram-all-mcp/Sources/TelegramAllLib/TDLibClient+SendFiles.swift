@@ -7,7 +7,8 @@ extension TDLibClient {
     /// for each file's result, at most `timeout` in all. The plan is built
     /// first, so a non-image given to `send_photo` throws before anything is
     /// sent. Groups are sent in order; when TDLib refuses a group, it and the
-    /// groups after it are reported `failed` and not sent.
+    /// groups after it are reported `failed` and not sent. A file the rate
+    /// limit held back is sent again within `timeout` (`FileSends`, #181).
     public func sendFiles(
         chatId: Int64,
         files: [CheckedFile],
@@ -42,7 +43,7 @@ extension TDLibClient {
         let sending = sendResults.beginSend()
         defer { sendResults.endSend(sending) }
         var outcomes: [Int: SendOutcome] = [:]
-        var created: [(index: Int, key: SendKey, state: SendState)] = []
+        var created: [FileSends.File] = []
         for position in groups.indices {
             let group = groups[position]
             let messages: [Message]
@@ -59,13 +60,19 @@ extension TDLibClient {
                     continue
                 }
                 let message = messages[offset]
-                created.append((file.index, SendKey(chatId: message.chatId, messageId: message.id), SendState(message.sendingState)))
+                created.append(FileSends.File(
+                    index: file.index, group: position, key: SendKey(chatId: message.chatId, messageId: message.id),
+                    state: SendState(message.sendingState), resendable: ResendableMessage(message)))
             }
         }
-        let settled = await SendSettle.settle(
-            messages: created.map { ($0.key, $0.state) }, waiter: sendResults, timeout: timeout)
-        for (message, outcome) in zip(created, settled) { outcomes[message.index] = outcome }
-        return SendReport.make(chatId: chatId, files: groups.flatMap(\.files), outcomes: outcomes)
+        // Read raw: TDLib answers `null` for a message it cannot send again (see `forwardMessages`).
+        let settled = await FileSends(waiter: sendResults) { [self] chatId, messageIds in
+            let query = ResendMessages(chatId: chatId, messageIds: messageIds, paidMessageStarCount: 0, quote: nil)
+            return try await tdlibCall { try await openClient.rawAnswer(to: query) }
+        }.settle(created, timeout: timeout)
+        outcomes.merge(settled.mapValues(\.outcome)) { $1 }
+        return SendReport.make(chatId: chatId, files: groups.flatMap(\.files), outcomes: outcomes,
+                               waited: settled.compactMapValues(\.waitedSeconds))
     }
 
     /// The content TDLib sends for `file`: the checked path (symlinks

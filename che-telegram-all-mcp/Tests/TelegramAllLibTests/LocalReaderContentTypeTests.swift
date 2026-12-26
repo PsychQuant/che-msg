@@ -83,7 +83,7 @@ final class LocalReaderContentTypeTests: XCTestCase {
         return String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
     }
 
-    // spec-example: telegram-local-reader / every internal content type has its type and name
+    // spectra-scenario: telegram-local-reader / Content type of a message the reader does not map / every internal content type has its type and name
     func testEveryInternalContentTypeHasItsTypeAndName() {
         XCTAssertEqual(Self.expectedNames.count, 62)
         XCTAssertEqual(Self.payloadDependent.count, 12)
@@ -113,7 +113,7 @@ final class LocalReaderContentTypeTests: XCTestCase {
         }
     }
 
-    // spec-example: telegram-local-reader / a one-emoji text stays text
+    // spectra-scenario: telegram-local-reader / A named type follows the internal content type, not the payload / a one-emoji text stays text
     func testAOneEmojiTextStaysText() {
         let object = TDLibMessageDecoder.message(chatId: 777, messageId: 5_242_880, senderColumn: 1001,
                                                  data: LocalReaderRecords.message(id: 5_242_880, sender: 1001,
@@ -137,14 +137,14 @@ final class LocalReaderContentTypeTests: XCTestCase {
         XCTAssertNil(TDLibContentTypeNames.apiName(forContentType: 86))
     }
 
-    // spec-example: telegram-local-reader / a cached contact carries its content type
+    // spectra-scenario: telegram-local-reader / Content type of a message the reader does not map / a cached contact carries its content type
     func testACachedContactCarriesItsContentType() throws {
         let result = try reader(contentType: 8).getChatHistory(chatId: 777)
         XCTAssertEqual(try normalized(result.json),
                        #"[{"chat_id":777,"content_type":"messageContact","date":1760000000,"id":5242880,"is_outgoing":false,"sender":{"type":"user","user_id":1001},"type":"other"}]"#)
     }
 
-    // spec-example: telegram-local-reader / a cached audio message
+    // spectra-scenario: telegram-local-reader / Audio from the local cache / a cached audio message
     func testACachedAudioMessage() async throws {
         let reader = try reader(contentType: 2)
         XCTAssertEqual(try normalized(reader.getChatHistory(chatId: 777).json),
