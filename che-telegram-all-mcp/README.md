@@ -301,7 +301,7 @@ In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing`
 | `unpin_message` | Unpin a message |
 | `set_chat_title` | Change chat title |
 | `set_chat_description` | Change chat description |
-| `create_group` | Create a new basic group. An item of `user_ids` that is not an integer is an error, and no group is created |
+| `create_group` | Create a new basic group and answer with the new chat. An item of `user_ids` that is not an integer is an error, and no group is created. If the group was created but could not be read back, the answer is still a success, with the chat `id` and a `note`: do not call it again |
 | `add_chat_member` | Add a member to a group |
 
 ### Read State (1)
