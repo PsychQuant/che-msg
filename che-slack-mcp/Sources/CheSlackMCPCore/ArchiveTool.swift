@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import SlackWebLib
 
 /// `archive_conversation_to_markdown` (spec: slack-chat-archive; design:

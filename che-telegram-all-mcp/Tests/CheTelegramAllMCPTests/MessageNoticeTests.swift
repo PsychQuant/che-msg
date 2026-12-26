@@ -1,5 +1,5 @@
 import XCTest
-import MCP
+import CheMCPKit
 import TelegramAllLib
 @testable import CheTelegramAllMCPCore
 
@@ -27,7 +27,7 @@ final class MessageNoticeTests: XCTestCase {
     ]
 
     private func answer(_ texts: String..., isError: Bool = false) -> CallTool.Result {
-        CallTool.Result(content: texts.map { .text(text: $0, annotations: nil, _meta: nil) }, isError: isError)
+        CallTool.Result(content: texts.map { .text($0) }, isError: isError)
     }
 
     private func texts(_ result: CallTool.Result) -> [String] {

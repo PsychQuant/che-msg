@@ -1,7 +1,7 @@
 import Foundation
 import LineLocalReader
 import LineChatKit
-import MCP
+import CheMCPKit
 
 public enum LineServer {
     public static let name = "che-line-mcp"
@@ -52,21 +52,20 @@ public enum LineServer {
     }
 
     /// Revalidate in this server process. No earlier preflight grants access.
-    public static func run(session: any AuthorizedSQLiteSession, accountID: String, chatID: String) async throws {
+    public static func run(session: any AuthorizedSQLiteSession, accountID: String, chatID: String) async -> Never {
         let service = nativeService(reader: NativeReader(session: session),
                                     scope: NativeScope(account: accountID, chat: chatID))
-        try await serve(service)
+        await serve(service)
     }
 
-    public static func run(native: Bool = false) async throws {
-        try await serve(native ? nativeService() : LineService())
+    public static func run(native: Bool = false) async -> Never {
+        await serve(native ? nativeService() : LineService())
     }
 
     /// The host selects a single .txt file or a dedicated directory once.
-    public static func runExports(root: URL? = nil, allowDownload: Bool = false) async throws {
+    public static func runExports(root: URL? = nil, allowDownload: Bool = false) async -> Never {
         if let root {
-            try await serve(LineService(exports: ExportReader(root: root)))
-            return
+            await serve(LineService(exports: ExportReader(root: root)))
         }
         let download: LineService.Downloader?
         if allowDownload {
@@ -75,23 +74,23 @@ public enum LineServer {
                 return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
             }
         } else { download = nil }
-        try await serve(LineService(library: LoadedLibrary(), download: download))
+        await serve(LineService(library: LoadedLibrary(), download: download))
     }
 
     /// Queries never start a reader or interact with LINE.
-    public static func runBackground(base: URL? = nil) async throws {
-        try await serve(LineService(background: BackgroundStore(base: base)))
+    public static func runBackground(base: URL? = nil) async -> Never {
+        await serve(LineService(background: BackgroundStore(base: base)))
     }
 
-    private static func serve(_ service: LineService) async throws {
+    /// Serves standard input and output until the input ends, and then ends the process.
+    private static func serve(_ service: LineService) async -> Never {
         let server = Server(name: name, version: version, capabilities: .init(tools: .init()))
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             ListTools.Result(tools: service.tools)
         }
-        await server.withMethodHandler(CallTool.self) { params in
+        await server.setHandler(for: CallTool.self) { params, _ in
             try await service.call(params.name, arguments: params.arguments ?? [:])
         }
-        try await server.start(transport: StdioTransport())
-        await server.waitUntilCompleted()
+        await StdioServer.run(server)
     }
 }

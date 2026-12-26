@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 
 /// Reads one tool call's arguments and checks each against its allowed form
 /// and range before the Keychain is read or Slack is called (spec:

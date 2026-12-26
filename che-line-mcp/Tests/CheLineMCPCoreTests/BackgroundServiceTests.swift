@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import CheMCPKit
 import Testing
 @testable import CheLineMCPCore
 @testable import LineLocalReader

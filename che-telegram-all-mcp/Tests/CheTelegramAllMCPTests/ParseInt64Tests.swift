@@ -1,5 +1,5 @@
 import XCTest
-import MCP
+import CheMCPKit
 @testable import CheTelegramAllMCPCore
 import TelegramAllLib
 
@@ -32,7 +32,7 @@ final class ParseInt64Tests: XCTestCase {
     }
 
     /// Verify F7 — fractional `.double(50.5)` rejected for limit (per
-    /// `Int(_:strict:false)` semantics — `Int(exactly: 50.5)` is nil).
+    /// `wholeNumber` semantics — `Int(exactly: 50.5)` is nil).
     func testLimitFractionalDoubleRejected() {
         XCTAssertThrowsError(try parseGetChatHistoryArgs([
             "chat_id": .int(100),
