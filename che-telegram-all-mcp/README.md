@@ -237,7 +237,7 @@ A chat matches when its title, or an active username of the chat or of the perso
 | `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result |
 | `send_photo` | Send local images as photos (compressed unless `compress` is false; oversized images go as files); same rules as `send_document` |
 | `edit_message` | Edit your message |
-| `delete_messages` | Delete messages |
+| `delete_messages` | Delete messages. An item of `message_ids` that is not an integer is an error, and nothing is deleted |
 | `forward_messages` | Forward messages and wait for each one's result (`timeout_seconds`, default 60): one entry per `message_ids` item, in order, with `source_message_id` and `status` (`sent` with the final `id` and, when they can be read, the forwarded message's fields, `failed` with `error` — also for a message that cannot be forwarded —, `deleted`, or `unconfirmed` with the temporary `id` and a `note`; an entry has a `note` but no `id` when TDLib accepted the forward but its answer for that message could not be read). For `unconfirmed`, check the chat before forwarding again. Some entries failing does not make the call an error |
 | `search_messages` | Search within a chat |
 
@@ -301,14 +301,14 @@ In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing`
 | `unpin_message` | Unpin a message |
 | `set_chat_title` | Change chat title |
 | `set_chat_description` | Change chat description |
-| `create_group` | Create a new basic group |
+| `create_group` | Create a new basic group. An item of `user_ids` that is not an integer is an error, and no group is created |
 | `add_chat_member` | Add a member to a group |
 
 ### Read State (1)
 
 | Tool | Description |
 |------|-------------|
-| `mark_as_read` | Mark messages as read |
+| `mark_as_read` | Mark messages as read. An item of `message_ids` that is not an integer is an error, and nothing is marked |
 
 ### Archive (2)
 

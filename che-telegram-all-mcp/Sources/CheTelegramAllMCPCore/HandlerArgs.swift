@@ -480,14 +480,17 @@ internal func parseChatForwardIds(_ args: [String: Value]) throws -> ChatForward
     )
 }
 
-/// The `message_ids` of `forward_messages` (#130). The answer has one entry per id, so an
-/// item that is not an integer is an error; dropped, it would leave the answer one short.
-internal func parseForwardMessageIds(_ args: [String: Value]) throws -> [Int64] {
-    guard let items = args["message_ids"]?.arrayValue, !items.isEmpty else {
-        throw HandlerArgError(message: "message_ids is required")
-    }
+/// A required list of ids: `message_ids` of `forward_messages`, `delete_messages` and
+/// `mark_as_read`, `user_ids` of `create_group` (#130, #177). An item that is not an integer is an
+/// error that names it, so the call does nothing. Dropped, it would leave the caller believing
+/// that the whole list was carried out.
+internal func requiredInt64List(_ args: [String: Value], _ key: String) throws -> [Int64] {
+    let raw = args[key] ?? .null
+    if case .null = raw { throw HandlerArgError(message: "\(key) is required") }
+    guard let items = raw.arrayValue else { throw HandlerArgError(message: "\(key) must be a list of integers") }
+    guard !items.isEmpty else { throw HandlerArgError(message: "\(key) is required") }
     return try items.enumerated().map { index, item in
-        let name = "message_ids[\(index)]"
+        let name = "\(key)[\(index)]"
         guard let id = try int64ArgValueStrict([name: item], name) else {
             throw HandlerArgError(message: "\(name) must be an integer")
         }
