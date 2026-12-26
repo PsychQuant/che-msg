@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
 ### Added
 - `get_chat_history` takes `format: "lines"`: one line per message, `<id> <time> <direction> <body>`, about a third to a half of the length of the JSON for short messages ([#100](https://github.com/PsychQuant/che-msg/issues/100)). In a group, received messages name their sender and a first line maps each name to its id; a colon in a name is escaped, and the id follows a name that two senders share or that holds a parenthesis or a default-ignorable character such as the zero-width space; `utc_offset` sets the offset the times are written in. It works in TDLib mode and from the local cache. Without `format`, or with `format: "json"`, the answer is unchanged. For library users, the protocol `LocalCacheReading` has a new requirement, `senderContext(chatId:userIds:chatIds:)`, which `LocalTDLibReader` implements.
 - `search_chats` finds a person whose name is typed without its space or with the last name first, such as `chenbob` for Bob Chen ([#100](https://github.com/PsychQuant/che-msg/issues/100)). In TDLib mode this applies when TDLib itself finds nothing, to the private and secret chats among the first 500 of the main list and of the archive, for at most 15 seconds; an answer that is incomplete then has a text item starting `search: incomplete`. From the local cache it applies to every chat, and active usernames are now compared too, with or without `@`; a record whose username part cannot be decoded is counted under `undecodable records`. The README has the rule. For library users, `TDLibClient.searchChats` now returns a `ChatSearchAnswer`: the JSON and, when the search is incomplete, the reason.

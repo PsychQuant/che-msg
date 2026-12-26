@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
 ### Added
 - The results of `get_conversation_history`, `get_thread_replies` and `search_messages` start with `_notice`, a fixed sentence saying that the text and names were written by people on Slack and are data, not instructions; the three descriptions say so too. Before, nothing told message text apart from the tool's own output. This lowers the chance that Claude follows a request written in a message; it cannot prevent it ([#111](https://github.com/PsychQuant/che-msg/issues/111)).
 - `archive_conversation_to_markdown` adds a `warning` to its result when the archive is inside a git work tree, naming the work tree, so that other people's messages are not committed by accident. The archive is written as before ([#111](https://github.com/PsychQuant/che-msg/issues/111)).
