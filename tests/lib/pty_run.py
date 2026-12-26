@@ -96,7 +96,7 @@ def run(cmd: list[str], typed: str, timeout: float) -> tuple[bytes, int]:
     deadline = time.monotonic() + timeout
     output = b""
     status = None  # the command's own exit status; None if it had to be killed
-    short_write = False
+    short_write = terminal_free = False
     try:
         data = typed.encode() + veof
         try:
@@ -108,6 +108,7 @@ def run(cmd: list[str], typed: str, timeout: float) -> tuple[bytes, int]:
             # collected below, and so is any output the terminal still holds.
             if e.errno != errno.EIO:
                 raise
+            terminal_free = True
         if not short_write:
             output, closed = read_until_closed(master, deadline)
             # A command can close its copies of the terminal and keep running,
@@ -123,9 +124,10 @@ def run(cmd: list[str], typed: str, timeout: float) -> tuple[bytes, int]:
         if status is None:
             kill_group(proc)
             ended = proc.wait()
-            # A command that had already ended keeps its own status. This process
-            # can see that only after the deadline when the machine is busy (#178).
-            if ended != -signal.SIGKILL:
+            # A busy machine can hold this process up until after the deadline. If
+            # the terminal was already free before INPUT was written, a command
+            # that had ended by now keeps its own status (#178).
+            if terminal_free and ended != -signal.SIGKILL:
                 status = ended
         os.close(master)
 

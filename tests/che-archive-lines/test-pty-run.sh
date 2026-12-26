@@ -112,6 +112,12 @@ LATE=0.4 pty_eio --timeout 0.3 $'250\n' /bin/bash -c 'exit 7'
 rc=$?
 if [ "$rc" -eq 7 ] && [ -f "$OUT" ] && ! grep -q 'still running' "$OUT" && [ ! -s "$ERR" ]; then ok "the same, with the write held up past the deadline: the exit status, not a timeout"
 else bad "exit before the input is written, late (exit $rc)"; fi
+# A background process that keeps the terminal open is a timeout, although the
+# command itself has ended.
+python3 "$PTY_RUN" --timeout 1 "$OUT" '' /bin/bash -c 'sleep 30 & exit 0' 2> "$ERR"
+rc=$?
+if [ "$rc" -eq 124 ] && grep -q 'still running' "$OUT"; then ok "the command ends but a background process holds the terminal: 124, and OUT says killed"
+else bad "a background process holds the terminal (exit $rc)"; fi
 pty_out 'no newline' /bin/bash -c 'exit 0'
 rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'must be empty or end with a newline' "$OUT"; then ok "input that does not end in a newline: exit 2, and OUT says why"
