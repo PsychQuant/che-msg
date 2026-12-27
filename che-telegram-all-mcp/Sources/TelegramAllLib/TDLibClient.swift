@@ -94,6 +94,7 @@ public final class TDLibClient {
     /// The phone number's and the 2FA password's are in `auth`.
     private let setParametersTask = TaskFieldHolder()
     private let sendCodeTask = TaskFieldHolder()
+    private let accountIdMemo = AccountIdMemo()
 
     /// Weak reference holder to break the init capture cycle.
     private class Weak {
@@ -772,6 +773,16 @@ public final class TDLibClient {
         try requireOpen(authorized: true)
         let me = try await tdlibCall { try await openClient.getMe() }
         return try toJSON(userToDict(me))
+    }
+
+    /// The user id of the logged-in account, asked for once per client; nil when TDLib does not answer (#100).
+    public func accountUserId() async -> Int64? {
+        await accountIdMemo.value { try? await self.myUserId() }
+    }
+
+    private func myUserId() async throws -> Int64 {
+        try requireOpen(authorized: true)
+        return try await tdlibCall { try await openClient.getMe() }.id
     }
 
     public func getUser(userId: Int64) async throws -> String {

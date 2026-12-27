@@ -102,7 +102,7 @@ private func senderLabels(_ senders: Set<HistorySender>, context: SenderContext)
 /// breaks, since some readers end a line at the others too: a message must not be able to look like two.
 /// By scalar, so that a combining mark after a break does not hide it (#76). In a name each colon is
 /// written `\:`, so that the first bare one ends the name.
-private func oneLine(_ text: String, escapingColons: Bool = false) -> String {
+internal func oneLine(_ text: String, escapingColons: Bool = false) -> String {
     var out = String.UnicodeScalarView()
     var afterCR = false
     for scalar in text.unicodeScalars {

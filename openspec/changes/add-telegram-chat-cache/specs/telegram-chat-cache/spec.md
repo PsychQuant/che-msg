@@ -275,12 +275,17 @@ When the live search of `search_chats` returns no chat, the server SHALL look up
 
 ### Requirement: The last-read mark advances only over messages a caller has received
 
-After a successful `get_chat_history` call with `since_last_read: true`, the server SHALL set the chat's last-read mark to the largest message id in the result only when all of the following hold: the read reached the previous mark (a fetched message had an id at or below the mark), or reached the beginning of the chat history (fewer messages were fetched than requested), or there was no previous mark; TDLib answered the call; and TDLib was synced with Telegram at the end of the call. Otherwise the mark SHALL stay as it was and the cache note SHALL give exactly one reason, the first of these that applies: `incomplete` (more messages newer than the mark than the cap), `local-cache` (the local reader answered), `not-synced` (TDLib was not synced at the end of the call), or, when the new mark could not be stored, the reason the cache was unavailable. The mark SHALL be set only after the answer has been built, so that a call that fails leaves it as it was. The mark SHALL never decrease, including when several processes set it at once. When the result contains no message, the mark SHALL stay as it was.
+After a successful `get_chat_history` call with `since_last_read: true`, the server SHALL set the chat's last-read mark to the largest message id in the result only when all of the following hold: the read reached the previous mark (a fetched message had an id at or below the mark), or reached the beginning of the chat history (fewer messages were fetched than requested), or there was no previous mark; TDLib answered the call; and TDLib was synced with Telegram at the end of the call. Otherwise the mark SHALL stay as it was and the cache note SHALL give exactly one reason, the first of these that applies: `incomplete` (more messages newer than the mark than the cap), `local-cache` (the local reader answered), `not-synced` (TDLib was not synced at the end of the call), or, when the new mark could not be stored, the reason the cache was unavailable. When the mark could not be read before the call, for any reason other than `corrupt`, the server SHALL leave it as it is: a mark may still be there, and moving it would hide messages this call left out. A corrupt file holds no mark any more, so the call counts as one without a previous mark. The mark SHALL be set only after the answer has been built, so that a call that fails leaves it as it was. The mark SHALL never decrease, including when several processes set it at once. When the result contains no message, the mark SHALL stay as it was.
 
 #### Scenario: More new messages than the cap
 
 - **WHEN** chat 777 has the last-read mark 101, `get_chat_history` is called with `limit` 3 and `since_last_read: true`, and messages 105, 104, 103, 102 are all newer than the mark
 - **THEN** the result contains 105, 104 and 103, the mark stays 101, and the cache note states that it did not advance with reason `incomplete`
+
+#### Scenario: The mark cannot be read
+
+- **WHEN** chat 777 has the last-read mark 50, the account directory cannot be written while the mark is read, and can be again when the call ends
+- **THEN** the result is not limited, the cache note states reason `unwritable`, and the mark is still 50
 
 #### Scenario: Answered from the local cache
 

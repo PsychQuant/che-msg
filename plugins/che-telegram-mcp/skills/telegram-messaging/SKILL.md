@@ -47,13 +47,15 @@ Auth state persists in `~/Library/Application Support/che-telegram-all-mcp/tdlib
 
 Answers from read tools may carry a second text item starting `sync: not-synced` (TDLib not synced) or `source: local-cache` (another session holds TDLib). Both mean the data can be older than what Telegram shows; pass that on.
 
+`remember_as` and `since_last_read` below need a binary newer than 0.11.0. An older one ignores them without an error: when the answer has no text item starting `cache:`, the parameter had no effect, so do not tell the user that a name was remembered or that these are only the new messages.
+
 ### Tool categories
 
 #### Discovery (start here)
 | Tool | Purpose |
 |------|---------|
 | `get_chats` | List recent conversations (`limit` param) |
-| `search_chats` | Find chat by name |
+| `search_chats` | Find chat by name (`query`, `limit`, `remember_as`: another name to keep for the chat when exactly one is found, such as a nickname or a handle). An item starting `cache: alias` means the search found nothing and an earlier name led to the chat: when it says `title changed: yes`, check with the user that it is the right chat before sending anything |
 | `get_chat` | Get details of a specific chat |
 | `get_contacts` | List saved contacts (`limit`, default 200; more are cut off without notice. Binary 0.9.0 and earlier ignore `limit` and return every contact) |
 | `get_me` | Your own profile |
@@ -62,7 +64,7 @@ Answers from read tools may carry a second text item starting `sync: not-synced`
 #### Reading messages
 | Tool | Purpose |
 |------|---------|
-| `get_chat_history` | Read history (`chat_id`, `limit`, `from_message_id`, optional `since_date` / `until_date` / `max_messages`) |
+| `get_chat_history` | Read history (`chat_id`, `limit`, `from_message_id`, optional `since_date` / `until_date` / `max_messages`). `since_last_read: true` returns only what is new since the last such call; its `cache: last-read` item says whether the mark moved. On `incomplete`, call again with a larger `max_messages` |
 | `search_messages` | Search within a chat by keyword |
 | `dump_chat_to_markdown` | One-shot export with date range / cap |
 | `archive_chat_to_markdown` | Incremental per-day archive with media (writes files; the `/che-telegram-mcp:archive-telegram` skill drives it from a config) |

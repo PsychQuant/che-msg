@@ -21,6 +21,8 @@ B2（`format: "lines"`）、C 與 A（#130）已出貨，#151 之後六個工具
 - `since_last_read` 要求的則數是上限加一，但不超過一次最多讀的 10,000 則；上限本身是 10,000 時分不出「剛好讀到記號」，就當作 `incomplete`，不推進。
 - 記號在結果組好之後才推進（`format: "lines"` 要再查寄件人，可能失敗）。不能推進的原因同時有好幾個時，取的順序與 `archive_chat_to_markdown` 相同：`incomplete`、`local-cache`、`not-synced`；要推進但寫不進去時寫快取的原因。
 - 不能寫的帳號目錄，讀取時也算 `unwritable`；讀取不建立任何目錄。`.gitignore` 不存在時每次寫入都補，已有的不動。損毀檔改名時不蓋掉同名的舊檔。
+- 讀不到記號時（`corrupt` 以外的原因）不推進：記號可能還在，推進會讓這次沒回傳的訊息永遠不再出現。`corrupt` 的檔案已經沒有記號可留，照「原本沒有記號」處理，下一次寫入前改名保留。
+- 記號寫入前開 `.lock` 時，macOS 會讓同時建立同一個檔案的部分呼叫收到 `ENOENT`（`ChatCacheStoreTests` 的並行測試實際遇到），所以重試，不當成 `unwritable`。
 - 說明裡的標題與別名寫成一行（換行寫成 `\n`），免得一個標題看起來像說明的另一行。
 - `CheTelegramAllMCPServer` 的內部 init 把 `chatCache` 設為沒有預設值的參數：忘了傳的測試會編譯失敗，而不是寫進真的家目錄。公開的 `init()` 用 `ChatCacheStore()`。
 - 與模式無關的邏輯（別名、記號）寫成接受 closure 的函式，所以 TDLib 模式的規則也能不靠真的 TDLib 測試；沒有測試的只剩 `Server.swift` 裡把 `getMe`、`getChat`、同步狀態接上去的幾行。

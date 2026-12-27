@@ -21,6 +21,9 @@ internal struct GetChatHistoryArgs {
     let sinceDate: Date?
     let untilDate: Date?
     let format: Format
+    /// The most messages to return with `since_last_read` (#100); `maxMessages` is then what to read. Nil
+    /// without it.
+    let lastReadCap: Int?
 }
 
 /// Thrown when an MCP tool argument fails validation (required field missing,
@@ -103,6 +106,7 @@ internal func preflightArgumentError(name: String, arguments args: [String: Valu
 /// - `since_date` / `until_date` parse via `parseISODate` / `parseUntilDate`
 ///   which throw `DateParseError` on invalid format (#5).
 /// - `format` and `utc_offset`: see `parseHistoryFormat` (#100)
+/// - `since_last_read`: see `parseSinceLastRead` (#100); it is refused together with another range
 /// `timeZone` is the zone `since_date` / `until_date` are read in: the
 /// server's in production, fixed in tests (#16, #19).
 internal func parseGetChatHistoryArgs(_ args: [String: Value], timeZone: TimeZone = .current) throws -> GetChatHistoryArgs {
@@ -120,16 +124,42 @@ internal func parseGetChatHistoryArgs(_ args: [String: Value], timeZone: TimeZon
     // #3 fix: when fromMsgId == 0 and caller didn't specify, default to limit
     // so we enter the bulk pagination path and avoid TDLib's partial first page.
     let maxMessages = explicit ?? (fromMessageId == 0 ? limit : nil)
+    let lastReadCap = try parseSinceLastRead(args, fromMessageId: fromMessageId, sinceDate, untilDate) ? explicit ?? limit : nil
 
     return GetChatHistoryArgs(
         chatId: chatId,
         limit: limit,
         fromMessageId: fromMessageId,
-        maxMessages: maxMessages,
+        maxMessages: lastReadCap.map(LastReadWindow.fetchLimit) ?? maxMessages,
         sinceDate: sinceDate,
         untilDate: untilDate,
-        format: try parseHistoryFormat(args, timeZone: timeZone)
+        format: try parseHistoryFormat(args, timeZone: timeZone),
+        lastReadCap: lastReadCap
     )
+}
+
+/// Whether `get_chat_history` returns only messages after the chat's last-read mark. The mark is where that
+/// range begins, so another beginning or end is refused rather than combined with it.
+private func parseSinceLastRead(_ args: [String: Value], fromMessageId: Int64, _ sinceDate: Date?,
+                                _ untilDate: Date?) throws -> Bool {
+    guard let value = args["since_last_read"], value != .null else { return false }
+    guard let flag = value.boolValue else { throw HandlerArgError(message: "since_last_read must be a boolean") }
+    guard flag else { return false }
+    let others = [("from_message_id", fromMessageId != 0), ("since_date", sinceDate != nil), ("until_date", untilDate != nil)]
+    if let other = others.first(where: \.1) {
+        throw HandlerArgError(message: "since_last_read cannot be combined with \(other.0)")
+    }
+    return true
+}
+
+/// `remember_as` of `search_chats` (#100): a further name for the one chat the search finds.
+internal func parseRememberAs(_ args: [String: Value]) throws -> String? {
+    guard let name = try optionalStringArg(args, "remember_as") else { return nil }
+    guard !AliasKey.of(name).isEmpty else { throw HandlerArgError(message: "remember_as must not be blank") }
+    guard name.unicodeScalars.count <= 128 else {
+        throw HandlerArgError(message: "remember_as must have at most 128 characters")
+    }
+    return name
 }
 
 /// `format` and `utc_offset` of `get_chat_history` (#100). `utc_offset` only decides how the times of

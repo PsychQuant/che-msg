@@ -54,12 +54,12 @@ internal func withSyncNote(_ result: CallTool.Result, tool: String, authReady: B
 }
 
 /// The result of `search_chats` in TDLib mode: the chats and, when the search is incomplete, a note that
-/// says why (#100). An empty answer without it would read as "there is no such chat".
-internal func chatSearchResult(_ answer: ChatSearchAnswer) -> CallTool.Result {
+/// says why (#100). An empty answer without it would read as "there is no such chat". `cacheNote` comes after.
+internal func chatSearchResult(_ answer: ChatSearchAnswer, cacheNote: String? = nil) -> CallTool.Result {
     let note = answer.incomplete.map {
         "search: incomplete\nTDLib found no chat for this query, and the server's own search of the private chats by name "
             + "stopped early: \($0). Chats can be missing from this result; try again later."
     }
-    return CallTool.Result(content: ([answer.json] + [note].compactMap { $0 }).map { .text($0) },
+    return CallTool.Result(content: ([answer.json] + [note, cacheNote].compactMap { $0 }).map { .text($0) },
                            isError: false)
 }

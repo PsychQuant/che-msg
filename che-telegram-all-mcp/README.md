@@ -218,7 +218,7 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 |------|-------------|
 | `get_chats` | List recent conversations |
 | `get_chat` | Get details about a chat |
-| `search_chats` | Search chats by [name or username](#how-search_chats-matches) |
+| `search_chats` | Search chats by [name or username](#how-search_chats-matches), and by [aliases](#aliases-and-the-last-read-mark) kept from earlier searches (`remember_as` adds one) |
 
 #### How search_chats matches
 
@@ -227,11 +227,38 @@ A chat matches when its title, or an active username of the chat or of the perso
 - **In TDLib mode** TDLib searches first, by its own rules. Only when it finds nothing does the server apply the rule above, to the private and secret chats among the first 500 chats of the main list and of the archive; groups and channels are not added there, so type their titles as they are written. It asks TDLib for each of those chats and its user, so a search that finds nothing takes longer, and TDLib loads a list it does not have yet from Telegram. This part therefore ends after 15 seconds; when it could not finish, because of the time or an error, the answer has the chats found until then and an extra text item starting `search: incomplete` with the reason. A query of only spaces gets TDLib's own answer.
 - **From the local cache** the rule applies to every chat the cache knows, groups and channels included, and a query that is empty or only spaces lists the main chat list. A record whose username part the reader cannot decode is still compared by title and name, and is counted under `undecodable records` in the `source: local-cache` item: when that number is not 0, a search by username can miss a chat.
 
+#### Aliases and the last-read mark
+
+The server keeps a small cache on this Mac, so that a name Telegram cannot match and "what is new since last time" do not need repeated searches ([#100](https://github.com/PsychQuant/che-msg/issues/100)). It holds names, chat ids, chat titles and message ids, never the text of messages.
+
+**Aliases.** When `search_chats` finds exactly one chat, it records the query as an alias of that chat. With `remember_as` it records that name too, for one that no search can find, such as a nickname or a handle on another site:
+
+```
+search_chats(query: "Mira Lune", remember_as: "mira-codes")   → chat 777, and an item "cache: remembered"
+search_chats(query: "mira-codes")                             → chat 777, and an item "cache: alias"
+```
+
+- An alias is used only when the search itself finds nothing. The answer then has the chat with its current title, and an item starting `cache: alias` with the title at the time it was recorded and whether it has changed since: check that it is the person you mean.
+- Nothing is recorded when the search finds no chat or several (two people with the same name, for example), with `limit: 1`, for a blank query, or when the search was incomplete; with `remember_as` an item starting `cache: not-remembered` gives the reason. A later search that finds one other chat for the same name replaces the alias.
+- Letter case, spaces and full-width letters do not matter in an alias; the order of the words does.
+
+**The last-read mark.** `get_chat_history` with `since_last_read: true` returns only the messages newer than the chat's mark, at most `max_messages` or `limit` of them (without a mark, the newest ones), and moves the mark up to the newest message returned. An item starting `cache: last-read` gives the mark before the call and whether it moved. It stays where it is, so that no message is skipped, when
+
+- more new messages exist than the call asked for (`incomplete`): call again with a larger `max_messages`;
+- another process holds TDLib and the answer comes from its local cache (`local-cache`);
+- TDLib is not synced with Telegram (`not-synced`).
+
+The mark is separate from Telegram's own read state, and every session of the account on this Mac shares it: what one session has read this way is not new for another. Edits and deletions of messages before the mark are not reported. `since_last_read` cannot be combined with `from_message_id`, `since_date` or `until_date`; without it `get_chat_history` neither reads nor moves the mark.
+
+**Where it is.** `~/.che-msg/telegram/<user id>/`, with `aliases.json` and `last-read.json`, one directory for each account. Directories have mode 0700 and files 0600, and a `.gitignore` in `~/.che-msg` keeps them out of a repository around your home directory. The files are not encrypted: they hold the names and titles of your chats in plain text. If the cache cannot be used (an unknown account, a symbolic link in its path, a directory that cannot be written, an unreadable file, one written by a newer version, or a lock another process holds for more than 2 seconds), the tools answer as they would without it, and a call that asked for it says why.
+
+**Deleting it.** Delete `~/.che-msg/telegram/`, or one account's directory or one file in it; the server starts a new one when it next has something to record. `logout` does not delete it.
+
 ### Messages (7)
 
 | Tool | Description |
 |------|-------------|
-| `get_chat_history` | Read message history, as JSON or, with `format: "lines"`, as [one short line per message](#history-as-lines) |
+| `get_chat_history` | Read message history, as JSON or, with `format: "lines"`, as [one short line per message](#history-as-lines); with `since_last_read`, only [what is new](#aliases-and-the-last-read-mark) |
 | `dump_chat_to_markdown` | Export full chat history to a `.md` file (auto-paginates + date filter + sender resolve + Markdown format). Writes to `output_path` — absolute, ending in `.md`, no `..` component, inside `CHE_TELEGRAM_ALL_EXPORT_ROOT` when that is set, not inside a `.claude` directory, not named `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` — replacing an existing file, and returns summary metadata. |
 | `send_message` | Send a text message and wait for its result (`timeout_seconds`, default 60): the message with `status` `sent` and its final `id`; an error when the send failed or the message was deleted before it was sent; `status` `unconfirmed` with the temporary `id` and a `note` when no result arrived in time — check the chat before sending again or editing it. `telegram-all send` waits the same way (`--timeout`, default 60 for text, 300 with `--file`) |
 | `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result |
@@ -478,6 +505,7 @@ Sources/
 ├── CheTelegramAllMCPCore/
 │   ├── Server.swift            # MCP Server (32 tools + dispatch)
 │   ├── HistoryLines.swift      # get_chat_history as one line per message
+│   ├── ChatCacheResponses.swift # aliases, since_last_read and the cache note
 │   └── ArchiveToolArgs.swift   # archive / download_message_media argument checks
 ├── TelegramAllLib/
 │   ├── TDLibClient.swift       # TDLib wrapper (auth + all operations)
@@ -489,7 +517,8 @@ Sources/
 │   ├── ChatArchiver.swift      # archive_chat_to_markdown: paging, bookmark safety, manifest
 │   ├── ArchiveDayFile.swift    # per-day file format and idempotent merge
 │   ├── AgentInstructionFile.swift # file names agents load as instructions
-│   └── ArchiveMedia.swift      # media download into media/<message_id>/
+│   ├── ArchiveMedia.swift      # media download into media/<message_id>/
+│   └── ChatCache/              # ~/.che-msg/telegram: aliases and last-read marks per account
 └── telegram-all/
     ├── TelegramAllCLI.swift    # ArgumentParser subcommands
     └── AuthHelper.swift
@@ -503,6 +532,7 @@ Sources/
 
 - This MCP operates as **your personal Telegram account**. It can read all your private chats.
 - API credentials and session are stored locally only.
+- `~/.che-msg/telegram/` holds names you searched for and titles of your chats [in plain text](#aliases-and-the-last-read-mark), readable by your user only. `send_document` and `send_photo` do not refuse files there.
 - `logout` is a local reset only: the session stays valid on Telegram's side, and the renamed `tdlib.invalidated-*` directory still holds a working auth key and the cached messages. To revoke access, end the session in Telegram → Settings → Devices, then delete the `tdlib.invalidated-*` directories (and `tdlib/`, if you are done with this Mac) under `~/Library/Application Support/che-telegram-all-mcp/` by hand.
 - Never share the TDLib database directory with others.
 - Messages are text other people wrote, and anyone who can write to you can word one as an instruction to Claude. The read tools and `forward_messages` mark their answers as data, which does not rule out that such text is followed; the prompts for the tools that send, change or write are what stops it.
