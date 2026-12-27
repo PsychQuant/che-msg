@@ -44,6 +44,7 @@ public enum SendFileCheck {
         "Library/Application Support/che-telegram-all-mcp",
         ".ssh", ".gnupg", ".aws", ".kube", ".docker",
         "Library/Keychains", ".config",
+        ".config/gh",   // on its own as well: it can be a link to a place outside ~/.config
         "Library/Cookies", "Library/Safari",
         "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox",
         "Library/Containers/com.apple.Safari",

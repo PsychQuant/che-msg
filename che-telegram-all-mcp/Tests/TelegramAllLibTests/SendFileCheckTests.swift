@@ -149,6 +149,15 @@ final class SendFileCheckTests: XCTestCase {
         }
     }
 
+    func testAGitHubConfigDirectoryLinkedOutOfTheConfigDirectoryIsRefused() throws {
+        let hosts = try makeFile("dotfiles/gh/hosts.yml")
+        try FileManager.default.createDirectory(atPath: home + "/.config", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: home + "/.config/gh", withDestinationPath: home + "/dotfiles/gh")
+        for path in [home + "/.config/gh/hosts.yml", hosts] {
+            XCTAssertEqual(rejection([path]), SendFileCheckError(path: path, reason: .inProtectedDirectory), path)
+        }
+    }
+
     // spec-example: telegram-file-sending / A credential file in the home directory is refused
     func testACredentialFileInTheHomeDirectoryIsRefused() throws {
         for name in [".netrc", ".git-credentials", ".npmrc", ".pypirc"] {

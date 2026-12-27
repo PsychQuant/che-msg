@@ -22,6 +22,9 @@ final class LastReadWindowTests: XCTestCase {
             (103, page, .localCache, [105, 104], 103, .localCache),
             (101, page, .localCache, [105, 104, 103], 101, .incomplete),
             (nil, [], synced, [], nil, nil),
+            // Nothing newer was read, but it can be missing.
+            (103, [103, 102], behind, [], 103, .notSynced),
+            (103, [103, 102], .localCache, [], 103, .localCache),
         ]
         for row in table {
             let window = LastReadWindow(fetched: row.fetched, mark: row.mark, cap: 3)

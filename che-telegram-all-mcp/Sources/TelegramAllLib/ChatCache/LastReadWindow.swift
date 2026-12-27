@@ -12,7 +12,7 @@ public struct LastReadWindow: Sendable {
         case localCache
     }
 
-    /// Why the mark stays where it is, although there are new messages. The words are those of
+    /// Why the mark stays where it is, although there are new messages or some can be missing. The words are those of
     /// `archive_chat_to_markdown`'s `bookmark_unsafe_reason`.
     public enum Held: String, Sendable {
         case incomplete
@@ -42,14 +42,13 @@ public struct LastReadWindow: Sendable {
     }
 
     /// The chat's mark after the call, provided it can be stored, and why it stays when there are new
-    /// messages it does not cover. With `allowGap` it may leave out messages that were not returned.
+    /// messages it does not cover, or when some can be missing from the answer. With `allowGap` it may leave out messages that were not returned.
     public func outcome(answeredBy source: Source, allowGap: Bool = false) -> (mark: Int64?, held: Held?) {
-        guard let newest = returned.max() else { return (mark, nil) }
-        guard allowGap || mark ?? .max >= coveredAfter else { return (mark, .incomplete) }
+        guard returned.isEmpty || allowGap || mark ?? .max >= coveredAfter else { return (mark, .incomplete) }
         switch source {
         case .localCache: return (mark, .localCache)
         case .tdlib(synced: false): return (mark, .notSynced)
-        case .tdlib(synced: true): return (newest, nil)
+        case .tdlib(synced: true): return (returned.max() ?? mark, nil)
         }
     }
 }

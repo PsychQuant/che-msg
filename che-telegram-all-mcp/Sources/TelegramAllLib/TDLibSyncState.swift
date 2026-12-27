@@ -139,9 +139,15 @@ public final class TDLibSyncState: @unchecked Sendable {
     /// Runs `read`, and says whether TDLib was synced from its beginning to its end: an answer read before
     /// the sync completed can lack messages, whatever the state is afterwards (#100).
     public func during<T>(_ read: () async throws -> T) async rethrows -> (answer: T, synced: Bool) {
-        let before = (snapshot.isSynced, lock.withLock { interruptions })
+        let before = syncedSince()
         let answer = try await read()
-        return (answer, before.0 && snapshot.isSynced && before.1 == lock.withLock { interruptions })
+        return (answer, before != nil && before == syncedSince())
+    }
+
+    /// The number of interruptions so far when TDLib is synced, otherwise nil. Both under one lock: a change
+    /// between two looks would count as part of the synced time.
+    private func syncedSince() -> Int? {
+        lock.withLock { isOpen && connectionState == Self.readyState ? interruptions : nil }
     }
 
     public func isStalled(threshold: Int = TDLibSyncState.stallThreshold) -> Bool {

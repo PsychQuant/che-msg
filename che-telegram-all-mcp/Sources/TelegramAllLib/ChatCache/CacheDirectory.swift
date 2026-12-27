@@ -140,9 +140,10 @@ final class CacheFolder {
         var info = stat()
         guard fstat(file, &info) == 0 else { throw .unwritable }
         guard info.st_uid == owner, info.st_mode & S_IFMT == S_IFDIR || info.st_nlink <= 1 else { throw .unsafePath }
-        try removeAccessList(file)
+        // The mode first: an entry of the access list can be what keeps others out.
         let permissions = info.st_mode & 0o7777
         if permissions & ~mode != 0, fchmod(file, permissions & mode) != 0 { throw .unwritable }
+        try removeAccessList(file)
         return info.st_mode & S_IFMT
     }
 
