@@ -168,6 +168,8 @@ public enum ArchiveMedia {
             // assesses them when opened from Finder; set before the rename, which keeps it. A file
             // that cannot be marked is not saved (#75).
             try markQuarantined(temporary)
+            // A large copy takes a while; once the archive is cancelled nothing more may appear (#62).
+            try Task.checkCancellation()
             // A symbolic link where the file belongs is not a download (existingFile skips it);
             // remove the link itself, never what it points to.
             if (try? fm.attributesOfItem(atPath: target.path)[.type] as? FileAttributeType) == .typeSymbolicLink {

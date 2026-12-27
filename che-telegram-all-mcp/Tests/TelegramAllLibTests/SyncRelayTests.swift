@@ -243,6 +243,38 @@ final class SyncRelayTests: XCTestCase {
         XCTAssertEqual(backend.finished, [777])
     }
 
+    // spectra-scenario: telegram-sync-process / A request that is cancelled gets no answer / an archive that ends with an error as soon as it is cancelled
+    func testTheConnectionHasEndedBeforeTheRequestIsCancelled() async throws {
+        let isWaiting = DispatchSemaphore(value: 0), clientHasHeard = DispatchSemaphore(value: 0)
+        let held = Held(), request = archive(), place = self.place
+        let relay = SyncRelay { _ in
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { held.continuation = $0; isWaiting.signal() }
+            } onCancel: {
+                // Runs inside `cancel()`, so what `abandon` does after that has not been done yet.
+                held.connectionHadEnded = clientHasHeard.wait(timeout: .now() + 5) == .success
+                held.continuation?.resume(throwing: CancellationError())
+            }
+        }
+        try relay.start(at: place)
+        let asked = Task { () -> SyncRelayClient.Outcome in
+            defer { clientHasHeard.signal() }
+            return await SyncRelayClient.ask(request, at: place)
+        }
+        try await eventually { isWaiting.wait(timeout: .now()) == .success }
+        relay.stopAccepting()
+        relay.abandon()
+        let outcome = await asked.value
+        XCTAssertEqual(outcome, .lost)
+        try await eventually { !relay.isRunning }
+        XCTAssertTrue(held.connectionHadEnded, "an error it ends with could still be sent")
+    }
+
+    private final class Held: @unchecked Sendable {
+        var continuation: CheckedContinuation<String, Error>?
+        var connectionHadEnded = false
+    }
+
     /// Writing to a client that had gone before its connection was accepted would end the process by SIGPIPE.
     func testClientsThatLeaveBeforeTheyAreHeardDoNoHarm() async throws {
         let backend = FakeBackend()

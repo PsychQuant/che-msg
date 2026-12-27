@@ -27,7 +27,7 @@ public struct SyncAgent {
     /// What there is at the place of the property list.
     enum Installed: Equatable {
         case nothing
-        /// Exactly what `install` writes for the executable it names.
+        /// Exactly what `install` writes for the executable it names, by an absolute path.
         case ours(executable: String)
         case foreign
     }
@@ -72,7 +72,7 @@ public struct SyncAgent {
         }
         guard type == .typeRegular, let data = try? Data(contentsOf: file),
               let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let executable = (list["ProgramArguments"] as? [String])?.first,
+              let executable = (list["ProgramArguments"] as? [String])?.first, executable.hasPrefix("/"),
               // Written again in the same way, so that every key and value counts and the layout does not.
               let written = try? PropertyListSerialization.data(fromPropertyList: list, format: .xml, options: 0),
               written == (try? Self.propertyList(executable: executable, log: log.path)) else { return .foreign }
@@ -108,6 +108,8 @@ public struct SyncAgent {
 
         let data = try Self.propertyList(executable: executable, log: log.path)
         let isLoaded = try isLoaded()
+        // Asked again: the login check takes a while, and what is loaded then can belong to the new file.
+        if installed() == .foreign { throw foreignFile() }
         if isLoaded { say("The sync process is already installed: it is unloaded first, and started again below.") }
         say("Writing \(file.path), a launchd user agent that runs \(executable) sync run at every login "
             + "and again whenever it ends. It holds no credential. What the process reports goes to \(log.path).")
@@ -132,6 +134,11 @@ public struct SyncAgent {
         try data.write(to: file, options: .atomic)
         // launchd loads no property list that others can write.
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        try bootstrap()
+    }
+
+    /// Lets launchd start what the property list describes.
+    private func bootstrap() throws {
         let loading = try launchctl(["bootstrap", domain, file.path])
         guard loading.status == 0 else { throw Failure(said(loading)) }
     }
@@ -146,7 +153,8 @@ public struct SyncAgent {
                 : "Its file was removed again, so nothing is installed."
         }
         do {
-            try load(previous)
+            // Written again only when it is no longer there as it was: what failed can have been the writing.
+            if (try? Data(contentsOf: file)) == previous { try bootstrap() } else { try load(previous) }
             return "The agent of the earlier install was put back and loaded again."
         } catch {
             let isBack = (try? Data(contentsOf: file)) == previous

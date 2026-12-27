@@ -1,111 +1,8 @@
 import XCTest
 @testable import TelegramAllLib
 
-/// The launchd user agent of the sync process (PsychQuant/che-msg#62). `launchctl` is a fake, the directory is a
-/// temporary one, and the sleeps take no time: nothing is loaded, unloaded or written where launchd looks.
-final class SyncAgentTests: XCTestCase {
-    /// launchd as the agent sees it: one job, or none, and what happened, in order.
-    private final class FakeLaunchd: @unchecked Sendable {
-        var isLoaded = false
-        /// Seconds the job goes on after `bootout`; nil when it never ends.
-        var endsAfter: TimeInterval? = 0
-        var refusal: String?
-        /// How many bootstraps are refused.
-        var refusals = Int.max
-        var bootstrapCannotStart = false
-        /// Called when a bootstrap is refused.
-        var onRefusal: () -> Void = {}
-        /// What `print` answers instead of whether the job is there.
-        var printStatus: Int32?
-        /// Called when the job ends.
-        var onEnd: () -> Void = {}
-        private(set) var events: [String] = []
-        private var endsIn: TimeInterval?
-
-        func note(_ event: String) { events.append(event) }
-
-        func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
-            switch arguments.first {
-            case "print":
-                if let printStatus { return (printStatus, "Input/output error") }
-                return isLoaded ? (0, "state = running") : (113, "Could not find service")
-            case "bootout":
-                note(arguments.joined(separator: " "))
-                endsIn = endsAfter
-                if endsAfter == 0 { isLoaded = false }
-                return isLoaded ? (36, "Boot-out failed: 36: Operation now in progress") : (0, "")
-            case "bootstrap":
-                note(arguments.joined(separator: " "))
-                if bootstrapCannotStart { throw POSIXError(.ENOENT) }
-                if let refusal, refusals > 0 { refusals -= 1; onRefusal(); return (5, refusal) }
-                isLoaded = true
-                return (0, "")
-            default:
-                XCTFail("launchctl \(arguments)")
-                return (64, "")
-            }
-        }
-
-        func sleep(_ seconds: TimeInterval) {
-            guard let left = endsIn else { return }
-            endsIn = left - seconds
-            if left - seconds <= 0, isLoaded { isLoaded = false; note("ended"); onEnd() }
-        }
-    }
-
-    private struct NotLoggedIn: LocalizedError { var errorDescription: String? { "no login here" } }
-
-    private let launchd = FakeLaunchd()
-    private var directory: URL!
-    private var agents: URL { directory.appendingPathComponent("LaunchAgents") }
-    private var log: URL { directory.appendingPathComponent("sync.log") }
-    private var file: URL { agents.appendingPathComponent(SyncAgent.label + ".plist") }
-    private let executable = "/opt/bin/telegram-all"
-    private var service: String { "gui/501/" + SyncAgent.label }
-
-    override func setUpWithError() throws {
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("sync-agent-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    }
-
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
-
-    private func makeAgent() -> SyncAgent {
-        SyncAgent(directory: agents, log: log, uid: 501, launchctl: { [launchd] in try launchd.run($0) },
-                  sleep: { [launchd] in launchd.sleep($0) }, say: { [launchd, file] line in
-                      launchd.note("says \(FileManager.default.fileExists(atPath: file.path) ? "with" : "without") a file: \(line)")
-                  })
-    }
-
-    private func install(_ path: String? = nil, login: @escaping () async throws -> Void = {}) async throws {
-        try await makeAgent().install(executable: path ?? executable, checkLogin: login)
-    }
-
-    private func write(executable: String) throws -> Data {
-        try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
-        let data = try SyncAgent.propertyList(executable: executable, log: log.path)
-        try data.write(to: file)
-        return data
-    }
-
-    private func program() throws -> [String]? {
-        let list = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: Any]
-        return list?["ProgramArguments"] as? [String]
-    }
-
-    private func assertFails(_ words: [String], _ body: () async throws -> Void, line: UInt = #line) async {
-        do {
-            try await body()
-            XCTFail("expected a failure with \(words)", line: line)
-        } catch {
-            for word in words {
-                XCTAssertTrue(error.localizedDescription.contains(word), error.localizedDescription, line: line)
-            }
-        }
-    }
-
-    private var acts: [String] { launchd.events.filter { !$0.hasPrefix("says") } }
-
+/// Installing and removing the launchd user agent of the sync process (PsychQuant/che-msg#62).
+final class SyncAgentTests: SyncAgentTestCase {
     // MARK: - Property list
 
     // spectra-scenario: telegram-sync-process / Property list / the property list of an installed command
@@ -199,6 +96,18 @@ final class SyncAgentTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), foreign)
     }
 
+    /// The directory cannot be written any more, but the earlier file is still whole.
+    func testAnEarlierAgentThatIsStillThereIsLoadedWithoutWritingIt() async throws {
+        let old = try write(executable: "/opt/old/telegram-all")
+        launchd.isLoaded = true
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: agents.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: agents.path) }
+        await assertFails(["put back and loaded again"]) { try await self.install() }
+        XCTAssertEqual(try Data(contentsOf: file), old)
+        XCTAssertTrue(launchd.isLoaded)
+        XCTAssertEqual(acts, ["bootout \(service)", "bootstrap gui/501 \(file.path)"])
+    }
+
     // spectra-scenario: telegram-sync-process / launchd gives no clear answer / a status that is neither 0 nor 113
     func testNothingIsChangedWhenLaunchdGivesNoClearAnswer() async throws {
         launchd.printStatus = 5
@@ -271,6 +180,7 @@ final class SyncAgentTests: XCTestCase {
             { $0["EnvironmentVariables"] = ["A": "b"] }, { $0["KeepAlive"] = false }, { $0["KeepAlive"] = nil },
             { $0["StandardErrorPath"] = "/elsewhere.log" }, { $0["ProgramArguments"] = [self.executable, "sync", "run", "--x"] },
             { $0["ProgramArguments"] = [String]() }, { $0["Label"] = "other" },
+            { $0["ProgramArguments"] = ["bin/telegram-all", "sync", "run"] },
         ] {
             try change(body)
             XCTAssertEqual(makeAgent().installed(), .foreign, (try? String(contentsOf: file, encoding: .utf8)) ?? "")
@@ -289,6 +199,18 @@ final class SyncAgentTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: file), foreign)
         }
         XCTAssertFalse(acts.contains { $0.hasPrefix("bootstrap") })
+    }
+
+    func testAFileThatAppearsDuringTheLoginCheckLeavesTheAgentRunning() async throws {
+        _ = try write(executable: executable)
+        launchd.isLoaded = true
+        let foreign = Data("not a property list".utf8)
+        await assertFails([file.path, "left as they are"]) {
+            try await self.install(login: { [file] in try foreign.write(to: file) })
+        }
+        XCTAssertEqual(try Data(contentsOf: file), foreign)
+        XCTAssertTrue(launchd.isLoaded)
+        XCTAssertEqual(acts, [])
     }
 
     // MARK: - Uninstall
@@ -323,66 +245,5 @@ final class SyncAgentTests: XCTestCase {
         launchd.endsAfter = nil
         await assertFails(["did not end"]) { try await self.makeAgent().uninstall() }
         XCTAssertEqual(try Data(contentsOf: file), content)
-    }
-
-    // MARK: - Status
-
-    private func state(_ status: SyncProcessState.Status, age: Int64, connection: String? = nil) -> SyncProcessState {
-        SyncProcessState(pid: 4242, status: status, tdlibVersion: "1.8.60", tdlibCommit: "cb863c16", userVersion: 14,
-                         authorizationState: nil, connectionState: connection, unsyncedSeconds: 0, updatingSeconds: 0,
-                         heartbeatAt: 1_800_000_000 - age)
-    }
-
-    private func status(_ state: SyncProcessState?, holder: Int32? = nil) -> String {
-        makeAgent().status(state: state, holder: holder, now: Date(timeIntervalSince1970: 1_800_000_000)).joined(separator: "\n")
-    }
-
-    // spectra-scenario: telegram-sync-process / Status / what status says
-    func testWhatStatusSays() throws {
-        let nothing = status(nil)
-        XCTAssertTrue(nothing.contains("agent: not installed") && nothing.contains("no state file"), nothing)
-
-        let program = directory.appendingPathComponent("telegram-all").path
-        try Data().write(to: URL(fileURLWithPath: program))
-        _ = try write(executable: program)
-        let unloaded = status(state(.needsLogin, age: 3))
-        for part in ["installed, not loaded", "a login is needed", "telegram-all auth-phone", log.path] {
-            XCTAssertTrue(unloaded.contains(part), unloaded)
-        }
-
-        launchd.isLoaded = true
-        let running = status(state(.syncing, age: 3, connection: "connectionStateReady"), holder: 4242)
-        for part in ["installed, loaded", program, "syncing", "3 s", "connectionStateReady", "TDLib: held by the sync process (PID 4242)"] {
-            XCTAssertTrue(running.contains(part), running)
-        }
-        XCTAssertFalse(running.contains("does not seem to run") || running.contains("no longer"), running)
-        let silent = status(state(.syncing, age: 400, connection: "connectionStateReady"))
-        XCTAssertTrue(silent.contains("installed") && silent.contains("does not seem to run") && silent.contains("400 s"), silent)
-        XCTAssertEqual(acts, [], "status only looks")
-        XCTAssertEqual(launchd.events, [], "and says nothing but its answer")
-    }
-
-    // spectra-scenario: telegram-sync-process / Status while the sync process waits / who holds TDLib and whether launchd runs the agent
-    func testStatusSaysTheOtherThingsAUserHasToKnow() throws {
-        launchd.isLoaded = true
-        for last in [nil, state(.syncing, age: 400), state(.needsLogin, age: 400), state(.stopped, age: 3)] {
-            let waiting = status(last, holder: 5151)
-            XCTAssertTrue(waiting.contains("sync process: waiting until process 5151 has released TDLib"), waiting)
-            XCTAssertTrue(waiting.contains("held by process 5151"), waiting)
-        }
-        // The login wait has no heartbeats.
-        XCTAssertTrue(status(state(.needsLogin, age: 299)).contains("a login is needed"))
-        XCTAssertTrue(status(state(.needsLogin, age: 361)).contains("does not seem to run"))
-        launchd.isLoaded = false
-        XCTAssertFalse(status(state(.stopped, age: 3), holder: 5151).contains("waiting"), "nobody runs it")
-        let stopped = status(state(.stopped, age: 400))
-        XCTAssertTrue(stopped.contains("stopped") && !stopped.contains("does not seem to run"), stopped)
-
-        launchd.isLoaded = true
-        XCTAssertTrue(status(nil).contains("telegram-all sync uninstall"), "a loaded job without a file")
-        _ = try write(executable: directory.appendingPathComponent("gone").path)
-        XCTAssertTrue(status(nil).contains("no longer there"), status(nil))
-        try Data("x".utf8).write(to: file)
-        XCTAssertTrue(status(nil).contains("did not write"), status(nil))
     }
 }

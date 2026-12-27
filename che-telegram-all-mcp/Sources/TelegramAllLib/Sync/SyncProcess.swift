@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// TDLib as the sync process uses it.
 public protocol SyncClient: TDLibClosable {
@@ -158,8 +159,10 @@ public final class SyncProcess<Client: SyncClient> {
     // MARK: - Requests of other processes
 
     /// Listens on the socket, if it does not yet. Without the socket the process is as useful as before, so a
-    /// failure is only said, and the next heartbeat tries again.
+    /// failure is only said, and the next heartbeat tries again. It also tries again while a request still runs that
+    /// was taken before TDLib stopped being authorized for a moment.
     private func serve(_ client: Client) {
+        if relay?.hasEnded == true { relay = nil }
         guard relay == nil, let archive else { return }
         nonisolated(unsafe) let client = client
         let relay = SyncRelay { try await archive(client, $0) }
@@ -173,7 +176,7 @@ public final class SyncProcess<Client: SyncClient> {
     }
 
     /// Takes no more requests, gives the one that runs `requestGrace` seconds, closes TDLib, writes `status` and
-    /// only then releases the lock. Does nothing without the lock.
+    /// only then releases the lock. Told to end before that, it writes `stopped`. Does nothing without the lock.
     ///
     /// Returns false when TDLib does not close, or a request goes on that could still write files. The lock is then
     /// kept, and only the end of the process frees it.
@@ -188,16 +191,23 @@ public final class SyncProcess<Client: SyncClient> {
         }
         // This task waits for `shutdown`, so nothing else uses the process meanwhile.
         nonisolated(unsafe) let process = self
-        await lifecycle.shutdown {
-            if let relay {
-                await Self.wait(Self.requestEnd, for: relay, clock)
-                guard !relay.isRunning else {
-                    process.say("request", "the archive of another session did not end")
-                    return false
+        // The step before the release runs in a task of the lifecycle, which is not the one that is cancelled.
+        let isToldToEnd = OSAllocatedUnfairLock(initialState: false)
+        await withTaskCancellationHandler {
+            await lifecycle.shutdown {
+                if let relay {
+                    await Self.wait(Self.requestEnd, for: relay, clock)
+                    guard !relay.isRunning else {
+                        process.say("request", "the archive of another session did not end")
+                        return false
+                    }
                 }
+                let ends = isToldToEnd.withLock { $0 }
+                process.write(ends ? .stopped : status, authorization: ends ? nil : authorization)
+                return true
             }
-            process.write(status, authorization: authorization)
-            return true
+        } onCancel: {
+            isToldToEnd.withLock { $0 = true }
         }
         guard await lifecycle.isOpen else { return true }
         write(.stopped, authorization: nil)
@@ -214,13 +224,14 @@ public final class SyncProcess<Client: SyncClient> {
 
     // MARK: - State file
 
-    /// Only ever called while this process holds the lock, so the file always names the last process that did.
+    /// Only ever called while this process holds the lock, so the file always names the last process that did. Only
+    /// `syncing` comes with a connection state: with the others TDLib is closed, or about to be.
     private func write(_ status: SyncProcessState.Status, authorization: TDLibClient.AuthState?) {
         let sync = syncState.snapshot
         let state = SyncProcessState(pid: pid, status: status, tdlibVersion: tdlib.version, tdlibCommit: tdlib.commit,
                                      userVersion: userVersion, authorizationState: authorization?.rawValue,
-                                     connectionState: sync.connectionState, unsyncedSeconds: sync.unsyncedSeconds,
-                                     updatingSeconds: sync.updatingSeconds,
+                                     connectionState: status == .syncing ? sync.connectionState : nil,
+                                     unsyncedSeconds: sync.unsyncedSeconds, updatingSeconds: sync.updatingSeconds,
                                      heartbeatAt: Int64(clock.date().timeIntervalSince1970.rounded(.down)))
         do {
             try SyncStateFile(cacheDirectory: cacheDirectory).write(state)

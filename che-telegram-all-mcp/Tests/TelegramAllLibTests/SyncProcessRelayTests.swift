@@ -184,6 +184,37 @@ final class SyncProcessRelayTests: XCTestCase {
         XCTAssertEqual(answered, .answered(.result("archive 777")))
     }
 
+    // spectra-scenario: telegram-sync-process / TDLib is authorized again without having closed / the request of before still runs
+    func testTheSocketIsThereAgainWhenTDLibIsAuthorizedAgain() async throws {
+        let world = try world()
+        world.backend.hold(777)
+        var running: Task<SyncRelayClient.Outcome, Never>?, next: Task<SyncRelayClient.Outcome, Never>?
+        world.onSleep = { world in
+            if running == nil {
+                running = world.ask(777)
+                try await eventually { world.backend.started == [777] }
+                world.client.state = .waitingForParameters
+            } else if world.client.state == .waitingForParameters {
+                XCTAssertFalse(world.socketIsThere)
+                world.client.state = .ready
+            } else if world.backend.ended.isEmpty {
+                XCTAssertFalse(world.socketIsThere, "the request of before still runs")
+                world.backend.release(777)
+                _ = await running?.value
+            } else if next == nil, world.socketIsThere || world.uptime > 60 {
+                next = world.ask(888)
+                _ = await next?.value
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        let closed = await world.start().value
+        XCTAssertTrue(closed)
+        let first = await running?.value, second = await next?.value
+        XCTAssertEqual(first, .answered(.result("archive 777")))
+        XCTAssertEqual(second, .answered(.result("archive 888")))
+        XCTAssertEqual(world.backend.mostAtOnce, 1)
+    }
+
     /// Without a login there is nothing to archive with, and a session has to be able to log in.
     func testTheSocketIsThereOnlyWhileTDLibIsLoggedIn() async throws {
         let world = try world()

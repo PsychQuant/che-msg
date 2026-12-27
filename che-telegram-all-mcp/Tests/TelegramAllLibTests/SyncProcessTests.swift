@@ -29,6 +29,8 @@ final class SyncProcessTests: XCTestCase {
         var opened: [TimeInterval] = []
         var log: [String] = []
         var userVersionReads = 0
+        /// Whether the client says that it has closed, which the state file must not depend on.
+        var recordsClose = true
         /// The clients handed out, one per open; an error to throw is a client that is nil.
         var clients: [FakeTDLib?] = []
         /// What TDLib reports as soon as it is open.
@@ -64,7 +66,7 @@ final class SyncProcessTests: XCTestCase {
                 self.syncState.tdlibOpened()
                 if let state = self.firstConnectionState { self.syncState.record(state) }
                 let onClose = client.onClose
-                client.onClose = { onClose(); if client.closes { self.syncState.tdlibClosed() } }
+                client.onClose = { onClose(); if client.closes, self.recordsClose { self.syncState.tdlibClosed() } }
                 return client
             })
         }
@@ -239,7 +241,39 @@ final class SyncProcessTests: XCTestCase {
         XCTAssertTrue(SyncFixture.lockIsFree(in: world.cache))
     }
 
+    // spectra-scenario: telegram-sync-process / The last record before the lock is released / a connection that was up
+    func testTheLastRecordHasNoConnectionState() async throws {
+        for (state, status) in [(TDLibClient.AuthState.ready, SyncProcessState.Status.stopped), (.waitingForPhoneNumber, .needsLogin)] {
+            let world = try world(FakeTDLib(state))
+            world.firstConnectionState = "connectionStateReady"
+            world.recordsClose = false
+            _ = await world.run(for: 5)
+            XCTAssertEqual(world.file.read()?.status, status)
+            XCTAssertNil(world.file.read()?.connectionState, "TDLib is closed")
+        }
+    }
+
     // MARK: - The end
+
+    func testAnEndDuringTheCloseForALoginIsRecordedAsStopped() async throws {
+        let loggedOut = FakeTDLib(.waitingForPhoneNumber)
+        let world = try world(loggedOut)
+        world.endAt = 1000
+        let process = world.process()
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let task = Task {
+            for await _ in gate {}
+            return await process.run()
+        }
+        loggedOut.onClose = { task.cancel() }
+        open.finish()
+        let closed = await task.value
+        XCTAssertTrue(closed)
+        XCTAssertEqual(world.opened, [0])
+        XCTAssertEqual(world.file.read()?.status, .stopped, "it does not try again")
+        XCTAssertNil(world.file.read()?.authorizationState)
+        XCTAssertTrue(SyncFixture.lockIsFree(in: world.cache))
+    }
 
     // spectra-scenario: telegram-sync-process / Ended while TDLib is open / a clean end and a close that hangs
     func testItEndsWithTDLibClosed() async throws {

@@ -36,6 +36,8 @@ final class SyncRelay: @unchecked Sendable {
 
     /// Whether a request runs or its answer is being sent.
     var isRunning: Bool { lock.withLock { isWorking } }
+    /// Whether it takes no more requests and none runs.
+    var hasEnded: Bool { lock.withLock { hasStopped && !isWorking } }
     var waitingCount: Int { lock.withLock { waiting.count } }
 
     func start(at socket: SyncSocket) throws {
@@ -68,11 +70,12 @@ final class SyncRelay: @unchecked Sendable {
         for (_, client) in refused { Self.send(Self.releasing, to: client) }
     }
 
-    /// Cancels the request that runs and ends the connection of its client, which then knows that no answer comes.
+    /// Ends the connection of the client whose request runs, which then knows that no answer comes, and cancels the
+    /// request. In this order, so that the error a cancelled request ends with cannot be sent as its answer.
     func abandon() {
         let (worker, client) = lock.withLock { (self.worker, served) }
-        worker?.cancel()
         if let client { shutdown(client.descriptor, SHUT_RDWR) }
+        worker?.cancel()
     }
 
     private static let releasing = SyncAnswer.refused("the sync process is releasing TDLib")
