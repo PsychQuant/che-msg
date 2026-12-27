@@ -10,6 +10,10 @@
 ### Changed
 - **Behavior change:** `send_document`, `send_photo` and `telegram-all send --file` refuse more places that hold credentials ([#131](https://github.com/PsychQuant/che-msg/issues/131)): all of `~/.config` (only `~/.config/gh` before) and the browser data directories `~/Library/Cookies`, `~/Library/Safari`, `~/Library/Containers/com.apple.Safari` and, in `~/Library/Application Support`, `Google/Chrome`, `Firefox`, `BraveSoftware`, `Microsoft Edge`, `Arc`, `Chromium`, `Vivaldi` and `com.operasoftware.Opera`, with the reason `in a protected directory`; and `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc` and any file named `.env` or `.env.*`, wherever it is, with the new reason `protected file`. A symbolic link to one of them is refused too. As before, if any path is refused nothing is sent. The list is closed: a place that is not on it, such as the data of another browser or of a beta version, is not refused. For library users, `SendFileRejection` has a new case, `protectedFile`; a `switch` over it without a `default` needs it.
 
+### Fixed
+
+- A Keychain diagnostic (a lookup that timed out, failed or could not be read) written to a standard error that cannot be written, such as `2</dev/null` or a closed descriptor, is lost instead of ending the MCP server with an exception Swift cannot catch; the credential counts as not stored, as before ([#176](https://github.com/PsychQuant/che-msg/issues/176)).
+
 ## [0.11.0] - 2026-12-26
 
 ### Added

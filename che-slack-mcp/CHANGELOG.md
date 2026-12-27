@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A pacing warning (a `SLACK_MCP_MIN_INTERVAL_MS` or `SLACK_MCP_MAX_CONCURRENCY` value that is ignored) or a `slack-all` error message written to a standard error that cannot be written, such as `2</dev/null`, a closed descriptor or a pipe whose reader has gone, is lost instead of ending the process with an exception Swift cannot catch or a signal: the server goes on with the default, and `slack-all` still exits 1 ([#176](https://github.com/PsychQuant/che-msg/issues/176)).
+
 ## [0.11.0] - 2026-12-26
 
 ### Added
