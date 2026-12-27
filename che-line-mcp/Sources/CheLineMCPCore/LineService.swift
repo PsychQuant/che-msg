@@ -218,7 +218,15 @@ private struct ToolFailure: Encodable {
         case "chat_ambiguous":
             type = "target_unavailable"
             reason = code
-            message = "有兩個以上的聊天室可能是這個名稱，或與目前開著的聊天室分不開，沒有切換。請在 LINE 裡把其中一個改名，再試一次。"
+            message = "要下載的聊天室名稱不是唯一的：有兩個以上的聊天室可能是這個名稱，沒有切換。請在 LINE 裡把其中一個改名，再試一次。"
+        case "open_chat_ambiguous":
+            type = "target_unavailable"
+            reason = "chat_ambiguous"
+            message = "目前開著的聊天室名稱不是唯一的：另有聊天室可能是同一個名稱，切換後不一定回得來，所以沒有切換。請在 LINE 裡把目前開著的聊天室改名，再試一次。"
+        case "chat_shares_open_row":
+            type = "target_unavailable"
+            reason = "chat_ambiguous"
+            message = "清單裡只有一列可能是要下載的聊天室，而它也可能是目前開著的聊天室，分不出是哪一個，沒有切換。請確認要下載的名稱一字不差；名稱沒錯時，請在 LINE 裡把目前開著的聊天室改名，再試一次。"
         case "other_chat_opened":
             type = "target_unavailable"
             reason = code
