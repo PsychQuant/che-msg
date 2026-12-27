@@ -17,6 +17,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  # che-line-mcp needs the SDK of macOS 27.3, which is not in the default Xcode of this image.
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 concurrency:
   # A newer push to a pull request replaces its run; every run on main ends.
   group: tests-${{ github.event.pull_request.number || github.run_id }}
@@ -24,7 +27,7 @@ concurrency:
 jobs:
   swift:
     name: ${{ matrix.package }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     strategy:
       fail-fast: false   # the other packages still finish
@@ -41,7 +44,7 @@ jobs:
         run: swift test --skip-build --skip E2ETests --package-path ${{ matrix.package }}
   scripts:
     name: plugin and release scripts
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
