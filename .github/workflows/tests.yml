@@ -64,10 +64,10 @@ jobs:
           echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
       - name: Test
         run: |
-          failed=0
+          failed=0   # /bin/bash: 3.2, the one every Mac has
           for t in tests/*/test-*.sh; do
             echo "::group::$t"
-            if /bin/bash "$t"; then   # 3.2, the one every Mac has echo "::endgroup::"; echo "pass $t"
+            if /bin/bash "$t"; then echo "::endgroup::"; echo "pass $t"
             else echo "::endgroup::"; echo "::error::$t failed"; failed=1; fi
           done
           exit "$failed"
