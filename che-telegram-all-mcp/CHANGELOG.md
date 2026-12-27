@@ -14,6 +14,7 @@
 ### Fixed
 
 - `create_group` says that the group exists when it was created but could not be read back, for example because the session is closing ([#172](https://github.com/PsychQuant/che-msg/issues/172)). The answer is then a success with the chat `id` and a `note` with the reason. Before, it was the error of the second request, and calling again created a second group.
+- A Keychain diagnostic (a lookup that timed out, failed or could not be read) written to a standard error that cannot be written, such as `2</dev/null` or a closed descriptor, is lost instead of ending the MCP server with an exception Swift cannot catch; the credential counts as not stored, as before ([#176](https://github.com/PsychQuant/che-msg/issues/176)).
 
 ## [0.11.0] - 2026-12-26
 
