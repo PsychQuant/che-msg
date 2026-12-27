@@ -80,24 +80,16 @@ final class AXChatNavigator: ChatNavigator {
         return rows
     }
 
-    private func cell(in rows: [AXUIElement], title: String) throws -> AXUIElement {
-        let button = try ChatControls.live.namedCell(rows, title: title).cell
-        try requirePress(button)
-        return button
-    }
-
     private func requirePress(_ button: AXUIElement) throws {
         guard ui.belongsToLine(button), AX.flag(button, kAXEnabledAttribute),
               AX.actions(button).contains(kAXPressAction) else { throw ReadFailure("press_required") }
     }
 
     func validatePair(original: String, target: String) throws {
-        let candidates = try rows()
-        let first = try cell(in: candidates, title: original)
-        let second = try cell(in: candidates, title: target)
-        guard !AX.same(first, second) else { throw ReadFailure("chat_ambiguous") }
-        originalCell = first
-        targetCell = second
+        let cells = try ChatControls.live.pairedCells(
+            rows(), original: original, target: target, same: { AX.same($0, $1) }, requirePress: requirePress)
+        originalCell = cells.original
+        targetCell = cells.target
         originalName = original
     }
 

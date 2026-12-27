@@ -89,6 +89,36 @@ struct DownloadServiceTests {
         #expect(answer["message"]?.stringValue?.contains(hint) == true)
     }
 
+    private func ambiguityMessage(_ code: String) async throws -> String {
+        let service = LineService(exports: ExportReader(root: URL(fileURLWithPath: "/unused")),
+                                  download: { _ in throw ReadFailure(code) })
+        let result = try await service.call("download_chat_history", arguments: ["chat_title": "讀書會"])
+        let answer = try #require(result.structuredContent?.objectValue)
+        #expect(result.isError == true && answer["type"] == "target_unavailable" && answer["reason"] == "chat_ambiguous")
+        #expect(!String(describing: result).contains("讀書會"))
+        return try #require(answer["message"]?.stringValue)
+    }
+
+    // spectra-scenario: line-ax-export / A name is not unique / Which chat to rename
+    @Test func theRequestedNameIsNotUnique() async throws {
+        let message = try await ambiguityMessage("chat_ambiguous")
+        #expect(message.contains("要下載的聊天室名稱不是唯一的") && message.contains("把其中一個改名"))
+        #expect(!message.contains("目前開著"))
+    }
+
+    // spectra-scenario: line-ax-export / A name is not unique / Which chat to rename
+    @Test func theNameOfTheOpenChatIsNotUnique() async throws {
+        let message = try await ambiguityMessage("open_chat_ambiguous")
+        #expect(message.contains("目前開著的聊天室名稱不是唯一的") && message.contains("把目前開著的聊天室改名"))
+        #expect(!message.contains("要下載"))
+    }
+
+    // spectra-scenario: line-ax-export / A name is not unique / Which chat to rename
+    @Test func oneRowFitsBothNames() async throws {
+        let message = try await ambiguityMessage("chat_shares_open_row")
+        #expect(message.contains("要下載的名稱一字不差") && message.contains("把目前開著的聊天室改名"))
+    }
+
     @Test func targetIsExactAndNotReflectedToTheCaller() async throws {
         let service = LineService(exports: ExportReader(root: URL(fileURLWithPath: "/unused")), download: { title in
             #expect(title == "讀書會")

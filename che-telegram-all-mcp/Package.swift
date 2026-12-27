@@ -45,7 +45,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "CheTelegramAllMCP",
-            dependencies: ["CheTelegramAllMCPCore"],
+            dependencies: ["CheTelegramAllMCPCore", "TelegramAllLib"],
             path: "Sources/CheTelegramAllMCP"
         ),
         .executableTarget(

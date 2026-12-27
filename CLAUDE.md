@@ -40,8 +40,9 @@ Changes can be parked（暫存）— temporarily moved out of `openspec/changes/
 | `plugins/che-telegram-mcp` | Claude Code plugin：包上面兩個 Telegram MCP server（wrapper 從本 repo 的 release 下載 binary） | bash wrapper + skills |
 | `plugins/che-slack-mcp` | Claude Code plugin：包 `CheSlackMCP`（server 名 `slack`；wrapper 從本 repo 的 release 下載 binary，不讀也不 export 憑證） | bash wrapper |
 | `plugins/che-archive-lines` | Claude Code plugin：LINE macOS「儲存聊天」自動化 | bash + cliclick |
-| `.claude-plugin/marketplace.json` | marketplace `che-msg`，用相對路徑列出上面三個 plugin | — |
-| `tests/` | 三個 plugin 的結構、wrapper、設定檔測試（`tests/che-telegram-mcp/`、`tests/che-slack-mcp/`、`tests/che-archive-lines/`）；`tests/release/` 是發布腳本的測試，`tests/frontmatter-subset-fuzz/` 比對兩種 YAML 解析器，`tests/lib/` 是共用 helper | bash + python3 |
+| `plugins/che-archive-instagram` | Claude Code plugin：把 Safari 裡一段 Instagram 對話存成 Markdown。頁面腳本是 JavaScript，經 `safari-browser js` 執行；其餘在 `instagram-archive/`（從原始碼建置，沒有 binary release）。只在合成頁面上測過（#129） | Swift + JavaScript + bash |
+| `.claude-plugin/marketplace.json` | marketplace `che-msg`，用相對路徑列出上面的 plugin（加上 `plugins/che-line-mcp`） | — |
+| `tests/` | plugin 的結構、wrapper、設定檔測試（`tests/che-telegram-mcp/`、`tests/che-slack-mcp/`、`tests/che-archive-lines/`、`tests/che-archive-instagram/`）；`tests/release/` 是發布腳本的測試，`tests/frontmatter-subset-fuzz/` 比對兩種 YAML 解析器，`tests/lib/` 是共用 helper | bash + python3 |
 | `scripts/release/` | 發布腳本：版號一致性檢查、universal build、簽章與 notarize、打包（#40） | bash |
 | `Makefile` | 發布入口：`check-build-versions`、`sign-check`、`release-signed`、`check-sha256`、`release-status`、`check-pins`、`check-versions`、`test-release`；`make help` 列出每個目標做什麼 | make |
 | `RELEASING.md` | 發布 binary 的步驟與順序；只寫在那裡，這份檔案不重述 | — |
@@ -80,7 +81,7 @@ Telegram 的兩個 MCP 都拆為三層，共用一個底層 library：
 
 ## Claude Code plugins
 
-che-telegram-mcp 與 che-archive-lines 原本在 PsychQuant/psychquant-claude-plugins，`06d073e` 時原樣搬進來（#42）。舊歷史留在那個 repo。che-slack-mcp 從一開始就在這裡（#99）。
+che-telegram-mcp 與 che-archive-lines 原本在 PsychQuant/psychquant-claude-plugins，`06d073e` 時原樣搬進來（#42）。舊歷史留在那個 repo。che-slack-mcp 與 che-archive-instagram 從一開始就在這裡（#99、#129）。
 
 - 安裝：`claude plugin marketplace add PsychQuant/che-msg`，再 `claude plugin install <plugin>@che-msg`
 - 改版：`plugins/<name>/.claude-plugin/plugin.json` 與 `.claude-plugin/marketplace.json` 的 `version` 一起改，CHANGELOG 同步；che-telegram-mcp 還要改 README 的 "Plugin version"，CHANGELOG 的 `## [P]` 段要寫出它 pin 的 binary 版本（`check-versions.sh` 會查，見 `RELEASING.md`）。che-slack-mcp 的 plugin 版號獨立，`check-versions.sh` 只查 plugin.json 與 marketplace 一致（#114）
@@ -134,6 +135,12 @@ slack-mcp 的測試全部離線（假的傳輸層、暫存 keychain 檔案、合
 cd che-slack-mcp && swift test
 ```
 
+che-archive-instagram 的測試也全部離線：頁面腳本在 JavaScriptCore 裡的合成頁面上執行，`safari-browser` 是假的，不開瀏覽器：
+
+```bash
+swift test --package-path plugins/che-archive-instagram/instagram-archive
+```
+
 line-mcp 的測試不操作 LINE；需要 macOS 27.3 的 SDK：
 
 ```bash
@@ -143,8 +150,8 @@ cd che-line-mcp && swift test
 Plugin 測試（repo 根目錄執行，需要 python3 + PyYAML；全部用 scratch 目錄與 stub，不會點擊滑鼠、不會碰真的 TDLib lock）：
 
 ```bash
-for t in tests/che-telegram-mcp/*.sh tests/che-slack-mcp/*.sh tests/che-archive-lines/*.sh; do bash "$t" >/dev/null || echo "FAIL: $t"; done
-claude plugin validate . && claude plugin validate plugins/che-telegram-mcp && claude plugin validate plugins/che-slack-mcp && claude plugin validate plugins/che-archive-lines
+for t in tests/che-telegram-mcp/*.sh tests/che-slack-mcp/*.sh tests/che-archive-lines/*.sh tests/che-archive-instagram/*.sh; do bash "$t" >/dev/null || echo "FAIL: $t"; done
+claude plugin validate . && claude plugin validate plugins/che-telegram-mcp && claude plugin validate plugins/che-slack-mcp && claude plugin validate plugins/che-archive-lines && claude plugin validate plugins/che-archive-instagram
 bash tests/frontmatter-subset-fuzz/run.sh   # 另需 bun：比對 PyYAML 與 Bun.YAML 對 frontmatter 的讀法
 ```
 

@@ -58,6 +58,26 @@ extension ChatControls {
         return (one.cell, one.labels[0])
     }
 
+    /// The cells of the open chat `original`, for the way back, and of the
+    /// chat `target`. Each refusal has its own code: the user has to know
+    /// which of the two chats to rename. `requirePress` throws for a cell that
+    /// cannot be pressed; the open chat's is asked first, before the target
+    /// is looked for.
+    func pairedCells(_ rows: [Node], original: String, target: String, same: (Node, Node) -> Bool,
+                     requirePress: (Node) throws -> Void) throws -> (original: Node, target: Node) {
+        let first: Node
+        do {
+            first = try namedCell(rows, title: original).cell
+        } catch let failure as ReadFailure where failure.reason == "chat_ambiguous" {
+            throw ReadFailure("open_chat_ambiguous")
+        }
+        try requirePress(first)
+        let second = try namedCell(rows, title: target).cell
+        try requirePress(second)
+        guard !same(first, second) else { throw ReadFailure("chat_shares_open_row") }
+        return (first, second)
+    }
+
     /// The title now of `cell`, which `namedCell` found for `title` before.
     /// A message that came in since may hold anything, a member count too,
     /// so the title only has to start with the name; the header confirms.

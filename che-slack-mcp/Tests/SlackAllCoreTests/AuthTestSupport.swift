@@ -58,12 +58,15 @@ final class ScratchLock: Sendable {
     func lock(timeout: TimeInterval) -> SlackIndexLock { SlackIndexLock(file: file, timeout: timeout) }
 
     /// Whether nobody holds the lock now: tried on the file itself, and
-    /// given up at once.
+    /// given up at once, by unlocking: closing leaves the lock with the copy
+    /// a child process has until its `exec`.
     var isFree: Bool {
         let descriptor = open(file.path, O_RDWR | O_CLOEXEC)
         guard descriptor >= 0 else { return errno == ENOENT }
         defer { close(descriptor) }
-        return flock(descriptor, LOCK_EX | LOCK_NB) == 0
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { return false }
+        flock(descriptor, LOCK_UN)
+        return true
     }
 }
 

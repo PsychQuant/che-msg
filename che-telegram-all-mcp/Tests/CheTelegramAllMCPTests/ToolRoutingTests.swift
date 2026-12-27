@@ -31,6 +31,7 @@ final class ToolRoutingTests: XCTestCase {
         func getChatHistory(chatId: Int64, limit: Int, fromMessageId: Int64, maxMessages: Int?,
                             sinceDate: Date?, untilDate: Date?) throws -> LocalTDLibReader.Result { try answer("get_chat_history") }
         func searchMessages(chatId: Int64, query: String, limit: Int) throws -> LocalTDLibReader.Result { try answer("search_messages") }
+        func getChat(chatId: Int64) throws -> LocalTDLibReader.Result { try answer("getChat \(chatId)") }
         func senderContext(chatId: Int64, userIds: [Int64], chatIds: [Int64]) throws -> SenderContext {
             calls.append("senderContext \(chatId) \(userIds) \(chatIds)")
             if let error { throw error }
@@ -69,7 +70,8 @@ final class ToolRoutingTests: XCTestCase {
 
     private func makeServer(reader: LocalCacheReading? = nil, exportRoot: String? = nil) async throws -> CheTelegramAllMCPServer {
         try await CheTelegramAllMCPServer(lock: TDLibProcessLock(cacheDirectory: cache, pid: getpid()),
-                                          idleTimeout: 600, reader: reader ?? self.reader, exportRoot: exportRoot)
+                                          idleTimeout: 600, reader: reader ?? self.reader,
+                                          chatCache: ChatCacheStore(root: cache.appendingPathComponent(".che-msg")), exportRoot: exportRoot)
     }
 
     /// Arguments that pass each tool's argument checks.
@@ -351,6 +353,7 @@ final class ToolRoutingTests: XCTestCase {
         let opens = OpenCounter()
         let server = try await CheTelegramAllMCPServer(
             lock: TDLibProcessLock(cacheDirectory: cache, pid: getpid()), idleTimeout: 600, reader: reader,
+            chatCache: ChatCacheStore(root: cache.appendingPathComponent(".che-msg")),
             openTDLib: { await opens.increment(); throw NotOpened() })
         let bad = await server.handleToolCall(name: "get_chat_history", arguments: [:])
         XCTAssertEqual(texts(bad), ["Error: chat_id is required"])

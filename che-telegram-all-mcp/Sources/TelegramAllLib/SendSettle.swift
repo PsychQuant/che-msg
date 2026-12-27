@@ -15,6 +15,25 @@ public enum SendState: Equatable, Sendable {
         case .messageSendingStateFailed(let failed): self = .failed(code: failed.error.code, message: failed.error.message)
         }
     }
+
+    /// The `sending_state` of a message object (#181): nil once the message is sent.
+    public var label: String? {
+        switch self {
+        case .sent: return nil
+        case .pending: return Self.pendingLabel
+        case .failed: return Self.failedLabel
+        }
+    }
+
+    static let pendingLabel = "pending"
+    static let failedLabel = "failed"
+}
+
+extension ResendableMessage {
+    init?(_ message: Message) {
+        guard case .messageSendingStateFailed(let failed)? = message.sendingState else { return nil }
+        self.init(messageId: message.id, canRetry: failed.canRetry, retryAfter: failed.retryAfter)
+    }
 }
 
 /// A text message that did not reach Telegram for a reason other than a TDLib
@@ -66,6 +85,7 @@ public enum SendSettle {
     /// deleted → `SendResultError.deletedBeforeSent` is thrown.
     public static func respond(_ message: [String: Any], outcome: SendOutcome) throws -> [String: Any] {
         var answer = message
+        answer["sending_state"] = nil   // as TDLib created it; `status` tells the result
         switch outcome {
         case .sent(let id):
             answer["id"] = id

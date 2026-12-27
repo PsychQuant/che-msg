@@ -218,7 +218,7 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 |------|-------------|
 | `get_chats` | List recent conversations |
 | `get_chat` | Get details about a chat |
-| `search_chats` | Search chats by [name or username](#how-search_chats-matches) |
+| `search_chats` | Search chats by [name or username](#how-search_chats-matches), and by [aliases](#aliases-and-the-last-read-mark) kept from earlier searches (`remember_as` adds one) |
 
 #### How search_chats matches
 
@@ -227,17 +227,49 @@ A chat matches when its title, or an active username of the chat or of the perso
 - **In TDLib mode** TDLib searches first, by its own rules. Only when it finds nothing does the server apply the rule above, to the private and secret chats among the first 500 chats of the main list and of the archive; groups and channels are not added there, so type their titles as they are written. It asks TDLib for each of those chats and its user, so a search that finds nothing takes longer, and TDLib loads a list it does not have yet from Telegram. This part therefore ends after 15 seconds; when it could not finish, because of the time or an error, the answer has the chats found until then and an extra text item starting `search: incomplete` with the reason. A query of only spaces gets TDLib's own answer.
 - **From the local cache** the rule applies to every chat the cache knows, groups and channels included, and a query that is empty or only spaces lists the main chat list. A record whose username part the reader cannot decode is still compared by title and name, and is counted under `undecodable records` in the `source: local-cache` item: when that number is not 0, a search by username can miss a chat.
 
+#### Aliases and the last-read mark
+
+The server keeps a small cache on this Mac, so that a name Telegram cannot match and "what is new since last time" do not need repeated searches ([#100](https://github.com/PsychQuant/che-msg/issues/100)). It holds names, chat ids, chat titles and message ids, never the text of messages.
+
+**Aliases.** When `search_chats` is sure to have found exactly one chat, it records the query as an alias of that chat. With `remember_as` it records that name too, for one that no search can find, such as a nickname or a handle on another site:
+
+```
+search_chats(query: "Mira Lune", remember_as: "mira-codes")   → chat 777, and an item "cache: remembered"
+search_chats(query: "mira-codes")                             → chat 777, and an item "cache: alias"
+```
+
+- An alias is used only when the search itself finds nothing. The answer then has the chat with its current title, and an item starting `cache: alias` with the title at the time it was recorded and whether it has changed since: check that it is the person you mean.
+- Nothing is recorded when the search finds no chat or several (two people with the same name, for example), with `limit: 1`, for a blank query, or when other chats may have been missed: the search was incomplete, TDLib was not synced with Telegram, or records of the local cache could not be read. With `remember_as` an item starting `cache: not-remembered` gives the reason.
+- An alias moves to another chat only when you ask for it with `remember_as`, since anyone can take a name on Telegram. When a search finds one chat and the alias names another, the answer has the chat it found and an item starting `cache: conflicting-alias` with both ids, which says whether the alias was kept with `remember_as` or recorded by an earlier search.
+- Letter case, spaces and full-width letters do not matter in an alias; the order of the words does.
+
+**The last-read mark.** `get_chat_history` with `since_last_read: true` returns only the messages newer than the chat's mark, at most `max_messages` or `limit` of them, and moves the mark up to the newest message returned. An item starting `cache: last-read` gives the mark before the call and whether it moved. Without a mark, the call returns the newest messages and sets the first mark, the point you start from; it does not say that older messages exist. It stays where it is, so that no message is skipped, when
+
+- more new messages exist than the call asked for, or another call moved the mark in the meantime (`incomplete`): call again, with a larger `max_messages` in the first case;
+- another process holds TDLib and the answer comes from its local cache (`local-cache`);
+- TDLib was not synced with Telegram while the messages were fetched (`not-synced`).
+
+One call reads at most 10,000 messages. To get past a larger backlog, or to start again from now, call with `allow_gap: true` as well: the mark moves to the newest message returned, and the item says which messages were left out and how to read them with `from_message_id`.
+
+The mark records what the server returned, not what arrived: when the connection ends just after the mark moved, those messages count as read. Read them with `from_message_id` or `since_date`.
+
+The mark is separate from Telegram's own read state, and every session of the account on this Mac shares it: what one session has read this way is not new for another. Edits and deletions of messages before the mark are not reported. `since_last_read` cannot be combined with `from_message_id`, `since_date` or `until_date`; without it `get_chat_history` neither reads nor moves the mark.
+
+**Where it is.** `~/.che-msg/telegram/<user id>/`, with `aliases.json` and `last-read.json`, one directory for each account. Directories have mode 0700 and files 0600, and access control entries (`ls -le`) are removed from them, also those they inherit. A `.gitignore` that ignores everything is written to `~/.che-msg` when there is none, which keeps the cache out of a repository around your home directory. One that is already there is left as it is, and the server runs no git command: if you wrote your own, or have added files in `~/.che-msg` to a repository, check that yourself. The files are not encrypted: they hold the names and titles of your chats in plain text. If the cache cannot be used (an unknown account, a symbolic link in its path, a file with a second hard link, access entries that cannot be removed, a directory that cannot be written, an unreadable file, one written by a newer version, or a lock another process holds for more than 2 seconds), the tools answer as they would without it, and a call that asked for it says why.
+
+**Deleting it.** Delete `~/.che-msg/telegram/`, or one account's directory or one file in it; the server starts a new one when it next has something to record. `logout` does not delete it.
+
 ### Messages (7)
 
 | Tool | Description |
 |------|-------------|
-| `get_chat_history` | Read message history, as JSON or, with `format: "lines"`, as [one short line per message](#history-as-lines) |
+| `get_chat_history` | Read message history, as JSON or, with `format: "lines"`, as [one short line per message](#history-as-lines); with `since_last_read`, only [what is new](#aliases-and-the-last-read-mark) |
 | `dump_chat_to_markdown` | Export full chat history to a `.md` file (auto-paginates + date filter + sender resolve + Markdown format). Writes to `output_path` — absolute, ending in `.md`, no `..` component, inside `CHE_TELEGRAM_ALL_EXPORT_ROOT` when that is set, not inside a `.claude` directory, not named `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` — replacing an existing file, and returns summary metadata. |
 | `send_message` | Send a text message and wait for its result (`timeout_seconds`, default 60): the message with `status` `sent` and its final `id`; an error when the send failed or the message was deleted before it was sent; `status` `unconfirmed` with the temporary `id` and a `note` when no result arrived in time — check the chat before sending again or editing it. `telegram-all send` waits the same way (`--timeout`, default 60 for text, 300 with `--file`) |
-| `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result |
-| `send_photo` | Send local images as photos (compressed unless `compress` is false; oversized images go as files); same rules as `send_document` |
+| `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result. A file Telegram's rate limit held back is sent again after the wait Telegram asks for, when that ends within `timeout_seconds` (default 300, 1 to 1800); its result then has `waited_seconds`, and it can arrive after files that follow it. The files of an album that were held back are sent again together or not at all: when one of its files cannot be sent again, for example the rest of an album in which the upload of one file was limited (`Group send failed`), all its files that were not sent are reported `failed`. A request that the rate limit refuses is made again in the same way, before anything after it is sent. When a request is refused for good or its outcome is unknown, or the call is cancelled, the files after it are not sent: they are `failed` with an error that starts with `Not sent`. A file is `failed` only when it was not sent, and it is not sent after the answer, so you can send it yourself; `unconfirmed` means that it may have been sent, so check the chat first |
+| `send_photo` | Send local images as photos (compressed unless `compress` is false; oversized images go as files); same rules as `send_document`. An image of which nothing can be decoded, such as a file cut off after its header, is not an image, and then nothing is sent; nor is one above 50 megapixels that looks empty, such as a wholly transparent one (`send_document` sends it); one that can be decoded in part is not refused |
 | `edit_message` | Edit your message |
-| `delete_messages` | Delete messages |
+| `delete_messages` | Delete messages. An item of `message_ids` that is not an integer is an error, and nothing is deleted |
 | `forward_messages` | Forward messages and wait for each one's result (`timeout_seconds`, default 60): one entry per `message_ids` item, in order, with `source_message_id` and `status` (`sent` with the final `id` and, when they can be read, the forwarded message's fields, `failed` with `error` — also for a message that cannot be forwarded —, `deleted`, or `unconfirmed` with the temporary `id` and a `note`; an entry has a `note` but no `id` when TDLib accepted the forward but its answer for that message could not be read). For `unconfirmed`, check the chat before forwarding again. Some entries failing does not make the call an error |
 | `search_messages` | Search within a chat |
 
@@ -254,7 +286,7 @@ senders: {"Ada Lovelace":1001,"Bob Chen":1002}
 1048576 2025-10-09T16:53:20+08:00 in Ada Lovelace: first line\nsecond line
 ```
 
-- A line is `<id> <time> <direction> <body>`. The direction is `out` for your own messages and `in` for others; the time is `-` and the direction `?` where the local cache could not read them.
+- A line is `<id> <time> <direction> <body>`. The direction is `out` for your own messages (`out-pending` while one is still being sent, `out-failed` when sending it failed) and `in` for others; the time is `-` and the direction `?` where the local cache could not read them.
 - `utc_offset` (`+HH:MM` or `-HH:MM`, at most 18:00) is the offset the times are written in; without it, the server's current one. It is refused without `format: "lines"`, and it does not change what `since_date` and `until_date` mean.
 - In a group or supergroup, or a chat whose type is not known, received messages name their sender, and the first line, `senders:`, maps each name to its id. The name ends at the first `:` after the direction that no backslash escapes: people choose their own names, so a colon in one is written `\:`. The id follows a name, `Bob Chen (1002)`, in three cases: two senders have the same name, the name holds a parenthesis, or it holds a character with the Unicode property Default_Ignorable_Code_Point, such as the zero-width space. Other names that only look the same get no id: letters that look alike, and blanks outside that property, such as a no-break space, U+2800 or a control character. They are still different keys in the `senders:` line, so look a name up there exactly as the line writes it, not by how it looks. Private chats, secret chats and channels name nobody.
 - A message that is not text is its label and details, as in an archive's day files but without a media link: `[photo] <caption>`, `[sticker] <emoji>`, `[contact] <name>`, `[other: messageScreenshotTaken]`.
@@ -265,7 +297,7 @@ The fields below that a line leaves out, such as a file's name and id, are in th
 
 #### Message objects
 
-In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing` and a `type`. `file` (`id`, `size`, and `name` when there is one) is there when the message has a downloadable file.
+In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing` and a `type`. `file` (`id`, `size`, and `name` when there is one) is there when the message has a downloadable file. `sending_state` is there only for a message that has not reached Telegram: `pending` while it is still being sent, `failed` when sending it failed; a `send_document` or `send_photo` call that is still running may send such a file again. The local cache has only failed ones.
 
 | `type` | Also carries |
 |--------|--------------|
@@ -301,14 +333,14 @@ In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing`
 | `unpin_message` | Unpin a message |
 | `set_chat_title` | Change chat title |
 | `set_chat_description` | Change chat description |
-| `create_group` | Create a new basic group |
-| `add_chat_member` | Add a member to a group |
+| `create_group` | Create a new basic group and answer with the new chat. An item of `user_ids` that is not an integer is an error, and no group is created. If the group was created but could not be read back, the answer is still a success, with the chat `id` and a `note`: do not call it again. Users that Telegram did not add, for example because of their privacy settings, are listed in `not_added`, each with its `user_id` and `premium_would_allow` (whether a Telegram Premium subscription would have allowed it); without `not_added`, everyone was added |
+| `add_chat_member` | Add a member to a group. The answer is an error when Telegram did not add the user, for example because of their privacy settings; it says when a Telegram Premium subscription would have allowed it |
 
 ### Read State (1)
 
 | Tool | Description |
 |------|-------------|
-| `mark_as_read` | Mark messages as read |
+| `mark_as_read` | Mark messages as read. An item of `message_ids` that is not an integer is an error, and nothing is marked |
 
 ### Archive (2)
 
@@ -360,6 +392,8 @@ Response (summary metadata only — no Markdown body):
   "senders": [{ "user_id": 12345, "display_name": "小明 王" }, ...]
 }
 ```
+
+A message that has not reached Telegram, because it is still being sent or sending it failed, is not written, and `message_count` does not count it. When there were any, the response has their number in `unsent_messages_skipped`; they do count toward `max_messages` ([#189](https://github.com/PsychQuant/che-msg/issues/189)).
 
 Output Markdown format (excerpt):
 
@@ -429,9 +463,11 @@ It writes:
 - `<output_dir>/<chat_id>/YYYY-MM-DD.md` — frontmatter `chat_id`, `date`, `utc_offset`, then one block per message: an anchor `<!-- msg:<message_id> -->` and `**HH:mm sender**：` followed by the text (a block written from the local cache has `<!-- provisional: local-cache -->` between the two, see **Other sessions**). Re-runs merge into the existing file: blocks already there are kept as they are (except provisional ones, which a run through TDLib replaces), new ones are added in message-id order, and the file is replaced atomically, so running twice changes nothing.
 - `<output_dir>/<chat_id>/media/<message_id>/` — the message's photo (`photo.jpg`), video, document (original file name, except as below), audio, voice note, video note, animation or sticker, downloaded completely through TDLib and copied there. A media block reads `[photo](media/<message_id>/) caption`, so the link is right before the file arrives. A directory that already holds a file is not downloaded again. Polls, stickers and locations keep their details as in the dump — `[poll] <question>` followed by `- <option>` lines, `[sticker](media/<message_id>/) <emoji>`, `[location] <latitude>,<longitude>` ([#82](https://github.com/PsychQuant/che-msg/issues/82)); a block written before that keeps its bare `[poll]`, `[sticker](…)` or `[location]`, because blocks already in a day file are never rewritten. A message of type `other` is written by its `content_type`, as in the [dump](#dump-chat-to-markdown) ([#122](https://github.com/PsychQuant/che-msg/issues/122)); for the same reason a block that 0.10.0 or an earlier version wrote as `[other]` stays `[other]`, unless it is provisional and a run through TDLib replaces it.
 
-The result is a manifest only — `files` (day files this call added messages to or upgraded provisional blocks in), `new_messages`, `media_messages` (new messages whose type carries a file), `upgraded_messages` (provisional blocks replaced, see below), `newest_message_id` and `newest_message_file` (the day file holding it, written this time or not — check the newest anchor there), `source`, `complete`, `bookmark_safe` (with `bookmark_unsafe_reason`), `media_downloaded`, `media_skipped` (`message_id` and `size`), `media_failed_ids`, `media_pending_local_cache`, `undated_messages_skipped` (messages from the local cache that had no date and were not written; a later TDLib run adds them), `media_retried_ids` and `media_gone_ids` when ids were retried, and `stopped_reason` / `retry_after_seconds` when it stopped early. It never contains message text.
+The result is a manifest only — `files` (day files this call added messages to or upgraded provisional blocks in), `new_messages`, `media_messages` (new messages whose type carries a file), `upgraded_messages` (provisional blocks replaced, see below), `newest_message_id` and `newest_message_file` (the day file holding it, written this time or not — check the newest anchor there), `source`, `complete`, `bookmark_safe` (with `bookmark_unsafe_reason`), `media_downloaded`, `media_skipped` (`message_id` and `size`), `media_failed_ids`, `media_pending_local_cache`, `undated_messages_skipped` (messages from the local cache that had no date and were not written; a later TDLib run adds them), `unsent_messages_skipped` when messages were left out because they had not reached Telegram (see **Messages that were not sent**), `media_retried_ids` and `media_gone_ids` when ids were retried, and `stopped_reason` / `retry_after_seconds` when it stopped early. It never contains message text.
 
-**Bookmark rule.** Store `newest_message_id` as the next `after_message_id` only when `bookmark_safe` is `true`: the walk reached the previous bookmark (or `since_date`, or the start of the chat), the source was TDLib and TDLib was synced. Otherwise keep the old bookmark — the next run fetches the same range again and the merge drops what is already there. TDLib waits out short rate limits itself and reports a longer one as `429 "Too Many Requests: retry after N"`: a wait of up to 60 seconds is waited out once more; a longer one stops the run with `complete: false`, `stopped_reason: "flood_wait"` and `retry_after_seconds`, keeping the files written so far (a re-run walks from the newest message again; pages TDLib has already loaded come from its local database, see [#74](https://github.com/PsychQuant/che-msg/issues/74)). A failed media download is listed in `media_failed_ids` and does not affect the bookmark; pass those ids as `retry_media_message_ids` next time. A retried id whose message no longer exists comes back in `media_gone_ids` instead (at the pinned TDLib, `getMessage` answers a missing message with 404 `Not Found`; 400 `Message not found`, which other TDLib requests use, is accepted too), so it drops out of the next retry; any other failure, a rate limit included, stays in `media_failed_ids` ([#75](https://github.com/PsychQuant/che-msg/issues/75)).
+**Bookmark rule.** Store `newest_message_id` as the next `after_message_id` only when `bookmark_safe` is `true`: the walk reached the previous bookmark (or `since_date`, or the start of the chat), the source was TDLib, TDLib was synced, and no message in the range was still being sent. Otherwise keep the old bookmark — the next run fetches the same range again and the merge drops what is already there. TDLib waits out short rate limits itself and reports a longer one as `429 "Too Many Requests: retry after N"`: a wait of up to 60 seconds is waited out once more; a longer one stops the run with `complete: false`, `stopped_reason: "flood_wait"` and `retry_after_seconds`, keeping the files written so far (a re-run walks from the newest message again; pages TDLib has already loaded come from its local database, see [#74](https://github.com/PsychQuant/che-msg/issues/74)). A failed media download is listed in `media_failed_ids` and does not affect the bookmark; pass those ids as `retry_media_message_ids` next time. A retried id whose message no longer exists comes back in `media_gone_ids` instead (at the pinned TDLib, `getMessage` answers a missing message with 404 `Not Found`; 400 `Message not found`, which other TDLib requests use, is accepted too), so it drops out of the next retry; any other failure, a rate limit included, stays in `media_failed_ids` ([#75](https://github.com/PsychQuant/che-msg/issues/75)).
+
+**Messages that were not sent.** A message that has not reached Telegram, because it is still being sent or sending it failed, is not written, and `newest_message_id` is never its id; `unsent_messages_skipped` counts them ([#189](https://github.com/PsychQuant/che-msg/issues/189)). While one is still being sent, `bookmark_safe` is `false` with reason `pending-message`: its id changes once it is sent, and the new id can be below that of a message the run has already archived, so a bookmark there would hide it from every later run. The next run finds it under its new id. A failed message does not hold the bookmark back, because sending it again gives it a newer id. A block that 0.11.0 or an earlier version wrote for such a message stays in its day file.
 
 **Other sessions.** While another process holds TDLib, the archive is written from TDLib's local cache: senders are `User <id>`, captions and the details of polls, stickers, locations and `other` messages (a contact's name, for example) are missing, no media is downloaded (`media_pending_local_cache` counts it), and `bookmark_safe` is `false` with reason `local-cache`. Every block written this way is **provisional**: the line right after its anchor is exactly `<!-- provisional: local-cache -->`, then the usual header and body. The anchor itself is unchanged, so anything that splits a day file at `<!-- msg:<id> -->` lines (an older binary, the skill's check, a search) finds the same blocks and can tell a provisional one by its second line. Because the bookmark did not move, the next run through TDLib fetches the same range again: it adds missing messages, downloads the media, and replaces each provisional block with the full one (no marker); the manifest counts these in `upgraded_messages` (not in `new_messages`) and lists their day files in `files` ([#72](https://github.com/PsychQuant/che-msg/issues/72)). A run from the cache never replaces a block, and no run rewrites a block without the marker. A provisional block belongs to the tool: anything you add inside one is gone after the upgrade. Blocks below a bookmark are upgraded by running once with an older `after_message_id`. Blocks that v0.8.0 and v0.9.0 wrote from the cache have no marker and stay as they are. `/archive-telegram` still stops by default while another session holds TDLib, since a cache run downloads no media.
 
@@ -467,7 +503,7 @@ telegram-all history 123456789 \
   --dump-markdown /tmp/example-chat.md
 ```
 
-`--dump-markdown` refuses a path inside a `.claude` directory and the file names `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` too, also in a relative path ([#151](https://github.com/PsychQuant/che-msg/issues/151)). The path is checked before the API credentials and the login, so a refused path is reported to a user who is logged out as well ([#157](https://github.com/PsychQuant/che-msg/issues/157)). The export root and the other `output_path` rules do not apply to it.
+`--dump-markdown` refuses a path inside a `.claude` directory and the file names `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` too, also in a relative path ([#151](https://github.com/PsychQuant/che-msg/issues/151)). The path is checked before the API credentials and the login, so a refused path is reported to a user who is logged out as well ([#157](https://github.com/PsychQuant/che-msg/issues/157)). The export root and the other `output_path` rules do not apply to it. Like the tool, it leaves out messages that have not reached Telegram and prints how many as `unsent_messages_skipped` ([#189](https://github.com/PsychQuant/che-msg/issues/189)).
 
 ## Architecture
 
@@ -478,6 +514,7 @@ Sources/
 ├── CheTelegramAllMCPCore/
 │   ├── Server.swift            # MCP Server (32 tools + dispatch)
 │   ├── HistoryLines.swift      # get_chat_history as one line per message
+│   ├── ChatCacheResponses.swift # aliases, since_last_read and the cache note
 │   └── ArchiveToolArgs.swift   # archive / download_message_media argument checks
 ├── TelegramAllLib/
 │   ├── TDLibClient.swift       # TDLib wrapper (auth + all operations)
@@ -489,7 +526,8 @@ Sources/
 │   ├── ChatArchiver.swift      # archive_chat_to_markdown: paging, bookmark safety, manifest
 │   ├── ArchiveDayFile.swift    # per-day file format and idempotent merge
 │   ├── AgentInstructionFile.swift # file names agents load as instructions
-│   └── ArchiveMedia.swift      # media download into media/<message_id>/
+│   ├── ArchiveMedia.swift      # media download into media/<message_id>/
+│   └── ChatCache/              # ~/.che-msg/telegram: aliases and last-read marks per account
 └── telegram-all/
     ├── TelegramAllCLI.swift    # ArgumentParser subcommands
     └── AuthHelper.swift
@@ -503,9 +541,13 @@ Sources/
 
 - This MCP operates as **your personal Telegram account**. It can read all your private chats.
 - API credentials and session are stored locally only.
+- `~/.che-msg/telegram/` holds names you searched for and titles of your chats [in plain text](#aliases-and-the-last-read-mark), readable by your user only. `send_document` and `send_photo` do not refuse files there.
 - `logout` is a local reset only: the session stays valid on Telegram's side, and the renamed `tdlib.invalidated-*` directory still holds a working auth key and the cached messages. To revoke access, end the session in Telegram → Settings → Devices, then delete the `tdlib.invalidated-*` directories (and `tdlib/`, if you are done with this Mac) under `~/Library/Application Support/che-telegram-all-mcp/` by hand.
 - Never share the TDLib database directory with others.
 - Messages are text other people wrote, and anyone who can write to you can word one as an instruction to Claude. The read tools and `forward_messages` mark their answers as data, which does not rule out that such text is followed; the prompts for the tools that send, change or write are what stops it.
+- `send_document`, `send_photo` and `telegram-all send --file` refuse files in known places for credentials and browser data; if one path is refused, nothing is sent. The list is closed, so a secret kept anywhere else is not refused:
+  - directories: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`, `~/.config`, `GH_CONFIG_DIR`, `~/Library/Keychains`, this server's data directory, `~/Library/Cookies`, `~/Library/Safari`, `~/Library/Containers/com.apple.Safari`, and in `~/Library/Application Support`: `Google/Chrome`, `Firefox`, `BraveSoftware`, `Microsoft Edge`, `Arc`, `Chromium`, `Vivaldi`, `com.operasoftware.Opera`
+  - files: `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, and any file named `.env` or `.env.*`
 - `archive_chat_to_markdown`, `download_message_media` and `dump_chat_to_markdown` write other people's messages and files to disk. Keep their output out of public repositories.
 - A chat participant chooses the text `dump_chat_to_markdown` writes, so a caller steered by such text could aim it at a file the shell or the system loads. The tool writes only absolute `.md` paths without `..`, never inside a `.claude` directory (its rules, commands, skills and agents), and never to a file named `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md`, which keeps it off shell and system files and off those instructions, but not off instruction files with other names — a `SKILL.md` in a plugin, for example — nor off any other `.md` file it may write. Set `CHE_TELEGRAM_ALL_EXPORT_ROOT` to keep dumps inside one directory that holds none of these. The MCP client's confirmation of each tool call remains the last check.
 

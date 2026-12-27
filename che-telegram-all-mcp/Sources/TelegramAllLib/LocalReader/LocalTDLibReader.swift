@@ -26,10 +26,11 @@ public struct LocalTDLibReader {
     }
 
     public struct Result {
-        public init(json: String, undecodableCount: Int, freshness: [ChatFreshness]) {
+        public init(json: String, undecodableCount: Int, freshness: [ChatFreshness], accountUserId: Int64? = nil) {
             self.json = json
             self.undecodableCount = undecodableCount
             self.freshness = freshness
+            self.accountUserId = accountUserId
         }
 
         /// The tool result, formatted as `TDLibClient` formats it.
@@ -39,6 +40,8 @@ public struct LocalTDLibReader {
         public let undecodableCount: Int
         /// One entry per chat the result covers, in result order.
         public let freshness: [ChatFreshness]
+        /// The user id of the account the cache belongs to; nil when the cache does not say (#100).
+        public let accountUserId: Int64?
     }
 
     /// The most messages `getChatHistory` returns with `maxMessages`, as in
@@ -78,6 +81,15 @@ public struct LocalTDLibReader {
         return try chatResult(Array(matches.prefix(max(limit, 0))), in: cache, undecodableScanned: undecodable.count)
     }
 
+    /// The chat with this id as an array of one, the form `searchChats` answers in; an empty array when the
+    /// cache has no readable record of it (#100).
+    public func getChat(chatId: Int64) throws -> Result {
+        let cache = try TDLibCacheDatabase(directory: directory)
+        let chat = try cache.chat(id: chatId)
+        let isKnown = chat.type != .unknown
+        return try chatResult(isKnown ? [chat] : [], in: cache, undecodableScanned: isKnown ? 0 : 1)
+    }
+
     private func chatResult(_ chats: [LocalChat], in cache: TDLibCacheDatabase, undecodableScanned: Int) throws -> Result {
         var undecodable = undecodableScanned
         var objects: [[String: Any]] = []
@@ -92,7 +104,8 @@ public struct LocalTDLibReader {
             objects.append(object)
             freshness.append(try cache.freshness(chatId: chat.id))
         }
-        return Result(json: try Self.json(objects), undecodableCount: undecodable, freshness: freshness)
+        return Result(json: try Self.json(objects), undecodableCount: undecodable, freshness: freshness,
+                      accountUserId: cache.accountUserId)
     }
 
     // MARK: - Messages
@@ -140,9 +153,10 @@ public struct LocalTDLibReader {
         let chat = try cache.chat(id: chatId)
         let messages = try history(in: cache, chatId: chatId, limit: 100, fromMessageId: 0,
                                    maxMessages: maxMessages, sinceDate: sinceDate, untilDate: untilDate)
-        let dictionaries = messages.map(\.dictionary)
+        let sent = messages.filter { !$0.isFailedToSend }   // as MarkdownExporter (#189)
+        let dictionaries = sent.map(\.dictionary)
         var users: [Int64: String] = [:]
-        for case .user(let userId) in messages.compactMap(\.sender) where users[userId] == nil {
+        for case .user(let userId) in sent.compactMap(\.sender) where users[userId] == nil {
             if let name = try cache.userName(id: userId) {
                 users[userId] = try Self.json(["first_name": name.first, "last_name": name.last])
             }
@@ -156,9 +170,11 @@ public struct LocalTDLibReader {
                                       sinceDate: sinceDate, untilDate: untilDate, exportedAt: Date())
         try markdown.write(toFile: outputPath, atomically: true, encoding: .utf8)
         let summary = buildSummaryJSON(path: outputPath, messages: dictionaries, senderNames: senderNames,
-                                       sinceDate: sinceDate, untilDate: untilDate, isSecretChat: chat.type == .secret)
+                                       sinceDate: sinceDate, untilDate: untilDate, isSecretChat: chat.type == .secret,
+                                       unsentSkipped: messages.count - dictionaries.count)
         let undecodable = messages.filter { $0.type == .unknown }.count + (chat.type == .unknown ? 1 : 0)
-        return Result(json: summary, undecodableCount: undecodable, freshness: [try cache.freshness(chatId: chatId)])
+        return Result(json: summary, undecodableCount: undecodable, freshness: [try cache.freshness(chatId: chatId)],
+                      accountUserId: cache.accountUserId)
     }
 
     private func history(in cache: TDLibCacheDatabase, chatId: Int64, limit: Int, fromMessageId: Int64,
@@ -190,7 +206,7 @@ public struct LocalTDLibReader {
     private func messageResult(_ messages: [LocalMessage], chatId: Int64, in cache: TDLibCacheDatabase,
                                undecodable: Int) throws -> Result {
         Result(json: try Self.json(messages.map(\.dictionary)), undecodableCount: undecodable,
-               freshness: [try cache.freshness(chatId: chatId)])
+               freshness: [try cache.freshness(chatId: chatId)], accountUserId: cache.accountUserId)
     }
 
     /// `filterMessagesByDate`: both bounds inclusive, a message without a date kept.
@@ -215,6 +231,8 @@ public struct LocalTDLibReader {
 public protocol LocalCacheReading {
     func getChats(limit: Int) throws -> LocalTDLibReader.Result
     func searchChats(query: String, limit: Int) throws -> LocalTDLibReader.Result
+    /// The chat with this id as an array of one, or an empty array (#100).
+    func getChat(chatId: Int64) throws -> LocalTDLibReader.Result
     func getChatHistory(chatId: Int64, limit: Int, fromMessageId: Int64, maxMessages: Int?,
                         sinceDate: Date?, untilDate: Date?) throws -> LocalTDLibReader.Result
     func searchMessages(chatId: Int64, query: String, limit: Int) throws -> LocalTDLibReader.Result

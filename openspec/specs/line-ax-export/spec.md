@@ -727,7 +727,9 @@ Both rows SHALL be found by their names before the first press. For each press t
 
 A row title does not always say where the name ends, so the press can open another chat than the requested one. When the header names a chat whose name the pressed row's title starts with, but not the requested one, the server SHALL capture nothing, SHALL press the original chat's row again and SHALL report `other_chat_opened`; when the header then does not name the original chat, it SHALL report `restore_unconfirmed`. A header that names any other chat is a manual selection.
 
-The reply to `chat_ambiguous` SHALL ask the user to rename one of the chats in LINE. The reply to `other_chat_opened` SHALL say that another chat was opened and may show as read. Neither SHALL contain a chat name.
+When the row of the open chat is taken for another chat, because of a member count in its last message, and one other row can have the name of the open chat, the server SHALL go on as with a unique name, and the way back leads to that other chat of the same name. Its header gives the same name, so the server cannot notice this and reports success. When that row turns out to be a chat with a longer name, the header does not confirm the return and the server reports `restore_unconfirmed`. The README SHALL say so.
+
+The reply to `chat_ambiguous` SHALL say which name is not unique and which chat to rename in LINE: one of those that can have the requested name, or the open chat when its own name is not unique. The name of the open chat is looked up first, and what refuses it is reported before the requested name is looked for. When one row fits both names, the reply SHALL say so, ask the user to check the requested name, and name the open chat as the one to rename. The reply to `other_chat_opened` SHALL say that another chat was opened and may show as read. Neither SHALL contain a chat name.
 
 #### Scenario: Restore the original conversation
 
@@ -768,6 +770,39 @@ The reply to `chat_ambiguous` SHALL ask the user to rename one of the chats in L
 | ------ | ------ | -------------------- |
 | `chat_ambiguous` | `target_unavailable` | renaming (`改名`) |
 | `other_chat_opened` | `target_unavailable` | the read receipt (`已讀`) |
+
+#### Scenario: A name is not unique
+
+- **WHEN** more than one row can have the name of the open chat, or the open chat has one row and more than one can have the requested name, or one row can have both
+- **THEN** nothing is pressed, the reason is `chat_ambiguous`, and the message says which of the three it is
+
+##### Example: Which name is refused
+
+| Row titles | Open chat | `chat_title` | Refused |
+| ---------- | --------- | ------------ | ------- |
+| `小明, 早, 昨天`, `讀書會, 好, 昨天` and `讀書會, 5人, 好, 昨天` | `小明` | `讀書會` | the requested name |
+| `小明, 早, 昨天`, `小明, 5人, 好, 昨天` and `讀書會, 好, 昨天` | `小明` | `讀書會` | the name of the open chat |
+| `小明, 早, 昨天`, `小明, 好, 昨天`, `讀書會, 好, 昨天` and `讀書會, 早, 昨天` | `小明` | `讀書會` | the name of the open chat |
+| `讀書會, 二, 好, 昨天` | `讀書會, 二` | `讀書會` | one row for both |
+
+##### Example: Which chat to rename
+
+| Refused | `reason` | The message says | The message asks to rename |
+| ------- | -------- | ---------------- | -------------------------- |
+| the requested name | `chat_ambiguous` | `要下載的聊天室名稱不是唯一的` | `把其中一個改名` |
+| the name of the open chat | `chat_ambiguous` | `目前開著的聊天室名稱不是唯一的` | `把目前開著的聊天室改名` |
+| one row for both | `chat_ambiguous` | `要下載的名稱一字不差` | `把目前開著的聊天室改名` |
+
+#### Scenario: Return to a chat of the same name
+
+- **WHEN** the row of the open chat is taken for another chat, one other row is a chat of the same name, and the requested name has one row of its own
+- **THEN** the server switches, captures, and returns to that other chat of the same name
+
+##### Example: The open chat's row looks like a group
+
+- **GIVEN** the open chat `小明` in the row `小明, 晚餐, 3人, 7點, 昨天`, another chat `小明` in the row `小明, 好, 昨天`, and the row `讀書會, 早, 昨天`
+- **WHEN** the user requests `讀書會`
+- **THEN** the row for the way back is `小明, 好, 昨天`, and its header `小明` confirms the return; without that second row the request is refused with `chat_window_not_found`
 
 #### Scenario: Respect manual intervention
 
@@ -870,7 +905,7 @@ tests:
 
 The name of the open chat SHALL be read from the elements beside the split that holds the message list and the composer. When exactly one `AXGrowArea` is among them, the label SHALL be the first `AXButton` after it that has a title; when that title belongs to a control, one of `撥號`, `其他功能`, `聊天選單`, `聊天室選單`, `Chat menu` and `Chat options`, or there is no such button or more than one `AXGrowArea`, the header SHALL give no name. Without an `AXGrowArea` the label SHALL be the only `AXStaticText` there. The text `AD` SHALL NOT be a name. A name SHALL be the label without a final `, N人`, where N is written with digits and digit-group commas; a `chat_title` SHALL be reduced the same way before it is compared.
 
-The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. When a field after the first is a member count with at least two fields after it, the row SHALL be taken for the chat named by the fields before the first such count, and for no other. When that count is part of the last message of a chat with a shorter name, this is wrong: the chat is then not found by its name, and a chat of the same name in another row is not reported as a namesake. The README SHALL say so. Otherwise a row of three or more fields can be every chat named by its first fields that leaves at least two fields, and a shorter title only the chat equal to it. When a row and its cell both have a title, both SHALL fit.
+The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. When a field after the first is a member count with at least two fields after it, the row SHALL be taken for the chat named by the fields before the first such count, and for no other. When that count is part of the last message of a chat with a shorter name, this is wrong: the chat is then not found by its name, and a chat of the same name in another row is not reported as a namesake; that chat is used instead, also as the one to return to. The README SHALL say so. Otherwise a row of three or more fields can be every chat named by its first fields that leaves at least two fields, and a shorter title only the chat equal to it. When a row and its cell both have a title, both SHALL fit.
 
 No row that can be the `chat_title` SHALL be `chat_window_not_found`. More than one SHALL be `chat_ambiguous`: the chats can have the same name. So SHALL be one row for both the requested chat and the open chat the server has to return to. These SHALL be decided before anything is pressed, for both chats. One row is accepted, and the header confirms it after the press.
 

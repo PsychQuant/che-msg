@@ -94,6 +94,7 @@ public final class TDLibClient {
     /// The phone number's and the 2FA password's are in `auth`.
     private let setParametersTask = TaskFieldHolder()
     private let sendCodeTask = TaskFieldHolder()
+    private let accountIdMemo = AccountIdMemo()
 
     /// Weak reference holder to break the init capture cycle.
     private class Weak {
@@ -203,7 +204,7 @@ public final class TDLibClient {
     /// hands a client its updates one at a time and in TDLib's order, so the
     /// results are recorded in that order too (#146).
     static func recordSendResults(in data: Data, to waiter: SendResultWaiter) {
-        waiter.record(SendResultUpdate.read(data))
+        waiter.record(SendResultUpdate.items(in: data))
     }
 
     /// The TDLib database directory (`td.binlog`, `db.sqlite`).
@@ -774,6 +775,16 @@ public final class TDLibClient {
         return try toJSON(userToDict(me))
     }
 
+    /// The user id of the logged-in account, asked for once per client; nil when TDLib does not answer (#100).
+    public func accountUserId() async -> Int64? {
+        await accountIdMemo.value { try? await self.myUserId() }
+    }
+
+    private func myUserId() async throws -> Int64 {
+        try requireOpen(authorized: true)
+        return try await tdlibCall { try await openClient.getMe() }.id
+    }
+
     public func getUser(userId: Int64) async throws -> String {
         try requireOpen(authorized: true)
         let user = try await tdlibCall { try await openClient.getUser(userId: userId) }
@@ -860,14 +871,17 @@ public final class TDLibClient {
             title: title,
             userIds: userIds
         ) }
-        let chat = try await tdlibCall { try await openClient.getChat(chatId: created.chatId) }
-        return try toJSON(chatToDict(chat), afterChange: true)
+        let group = await CreatedGroup.fields(chatId: created.chatId) {
+            chatToDict(try await tdlibCall { try await openClient.getChat(chatId: created.chatId) })
+        }
+        return try toJSON(MembersNotAdded.list(created.failedToAddMembers, in: group), afterChange: true)
     }
 
     public func addChatMember(chatId: Int64, userId: Int64) async throws -> String {
         try requireOpen(authorized: true)
         try await knownChat(chatId)
-        _ = try await tdlibCall { try await openClient.addChatMember(chatId: chatId, forwardLimit: 0, userId: userId) }
+        let notAdded = try await tdlibCall { try await openClient.addChatMember(chatId: chatId, forwardLimit: 0, userId: userId) }
+        try MembersNotAdded.check(notAdded, chatId: chatId)
         return "{\"ok\": true}"
     }
 
@@ -916,6 +930,7 @@ public final class TDLibClient {
             "sender": senderToDict(msg.senderId),
             "is_outgoing": msg.isOutgoing,
         ]
+        dict["sending_state"] = SendState(msg.sendingState).label
         dict = messageObject(dict, addingContentFields: messageContentFields(msg.content))
         if let file = mediaFileInfo(msg.content) { dict["file"] = file }
         return dict
