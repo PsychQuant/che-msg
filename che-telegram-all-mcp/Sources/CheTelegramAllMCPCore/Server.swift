@@ -457,7 +457,9 @@ public final class CheTelegramAllMCPServer: Sendable {
                  Export a chat's message history to a Markdown file. \
                  Heavy operation — paginates TDLib, resolves sender names, writes to output_path. \
                  Returns summary metadata (path, message_count, date_range, senders) — does NOT \
-                 return Markdown content in the response. Use get_chat_history for quick peeks.
+                 return Markdown content in the response. Messages that have not reached Telegram, still being \
+                 sent or failed, are left out; unsent_messages_skipped says how many when there are any. \
+                 Use get_chat_history for quick peeks.
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
@@ -477,6 +479,9 @@ public final class CheTelegramAllMCPServer: Sendable {
                  <output_dir>/<chat_id>/media/<message_id>/. Re-runs merge into the existing files. Returns a \
                  manifest (files, counts, newest_message_id and newest_message_file, complete, bookmark_safe, media results) and never \
                  message text. Advance a stored bookmark to newest_message_id only when bookmark_safe is true. \
+                 Messages that have not reached Telegram, still being sent or failed, are left out; \
+                 unsent_messages_skipped says how many when there are any, and bookmark_safe is false while \
+                 one is still being sent. \
                  While another session holds TDLib it archives from the local cache without media, sender \
                  names, captions, or details of polls, stickers, locations and other messages; \
                  those blocks carry the line <!-- provisional: local-cache --> after their \

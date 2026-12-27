@@ -153,7 +153,7 @@ public struct LocalTDLibReader {
         let chat = try cache.chat(id: chatId)
         let messages = try history(in: cache, chatId: chatId, limit: 100, fromMessageId: 0,
                                    maxMessages: maxMessages, sinceDate: sinceDate, untilDate: untilDate)
-        let dictionaries = messages.map(\.dictionary)
+        let dictionaries = messages.filter { !$0.isFailedToSend }.map(\.dictionary)   // as MarkdownExporter (#189)
         var users: [Int64: String] = [:]
         for case .user(let userId) in messages.compactMap(\.sender) where users[userId] == nil {
             if let name = try cache.userName(id: userId) {
@@ -169,7 +169,8 @@ public struct LocalTDLibReader {
                                       sinceDate: sinceDate, untilDate: untilDate, exportedAt: Date())
         try markdown.write(toFile: outputPath, atomically: true, encoding: .utf8)
         let summary = buildSummaryJSON(path: outputPath, messages: dictionaries, senderNames: senderNames,
-                                       sinceDate: sinceDate, untilDate: untilDate, isSecretChat: chat.type == .secret)
+                                       sinceDate: sinceDate, untilDate: untilDate, isSecretChat: chat.type == .secret,
+                                       unsentSkipped: messages.count - dictionaries.count)
         let undecodable = messages.filter { $0.type == .unknown }.count + (chat.type == .unknown ? 1 : 0)
         return Result(json: summary, undecodableCount: undecodable, freshness: [try cache.freshness(chatId: chatId)],
                       accountUserId: cache.accountUserId)

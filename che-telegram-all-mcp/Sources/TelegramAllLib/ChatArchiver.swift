@@ -76,6 +76,8 @@ public struct ChatArchiver {
         public var mediaPendingLocalCache = 0
         /// Messages in range not written because the source gave them no date (local cache only; #75).
         public var undatedMessagesSkipped = 0
+        /// Messages in range left out because they had not reached Telegram, still being sent or failed (#189).
+        public var unsentMessagesSkipped = 0
         public var mediaRetriedIds: [Int64]?
         /// Retried ids whose message TDLib says no longer exists (#75); set with `mediaRetriedIds`.
         public var mediaGoneIds: [Int64]?
@@ -115,6 +117,7 @@ public struct ChatArchiver {
             object["media_failed_ids"] = mediaFailedIds.map { NSNumber(value: $0) }
             object["media_pending_local_cache"] = mediaPendingLocalCache
             object["undated_messages_skipped"] = undatedMessagesSkipped
+            if unsentMessagesSkipped > 0 { object["unsent_messages_skipped"] = unsentMessagesSkipped }
             if let mediaRetriedIds { object["media_retried_ids"] = mediaRetriedIds.map { NSNumber(value: $0) } }
             if let mediaGoneIds { object["media_gone_ids"] = mediaGoneIds.map { NSNumber(value: $0) } }
             if let stoppedReason { object["stopped_reason"] = stoppedReason }
@@ -188,6 +191,7 @@ public struct ChatArchiver {
         // Paging stops at an empty page (the beginning of the history), at the first message
         // at or below the bound, or when a page brings nothing new (a source that repeats).
         var reachedBound = false
+        var leftOutPending = false
         while true {
             guard let page = try await fetchPage(request.chatId, fromMessageId, into: &result) else { break }
             if page.isEmpty { reachedBound = true; break }
@@ -196,7 +200,14 @@ public struct ChatArchiver {
             for message in page {
                 guard let id = Self.id(of: message), seen.insert(id).inserted else { continue }
                 fresh += 1
-                if isBelowBound(message, id: id, request) { reachedBound = true } else { inBound.append(message) }
+                if isBelowBound(message, id: id, request) {
+                    reachedBound = true
+                } else if let state = message["sending_state"] as? String {
+                    result.unsentMessagesSkipped += 1
+                    if state == SendState.pendingLabel { leftOutPending = true }
+                } else {
+                    inBound.append(message)
+                }
             }
             if !inBound.isEmpty {
                 try await write(inBound, request, chatDir: chatDir, offset: offset, into: &result, files: &files)
@@ -219,6 +230,10 @@ public struct ChatArchiver {
             result.bookmarkUnsafeReason = "local-cache"
         } else if !isSynced() {
             result.bookmarkUnsafeReason = "not-synced"
+        } else if leftOutPending {
+            // Its id changes when it is sent, and can then be below newestMessageId: a bookmark there
+            // would hide it from every later run. A failed one is no reason: sent again, it gets a newer id (#189).
+            result.bookmarkUnsafeReason = "pending-message"
         }
         result.bookmarkSafe = result.bookmarkUnsafeReason == nil
         result.warning = ArchiveLocation.gitWorkTreeWarning(chatDir)

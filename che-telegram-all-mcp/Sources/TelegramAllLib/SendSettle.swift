@@ -20,11 +20,12 @@ public enum SendState: Equatable, Sendable {
     public var label: String? {
         switch self {
         case .sent: return nil
-        case .pending: return "pending"
+        case .pending: return Self.pendingLabel
         case .failed: return Self.failedLabel
         }
     }
 
+    static let pendingLabel = "pending"
     static let failedLabel = "failed"
 }
 

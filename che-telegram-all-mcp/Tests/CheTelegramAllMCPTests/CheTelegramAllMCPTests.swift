@@ -83,6 +83,14 @@ final class CheTelegramAllMCPTests: XCTestCase {
         }
     }
 
+    /// #189: the archive and the dump say that unsent messages are left out.
+    func testArchiveAndDumpDescribeUnsentMessages() throws {
+        for name in ["archive_chat_to_markdown", "dump_chat_to_markdown"] {
+            let tool = try XCTUnwrap(CheTelegramAllMCPServer.defineTools().first { $0.name == name })
+            XCTAssertTrue(try XCTUnwrap(tool.description).contains("unsent_messages_skipped"), name)
+        }
+    }
+
     func testToolsHaveInputSchema() {
         let tools = CheTelegramAllMCPServer.defineTools()
         for tool in tools {

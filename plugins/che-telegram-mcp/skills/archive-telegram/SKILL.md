@@ -74,7 +74,7 @@ chats:
         "at": "2026-10-11T15:00:00+0800",
         "new_messages": 12, "media_messages": 3,
         "media_downloaded": 2, "media_skipped": 1, "media_failed": 1, "media_gone": 0,
-        "media_pending_local_cache": 0, "undated_messages_skipped": 0, "upgraded_messages": 0,
+        "media_pending_local_cache": 0, "undated_messages_skipped": 0, "unsent_messages_skipped": 0, "upgraded_messages": 0,
         "source": "tdlib", "complete": true, "bookmark_safe": true,
         "bookmark_advanced": true, "reason": null, "stopped_reason": null
       }
@@ -135,7 +135,7 @@ manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary �
 
 - `pending_media` 設成 manifest 的 `media_failed_ids`（書籤有沒有前進都一樣）。重試時 TDLib 說訊息已經不存在的 id 列在 `media_gone_ids`、不在 `media_failed_ids` 裡，所以會離開 `pending_media`，不再重試。
 - 書籤：**只有** `bookmark_safe` 是 true、Step 5 通過、而且 `newest_message_id` 不是 null，才把 `last_message_id` 設成 `newest_message_id`。其餘情況保持原值（原本沒有就繼續沒有）。
-- 記下 `utc_offset` 與 `last_run`（欄位見 Step 2；`media_skipped`、`media_failed` 與 `media_gone` 記數量，manifest 沒有 `media_gone_ids` 時 `media_gone` 記 0；`undated_messages_skipped` 與 `upgraded_messages` 照抄，沒有這個欄位時記 0；`reason` 是 `bookmark_unsafe_reason`，核對失敗時寫 `check-failed`；`at` 用 `date +%Y-%m-%dT%H:%M:%S%z`）。
+- 記下 `utc_offset` 與 `last_run`（欄位見 Step 2；`media_skipped`、`media_failed` 與 `media_gone` 記數量，manifest 沒有 `media_gone_ids` 時 `media_gone` 記 0；`undated_messages_skipped`、`unsent_messages_skipped` 與 `upgraded_messages` 照抄，沒有這個欄位時記 0；`reason` 是 `bookmark_unsafe_reason`，核對失敗時寫 `check-failed`；`at` 用 `date +%Y-%m-%dT%H:%M:%S%z`）。
 
 寫入時先用 Write 寫到同目錄下一個這次才用的暫存檔（例如 `index.json.<隨機字串>.tmp`），再 `mv -f '<暫存檔>' '<INDEX_FILE>'`（依 Step 1 的引號規則），中途失敗不會留下寫一半的索引，兩個 session 也不會共用暫存檔。索引所在的目錄不存在時先建立（同樣用單引號）。不要同時在同一個 workspace 跑兩個 `/archive-telegram`：兩邊各自讀寫索引，後寫的會蓋掉先寫的書籤。
 
@@ -148,6 +148,7 @@ manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary �
 - 媒體：下載了幾個；略過的每一個寫 message id 與大小（MB）；下載失敗幾個（下次會自動重試）；訊息已經不存在（例如被刪除）、不再重試的幾個（`media_gone_ids`，有這個欄位且不是空的時）；本機快取歸檔時待補的數量（`media_pending_local_cache`）
 - manifest 的 `warning` 指出 Step 2 沒有探測過的工作樹時（Step 4）：寫出那個工作樹的路徑，說明沒有確認 git 會忽略這個聊天的檔案、它們可能被 commit，請使用者把這個聊天的目錄加進那個 repo 的 `.gitignore`，或把歸檔移到別處
 - `undated_messages_skipped` 大於 0 時：幾則訊息因為本機快取沒有日期而沒有寫入（之後透過 TDLib 再跑會補上）
+- manifest 有 `unsent_messages_skipped` 時：幾則訊息因為沒有送到 Telegram（還在傳送，或傳送失敗）而沒有寫入（0.11.0 之後的 binary 才有這個欄位；0.11.0 以前的 binary 會把這種訊息寫得像已送出的一樣）
 - 書籤：前進到哪個 id；沒前進時寫原因與下一步：
 
 | 原因 | 說明與下一步 |
@@ -155,6 +156,7 @@ manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary �
 | `stopped_reason: flood_wait` | Telegram 限制請求頻率，要求等待 `retry_after_seconds` 秒（TDLib 已先自行等過一段時間）。已寫入的檔案保留，書籤沒前進；過了這段時間再跑一次。重跑會從最新訊息重新翻頁，已載入過的頁通常由 TDLib 的本機資料庫回答、已寫入的訊息不會重複；長歷史的第一次歸檔可能要跑幾次（#74） |
 | `stopped_reason: no-progress` | 歷史翻頁沒有進展，歸檔可能不完整。書籤沒前進；再跑一次，仍發生就回報 issue |
 | `not-synced` | TDLib 還沒和 Telegram 同步完成，可能缺少最新訊息。書籤沒前進；稍後再跑 |
+| `pending-message` | 範圍裡有訊息還在傳送（0.11.0 之後的 binary）。它送出後會換一個 id，可能比這次最新的訊息小，書籤現在前進就會漏掉它。書籤沒前進；等它送出或失敗後再跑，已寫入的訊息不會重複 |
 | `local-cache` | 使用者要求從本機快取歸檔。沒有下載媒體，寄件人寫成 `User <id>`、沒有說明文字；這次寫入的區塊是暫時的，之後透過 TDLib 再跑同一段範圍時會換成完整版本（報告寫出升級的數量）並補上媒體檔（#72）。manifest 沒有 `upgraded_messages` 欄位時，binary 是 0.9.0 或更早：這次寫入的區塊沒有暫時標記，之後不會被換成完整版本，報告要照這樣寫 |
 | `check-failed` | Step 5 的哪一項失敗、是哪個檔案 |
 | 工具錯誤 | 錯誤的 `type` 或訊息 |
