@@ -4,10 +4,13 @@ import SlackWebLib
 
 /// Answers `tools/list` and `tools/call` for che-slack-mcp. Holds no
 /// credential: every call reads the Keychain again through `store`, and
-/// `tools` reads nothing.
+/// `tools` reads nothing. The one thing it keeps from call to call is
+/// `archiveMemory`, which copies of a handler share.
 struct SlackToolHandler: Sendable {
     let store: SlackCredentialStore
     let client: SlackWebClient
+    /// What stopped archive calls leave for the next ones.
+    let archiveMemory = ArchiveMemory()
     /// The server's offset from UTC in seconds, asked at each archive call
     /// and used when it gives no `utc_offset` and the conversation has no
     /// day file yet; injectable so tests do not depend on the
@@ -24,7 +27,7 @@ struct SlackToolHandler: Sendable {
     /// injectable so tests use it up with fewer messages.
     var archiveRequestBudget = SlackToolHandler.archiveRequestBudget
 
-    var resolver: WorkspaceResolver { WorkspaceResolver(store: store) }
+    var resolver: WorkspaceResolver { WorkspaceResolver(store: store, archiveMemory: archiveMemory) }
 
     /// Every tool, in the order `tools/list` returns them.
     static let tools: [Tool] = [
