@@ -21,4 +21,4 @@ __pycache__/
 *.pyc
 
 # Chats exported from LINE: the words of other people (#207)
-\[LINE\]*.txt
+\[LINE\]*.[tT][xX][tT]

@@ -14,25 +14,31 @@ BOM=$'\xef\xbb\xbf'
 is_export() {  # $1 = path in the repository, $2 = first line
     case "$1" in *.[tT][xX][tT]) ;; *) return 1 ;; esac
     case "${1##*/}" in "[LINE]"*) return 0 ;; esac
-    LC_ALL=C grep -qE '^(\[LINE\]|[0-9]{4}[./][0-9]{2}[./][0-9]{2}([ (]|$))' <<<"${2#"$BOM"}"
+    LC_ALL=C grep -qE '^(\[LINE\]|[0-9]{4}[./][0-9]{2}[./][0-9]{2}( ?\(?(星期|週|[A-Z][a-z]+day|(月|火|水|木|金|土|日)曜日).*)?$)' <<<"${2#"$BOM"}"
 }
 
 is_export "a/[LINE]Group.txt" "x"                    && pass "an export by its name"   || fail "an export by its name"
 is_export "a/chat.txt" "[LINE] Chat history"         && pass "an export by its header" || fail "an export by its header"
 is_export "a/chat.TXT" "${BOM}2026.12.14 星期一"      && pass "an export by its day"    || fail "an export by its day"
 is_export "a/notes.txt" "Notes"                      && fail "another text file"       || pass "another text file"
+is_export "a/notes.txt" "2026.12.14 Release notes"   && fail "a note with a date"      || pass "a note with a date"
 
 COUNT=0
 while IFS= read -r -d '' file; do
     COUNT=$((COUNT + 1))
     case "$file" in *.[tT][xX][tT]) ;; *) continue ;; esac
-    first=$(git show ":$file" 2>/dev/null | head -1 | tr -d '\000')
+    content=$(git show ":0:$file" | tr -d '\000\r'; exit "${PIPESTATUS[0]}") || { fail "cannot be read: $file"; continue; }
+    first=${content%%$'\n'*}
     if is_export "$file" "$first"; then fail "tracked, and looks like an exported chat: $file"; fi
 done < <(git ls-files -z)
 [ "$COUNT" -gt 0 ] && pass "$COUNT tracked files looked at" || fail "no tracked file was listed"
 
-for name in "[LINE]Group.txt" "che-line-mcp/[LINE]Group.txt" "exports/[LINE] a b.txt"; do
-    git check-ignore -q --no-index "$name" && pass "ignored: $name" || fail "not ignored: $name"
+# The rule has to be in the root .gitignore, not in a file of this computer.
+for name in "[LINE]Group.txt" "exports/[LINE] a b.txt" "exports/[LINE]Group.TXT"; do
+    case "$(git check-ignore -v --no-index "$name")" in
+        .gitignore:*) pass "ignored: $name" ;;
+        *) fail "not ignored by the repository: $name" ;;
+    esac
 done
 git check-ignore -q --no-index "che-line-mcp/LINE.txt" && fail "ignored: che-line-mcp/LINE.txt" || pass "not ignored: che-line-mcp/LINE.txt"
 
