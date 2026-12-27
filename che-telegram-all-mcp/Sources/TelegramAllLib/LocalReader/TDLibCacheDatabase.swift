@@ -41,13 +41,16 @@ public final class TDLibCacheDatabase {
     }
 
     /// Opens the cache in `directory` (the folder holding `td.binlog` and
-    /// `db.sqlite`). Error messages never include key material.
+    /// `db.sqlite`). `writer` is the sync process while it holds TDLib: then its TDLib writes the database, and
+    /// that version is checked instead of the linked one (#62). Error messages never include key material.
     public init(directory: String,
-                linkedVersion: (version: String, commit: String) = TDLibCacheDatabase.linkedTDLibVersion()) throws {
-        guard linkedVersion.version == Self.verifiedTDLibVersion,
-              linkedVersion.commit.hasPrefix(Self.verifiedTDLibCommitPrefix) else {
+                linkedVersion: (version: String, commit: String) = TDLibCacheDatabase.linkedTDLibVersion(),
+                writer: SyncProcessState? = nil) throws {
+        let version = writer.map { (version: $0.tdlibVersion, commit: $0.tdlibCommit) } ?? linkedVersion
+        guard version.version == Self.verifiedTDLibVersion, version.commit.hasPrefix(Self.verifiedTDLibCommitPrefix) else {
+            let whose = writer.map { "the sync process (PID \($0.pid)) writes with TDLib" } ?? "linked TDLib"
             throw LocalReaderError.unsupportedTDLibVersion(
-                "linked TDLib \(linkedVersion.version) (\(linkedVersion.commit.prefix(8))); "
+                "\(whose) \(version.version) (\(version.commit.prefix(8))); "
                 + "the reader is verified for \(Self.verifiedTDLibVersion) (\(Self.verifiedTDLibCommitPrefix))")
         }
         let folder = URL(fileURLWithPath: directory)
@@ -149,7 +152,7 @@ public final class TDLibCacheDatabase {
     /// which is how the reader sees messages not yet checkpointed into the main
     /// file. A holder that starts mid-read writes to a new -wal; the main file
     /// changes only at a checkpoint, a window the short read accepts.
-    private static func openReadOnly(_ path: String, key: Data) throws -> OpaquePointer {
+    static func openReadOnly(_ path: String, key: Data) throws -> OpaquePointer {
         var uri = URLComponents()
         uri.scheme = "file"
         uri.path = path
@@ -176,7 +179,7 @@ public final class TDLibCacheDatabase {
         return db
     }
 
-    private static func scalarInt(_ sql: String, in db: OpaquePointer) throws -> Int64 {
+    static func scalarInt(_ sql: String, in db: OpaquePointer) throws -> Int64 {
         var statement: OpaquePointer?
         guard tdsqlite3_prepare_v2(db, sql, -1, &statement, nil) == TDSQLITE_OK else {
             throw LocalReaderError.databaseUnreadable(String(cString: tdsqlite3_errmsg(db)))

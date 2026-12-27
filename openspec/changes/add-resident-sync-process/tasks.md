@@ -14,14 +14,14 @@
 ## 3. 主迴圈
 
 - [ ] 3.1 The sync process keeps TDLib open：等鎖、心跳、不蓋掉另一個同步程序的狀態檔；照 design 的「主迴圈建立在 TDLibLifecycle 上，不另寫開關與鎖」；以 `swift test --filter SyncProcessTests` 用 fake `TDLibClosable` 驗證三個 Example
-- [ ] 3.2 The sync process releases TDLib while a login is needed：先關 TDLib 再放鎖，300 秒後才再開；照 design 的「同步程序不自己登入」；以 `swift test --filter SyncProcessTests` 與 `AutomaticSignInTests` 驗證三個 Example
+- [ ] 3.2 The sync process releases TDLib while a login is needed：先關 TDLib 再放鎖，300 秒後才再開；照 design 的「同步程序不自己登入」；以 `swift test --filter SyncProcessTests` 與 `AutoFireSwitchTests` 驗證三個 Example
 - [ ] 3.3 The sync process ends with TDLib closed：照 design 的「結束時先關 TDLib」；以 `swift test --filter SyncProcessTests` 與 `TerminationSignalsTests` 驗證兩個 Example
 - [ ] 3.4 依 design 的「user_version 由同步程序在授權完成後讀一次」把 `user_version` 寫進狀態檔；以 `swift test --filter SyncWriterVersionTests` 在測試用的資料庫副本上驗證
 
 ## 4. 憑證與指令
 
 - [ ] 4.1 API credentials of the sync process：照 design 的「API 憑證是另一個型別」；以 `swift test --filter SyncCredentialsTests` 用 fake 的 Keychain 來源驗證 Example 的每一列
-- [ ] 4.2 Auto-fire chain covers params, phone, and password steps：沒有自動登入的 client 不看環境變數與 Keychain；以 `swift test --filter AutomaticSignInTests` 驗證
+- [ ] 4.2 Auto-fire chain covers params, phone, and password steps：關掉 auto-fire 的 client 不看環境變數與 Keychain；以 `swift test --filter AutoFireSwitchTests` 驗證
 - [ ] 4.3 CLI executable for personal Telegram operations：`sync run` 以外的指令沒有變數時照舊以 64 結束；以 `swift test --filter ProcessExitTests` 驗證
 - [ ] 4.4 `telegram-all sync run` 接上主迴圈、憑證與訊號，`telegram-all sync --help` 看得到它；以 `swift test --filter SyncCommandTests` 驗證解析（其他三個子命令在 8.1）
 

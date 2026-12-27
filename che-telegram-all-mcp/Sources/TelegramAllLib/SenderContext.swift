@@ -44,7 +44,7 @@ extension MarkdownExportSource {
 extension LocalTDLibReader {
     /// The same from the chat and user records in the cache.
     public func senderContext(chatId: Int64, userIds: [Int64], chatIds: [Int64]) throws -> SenderContext {
-        let cache = try TDLibCacheDatabase(directory: directory)
+        let cache = try openCache()
         let type = try cache.chat(id: chatId).type
         let typeOnly = SenderContext(chatType: type == .unknown ? nil : type.rawValue, userNames: [:], chatTitles: [:])
         guard typeOnly.namesSenders else { return typeOnly }

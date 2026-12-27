@@ -22,6 +22,8 @@ public final class TDLibProcessLock {
         + "release it earlier, once it has had no calls for its idle timeout (\(IdleTimeout.environmentVariable), "
         + "\(Int(IdleTimeout.defaultSeconds)) seconds by default; 0 means never)."
 
+    /// Where the lock files live; the state file of the sync process is there too (`SyncStateFile`).
+    public let cacheDirectory: URL
     private let lockPath: String
     private let ownerPath: String
     private let legacyOwnerPath: String
@@ -35,6 +37,7 @@ public final class TDLibProcessLock {
     ///   - pid: this process's PID.
     public init(cacheDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache"),
                 pid: Int32 = getpid(), log: @escaping (String) -> Void = { fputs($0 + "\n", stderr) }) {
+        self.cacheDirectory = cacheDirectory
         lockPath = cacheDirectory.appendingPathComponent("che-telegram-all-mcp.tdlib.lock").path
         ownerPath = cacheDirectory.appendingPathComponent("che-telegram-all-mcp.tdlib.owner").path
         legacyOwnerPath = cacheDirectory.appendingPathComponent("che-telegram-all-mcp.lock/owner.pid").path

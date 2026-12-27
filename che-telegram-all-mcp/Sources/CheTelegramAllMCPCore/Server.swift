@@ -45,6 +45,8 @@ public final class CheTelegramAllMCPServer: Sendable {
     let logoutGate = LogoutGate()
 
     private let reader: LocalCacheReading
+    /// Tells whether the process that holds TDLib is the resident sync process (#62).
+    private let syncHolder: SyncHolder
     /// Aliases and last-read marks of the accounts (telegram-chat-cache, #100).
     private let chatCache: ChatCacheStore
     /// `CHE_TELEGRAM_ALL_EXPORT_ROOT`, read once at startup: both
@@ -62,16 +64,23 @@ public final class CheTelegramAllMCPServer: Sendable {
                             exportRoot: ExportRoot.fromEnvironment())
     }
 
+    /// The reader of the database in `directory`, which checks the TDLib version of the sync process while that
+    /// process holds TDLib (#62).
+    static func localReader(directory: String, syncHolder: SyncHolder) -> LocalTDLibReader {
+        LocalTDLibReader(directory: directory, syncProcess: { syncHolder.current() })
+    }
+
     /// `chatCache` has no default: a test that forgets it does not compile, instead of writing to the real
     /// home directory.
     init(lock: TDLibProcessLock, idleTimeout: TimeInterval?,
-         reader: LocalCacheReading = LocalTDLibReader(directory: TDLibClient.databaseDirectory),
+         reader: LocalCacheReading? = nil,
          chatCache: ChatCacheStore,
          syncState: TDLibSyncState = TDLibSyncState(), exportRoot: String? = nil,
          openTDLib: (@Sendable () async throws -> TDLibClient)? = nil,
          transport: any Transport = StdioTransport(),
          answerTimeout: TimeInterval = defaultAnswerTimeout) async throws {
-        self.reader = reader
+        syncHolder = SyncHolder(cacheDirectory: lock.cacheDirectory)
+        self.reader = reader ?? Self.localReader(directory: TDLibClient.databaseDirectory, syncHolder: syncHolder)
         self.chatCache = chatCache
         self.exportRoot = exportRoot
         self.syncState = syncState
@@ -864,13 +873,16 @@ public final class CheTelegramAllMCPServer: Sendable {
     /// `localReaderTools` (five reading tools and `archive_chat_to_markdown`) are
     /// answered from TDLib's local cache with a source note, the other read tools
     /// report `local_reader_unsupported`, and every other tool reports
-    /// `tdlib_in_use`. Arguments are checked as in TDLib mode.
+    /// `tdlib_in_use`. `auth_status` is answered from the state file when the
+    /// holder is the sync process (#62). Arguments are checked as in TDLib mode.
     private func handleWhileTDLibIsHeld(name: String, arguments args: [String: Value],
                                         holderPid: Int32?) async -> CallTool.Result {
+        let holder = TDLibHolder(pid: holderPid, syncProcess: syncHolder.state(ofHolder: holderPid))
         if localReaderUnsupportedTools.contains(name) {
-            return localReaderUnsupportedResult(tool: name, holderPid: holderPid)
+            return localReaderUnsupportedResult(tool: name, holder: holder)
         }
-        guard localReaderTools.contains(name) else { return tdlibInUseResult(holderPid: holderPid) }
+        if name == "auth_status", let syncProcess = holder.syncProcess { return authStatusResult(syncProcess: syncProcess) }
+        guard localReaderTools.contains(name) else { return tdlibInUseResult(holder: holder) }
         do {
             let answer: LocalTDLibReader.Result
             var cacheNote: String?
@@ -930,10 +942,11 @@ public final class CheTelegramAllMCPServer: Sendable {
             }
             return CallTool.Result(content: [
                 .text(answer.json),
-                .text(localCacheNote(holderPid: holderPid, result: answer)),
+                // The state now, not the one from before the read: an archive can take long.
+                .text(localCacheNote(holderPid: holderPid, syncProcess: syncHolder.state(ofHolder: holderPid), result: answer)),
             ] + (cacheNote.map { [.text($0)] } ?? []), isError: false)
         } catch let error as LocalReaderError {
-            return localReaderUnavailableResult(error, holderPid: holderPid)
+            return localReaderUnavailableResult(error, holder: holder)
         } catch {
             return errorResultFromParse(error)
         }

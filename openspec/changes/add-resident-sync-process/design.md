@@ -54,7 +54,7 @@
 
 ### 同步程序不自己登入
 
-server 的 client 會自動送出環境變數或 Keychain 裡的電話號碼與 2FA 密碼。同步程序每 300 秒開一次 TDLib，照做的話會每 300 秒讓 Telegram 送一次登入碼。所以它用 `NoKeychainCredentialSource`，而且 `TDLibClient` 多一個 `automaticSignIn` 參數，關掉之後連環境變數也不看。登入仍然由人用 `auth_run` 或 `telegram-all auth-*` 完成。
+server 的 client 會自動送出環境變數或 Keychain 裡的電話號碼與 2FA 密碼。同步程序每 300 秒開一次 TDLib，照做的話會每 300 秒讓 Telegram 送一次登入碼。所以 `TDLibClient` 多一個 `autoFire` 參數；關掉之後，client 自己什麼都不送，環境變數與 Keychain 都不看，API 憑證由同步程序明確設定。登入仍然由人用 `auth_run` 或 `telegram-all auth-*` 完成。
 
 ### API 憑證是另一個型別
 

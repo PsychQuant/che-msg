@@ -141,7 +141,7 @@ A TDLib that cannot be opened, for example because no API credentials were found
 ##### Example: values that are there and are not used
 
 - **GIVEN** `TELEGRAM_PHONE` and `TELEGRAM_2FA_PASSWORD` set in the environment
-- **WHEN** a client opened without automatic sign-in enters `waitingForPhoneNumber` or `waitingForPassword`
+- **WHEN** the client of the sync process enters `waitingForPhoneNumber` or `waitingForPassword`
 - **THEN** its plan is to do nothing, while the plan of the server's client is to send the value
 
 ### Requirement: The sync process ends with TDLib closed
