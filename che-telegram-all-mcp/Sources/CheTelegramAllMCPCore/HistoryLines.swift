@@ -34,9 +34,9 @@ private enum HistorySender: Hashable {
     case user(Int64)
     case chat(Int64)
 
-    /// Nil for an outgoing message, and for one that carries no sender (a record the local cache cannot decode).
+    /// Nil for an outgoing or unsent message, and for one that carries no sender (a record the local cache cannot decode).
     init?(namedIn message: [String: Any]) {
-        guard message["is_outgoing"] as? Bool != true, let sender = message["sender"] as? [String: Any] else { return nil }
+        guard message["is_outgoing"] as? Bool != true, message["sending_state"] == nil, let sender = message["sender"] as? [String: Any] else { return nil }
         if let id = (sender["user_id"] as? NSNumber)?.int64Value {
             self = .user(id)
         } else if let id = (sender["chat_id"] as? NSNumber)?.int64Value {
@@ -73,7 +73,9 @@ private func historyLines(_ messages: [[String: Any]], senders: Set<HistorySende
         let date = (message["date"] as? NSNumber).map {
             time.string(from: Date(timeIntervalSince1970: $0.doubleValue)) + offset
         } ?? "-"
-        let direction = (message["is_outgoing"] as? Bool).map { $0 ? "out" : "in" } ?? "?"
+        // First the state: the local cache stores what you send to yourself as not outgoing.
+        let direction = (message["sending_state"] as? String).map { "out-" + $0 }
+            ?? (message["is_outgoing"] as? Bool).map { $0 ? "out" : "in" } ?? "?"
         let sender = HistorySender(namedIn: message).flatMap { labels[$0] }.map { $0 + ": " } ?? ""
         return "\(id) \(date) \(direction) \(sender)\(oneLine(messageLineBody(message)))"
     }
@@ -102,7 +104,7 @@ private func senderLabels(_ senders: Set<HistorySender>, context: SenderContext)
 /// breaks, since some readers end a line at the others too: a message must not be able to look like two.
 /// By scalar, so that a combining mark after a break does not hide it (#76). In a name each colon is
 /// written `\:`, so that the first bare one ends the name.
-private func oneLine(_ text: String, escapingColons: Bool = false) -> String {
+internal func oneLine(_ text: String, escapingColons: Bool = false) -> String {
     var out = String.UnicodeScalarView()
     var afterCR = false
     for scalar in text.unicodeScalars {

@@ -171,7 +171,7 @@ The `che-telegram-all-mcp` server SHALL register a new MCP tool named `dump_chat
 - `until_date` (string, optional): ISO date `YYYY-MM-DD`, upper bound inclusive.
 - `self_label` (string, optional): label to use for outgoing messages; default `"我"`.
 
-The tool SHALL NOT return the Markdown content in the response body. The response body SHALL be a JSON object containing `path`, `message_count`, `date_range`, and `senders` fields, plus an optional `warning` field.
+The tool SHALL NOT return the Markdown content in the response body. The response body SHALL be a JSON object containing `path`, `message_count`, `date_range`, and `senders` fields, plus an optional `warning` field and, when messages were left out because they had not reached Telegram, their number in `unsent_messages_skipped`.
 
 #### Scenario: Successful dump
 
@@ -185,58 +185,39 @@ The tool SHALL NOT return the Markdown content in the response body. The respons
 - **THEN** the server returns an error result indicating that `output_path` is required
 - **AND** no file is created
 
+#### Scenario: Dump summary after unsent messages were left out
 
-<!-- @trace
-source: add-chat-history-export
-updated: 2026-04-16
-code:
-  - .agents/skills/spectra-debug/SKILL.md
-  - .agents/skills/spectra-ask/SKILL.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/MarkdownExporter.swift
-  - .agents/skills/spectra-archive/SKILL.md
-  - .agents/skills/spectra-propose/SKILL.md
-  - che-telegram-all-mcp/README.md
-  - che-telegram-all-mcp/Tests/E2ETests/DumpChatToMarkdownE2ETests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibClientDateFilterTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MarkdownSenderResolveTests.swift
-  - che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/Server.swift
-  - che-telegram-all-mcp/Sources/telegram-all/TelegramAllCLI.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MarkdownFormatTests.swift
-  - .agents/skills/spectra-ingest/SKILL.md
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/CheTelegramAllMCPTests.swift
-  - .agents/skills/spectra-audit/SKILL.md
-  - che-msg.code-workspace
-  - che-telegram-all-mcp/Tests/CheTelegramAllMCPTests/ServerDumpChatToolTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibClientBackwardCompatTests.swift
-  - che-telegram-all-mcp/CHANGELOG.md
-  - che-telegram-all-mcp/Sources/TelegramAllLib/TDLibClient.swift
-  - che-telegram-all-mcp/Sources/TelegramAllLib/MessageFilters.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/MarkdownExporterContractTests.swift
-  - che-telegram-all-mcp/Tests/TelegramAllLibTests/TDLibClientPaginationTests.swift
-  - .agents/skills/spectra-discuss/SKILL.md
-  - .agents/skills/spectra-apply/SKILL.md
--->
+- **WHEN** a dump leaves out messages that had not reached Telegram
+- **THEN** the JSON object says how many, and `message_count` counts only the messages written
+
+##### Example: the count in the summary
+
+| Messages in the dumped range | `message_count` | `unsent_messages_skipped` |
+| ---------------------------- | --------------- | ------------------------- |
+| one sent | 1 | absent |
+| one sent, one failed | 1 | 1 |
+| one sent, one failed, one still being sent | 1 | 2 |
 
 ---
 ### Requirement: `get_chat_history` MCP tool supports filtering and auto-pagination
 
-The `get_chat_history` MCP tool SHALL expose eight parameters: `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format`, `utc_offset`. Only `chat_id` is required; all others are optional. `format` and `utc_offset` select the output format defined by "`get_chat_history` line format"; they SHALL NOT change which messages are returned.
+The `get_chat_history` MCP tool SHALL expose ten parameters: `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format`, `utc_offset`, `since_last_read`, `allow_gap`. Only `chat_id` is required; all others are optional. `format` and `utc_offset` select the output format defined by "`get_chat_history` line format"; they SHALL NOT change which messages are returned. `since_last_read` and `allow_gap` are defined by the `telegram-chat-cache` capability; when `since_last_read` is absent or false, the tool SHALL behave as this requirement describes.
 
 When `from_message_id` is 0 (latest) and `max_messages` is not specified, the tool SHALL default `max_messages` to `limit` to trigger bulk pagination, working around TDLib's partial first-page behavior. When `from_message_id` is non-zero, the tool SHALL perform a single TDLib call (backward-compatible manual pagination).
 
-> **History**: Prior to #3/#4, this tool was a thin wrapper with exactly three parameters. The constraint was relaxed to fix the first-page bug (#3) and expose TDLibClient's existing date filtering and pagination capabilities (#4). #100 added `format` and `utc_offset` for a shorter result.
+> **History**: Prior to #3/#4, this tool was a thin wrapper with exactly three parameters. The constraint was relaxed to fix the first-page bug (#3) and expose TDLibClient's existing date filtering and pagination capabilities (#4). #100 added `format` and `utc_offset` for a shorter result, and later `since_last_read` for only the messages that are new, with `allow_gap` for a backlog larger than one call reads.
 
-#### Scenario: Schema with eight properties
+#### Scenario: Schema with ten properties
 
 - **WHEN** an MCP client requests the tool list
-- **THEN** the `get_chat_history` tool entry lists `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format`, `utc_offset` as properties
+- **THEN** the `get_chat_history` tool entry lists `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format`, `utc_offset`, `since_last_read`, `allow_gap` as properties
 - **AND** only `chat_id` is required
 
-##### Example: the eight properties
+##### Example: the ten properties
 
 - **GIVEN** the tool list the server defines
 - **WHEN** the `get_chat_history` entry is read
-- **THEN** its properties are exactly `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format` and `utc_offset`, and its required list is exactly `chat_id`
+- **THEN** its properties are exactly `chat_id`, `limit`, `from_message_id`, `since_date`, `until_date`, `max_messages`, `format`, `utc_offset`, `since_last_read` and `allow_gap`, and its required list is exactly `chat_id`
 
 #### Scenario: Auto-pagination for latest messages
 
@@ -793,12 +774,12 @@ With `lines`, the first content item SHALL be plain text with one line per messa
 
 - `<id>` is the message id;
 - `<time>` is the message date as `YYYY-MM-DDTHH:MM:SS±HH:MM` at `utc_offset`, or `-` when the message has no date;
-- `<direction>` is `out` when `is_outgoing` is true, `in` when it is false, and `?` when the message has no `is_outgoing`;
+- `<direction>` is `out-pending` or `out-failed` for a message with a `sending_state`, whatever its `is_outgoing` (the local cache stores what you send to yourself as not outgoing); otherwise `out` when `is_outgoing` is true, `in` when it is false, and `?` when the message has no `is_outgoing`;
 - `<body>` is the message's body as "Markdown output format" and "Labels of messages of type other" define it, with `[<type>]`, the message's `type` value, as the label of every non-text type: the `text` of a text message, a label followed by one space and the caption of a photo that has one, a poll's question and one `- <option>` line per option, a sticker's emoji, a location's coordinates, and for type `other` the label its `content_type` gives.
 
 Inside a body or a display name, each backslash SHALL be written as `\\` and each line break as the two characters `\n`, so that one message is one line whatever its text holds. Line breaks SHALL be found by Unicode code point and are exactly these: CR LF as one, LF, CR, VT (U+000B), FF (U+000C), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029). Inside a display name, each colon SHALL also be written as `\:`, so the first colon of a line's `<body>` part that no backslash escapes ends the name, whatever name its owner chose. The lines SHALL NOT contain `chat_id`.
 
-In a private chat, a secret chat or a channel, lines SHALL NOT name the sender. In a basic group, a supergroup, or a chat whose type the server cannot determine, every line whose direction is not `out` and whose message has a `sender` SHALL write the sender's display name followed by `: ` before the body, and the first line SHALL be `senders: ` followed by a compact JSON object with sorted keys that maps each display name, exactly as the lines write it, to the sender's id (`user_id` for a user, `chat_id` for a chat). The `senders` line SHALL be present only when at least one line names a sender.
+In a private chat, a secret chat or a channel, lines SHALL NOT name the sender. In a basic group, a supergroup, or a chat whose type the server cannot determine, every line of a message that is not outgoing, has no `sending_state` and has a `sender` SHALL write the sender's display name followed by `: ` before the body, and the first line SHALL be `senders: ` followed by a compact JSON object with sorted keys that maps each display name, exactly as the lines write it, to the sender's id (`user_id` for a user, `chat_id` for a chat). The `senders` line SHALL be present only when at least one line names a sender.
 
 A user's display name SHALL be the user's first and last name joined by one space, omitting an empty part; when the lookup fails or both parts are empty it SHALL be `User <user_id>`. A chat sender's display name SHALL be the chat's title, or `Chat <chat_id>` when the title cannot be determined. A display name SHALL be written as `<name> (<id>)`, with its sender's own id, in the lines and in the `senders` object when at least one of these holds, and as `<name>` otherwise:
 
@@ -987,3 +968,73 @@ When the history that a dump asks for is not a JSON list of messages, `dump_chat
 | -------------- | ------ |
 | `{}` | the error `The chat history could not be read as a list of messages; nothing was written.`, and no file |
 | `[]` | a file, and a summary with `"message_count":0` |
+
+---
+### Requirement: Messages that were not sent are marked
+
+A message object in the answers of `get_chat_history` and `search_messages`, and in the `last_message` of a chat, SHALL carry `sending_state` when the message has not reached Telegram: `pending` while TDLib is still sending it, `failed` when sending it failed. A `failed` message can still be sent while the `send_document` or `send_photo` call that created it is running, and the descriptions of `get_chat_history` and `search_messages` SHALL say so. Every other message object SHALL NOT carry the field. An answer from the local cache SHALL carry `failed` for a message the cache stores as failed; TDLib does not store a message that is still being sent, so the cache has none. A record in which the reader could not read whether sending failed SHALL NOT carry the field; one whose content alone cannot be decoded carries it. The answers of `send_message` and `forward_messages` SHALL NOT carry `sending_state`, because their `status` tells the result.
+
+#### Scenario: A failed file in the history
+
+- **WHEN** a file could not be sent and `get_chat_history` is called for the chat
+- **THEN** its message carries `sending_state` `failed`, and the messages that were sent carry no `sending_state`
+
+##### Example: sending states
+
+| TDLib's sending state | `sending_state` | Direction in `lines` |
+| --------------------- | --------------- | -------------------- |
+| none | absent | `out` |
+| `messageSendingStatePending` | `pending` | `out-pending` |
+| `messageSendingStateFailed` | `failed` | `out-failed` |
+
+#### Scenario: A failed message in the local cache
+
+- **WHEN** another process holds TDLib and the cache stores a message as failed
+- **THEN** the answer from the local cache carries `sending_state` `failed` for it
+
+##### Example: the stored flag
+
+| Stored message | `sending_state` |
+| -------------- | --------------- |
+| outgoing, flag `is_failed_to_send` set | `failed` |
+| outgoing, flag not set | absent |
+| a record whose message id does not match | absent |
+| flag set, content cannot be decoded (`type` `unknown`) | `failed` |
+
+#### Scenario: Send answers keep their status alone
+
+- **WHEN** `send_message` or `forward_messages` answers for a message TDLib returned as pending
+- **THEN** the answer has `status` and no `sending_state`
+
+##### Example: pending when created, sent when answered
+
+- **GIVEN** a message object with `sending_state` `pending` and the result `sent(5001)`
+- **WHEN** the answers of `send_message` and of `forward_messages` are built from it
+- **THEN** both have `id` 5001 and `status` `sent`, and neither has `sending_state`
+
+---
+### Requirement: A dump leaves out messages that were not sent
+
+A Markdown dump, whether from `dump_chat_to_markdown`, in TDLib mode or from the local cache, or from `telegram-all history --dump-markdown`, SHALL NOT write a message that carries `sending_state` as "Messages that were not sent are marked" defines it. The metadata line of the file, `message_count` and `senders` SHALL be those of the messages written. A message that is left out SHALL still count toward `max_messages`, which limits the messages read. The description of `dump_chat_to_markdown` SHALL say that such messages are left out.
+
+#### Scenario: Unsent messages in the dumped range
+
+- **WHEN** the dumped range holds a message that is still being sent and one whose sending failed
+- **THEN** the file holds neither of them
+
+##### Example: what a dump leaves out
+
+- **GIVEN** message 9100, which was sent, 9200, still being sent, and 9201, which failed
+- **WHEN** the chat is dumped
+- **THEN** the file holds the text of 9100 alone, its metadata line says `訊息數：1`, and the summary has `message_count` 1 and `unsent_messages_skipped` 2
+
+#### Scenario: Failed message in a dump from the local cache
+
+- **WHEN** another process holds TDLib and the cache stores a message as failed
+- **THEN** the dump from the local cache leaves it out and counts it
+
+##### Example: a cached failed message
+
+- **GIVEN** a chat whose cache holds one message that was sent and one stored as failed
+- **WHEN** the chat is dumped from the local cache
+- **THEN** the file holds only the sent one, and the summary has `message_count` 1 and `unsent_messages_skipped` 1

@@ -34,6 +34,29 @@ final class ArchiveTDLibErrorTests: XCTestCase {
         }
     }
 
+    /// The conversion both kinds of request use: `tdlibCall`, and `mapTDLibError` for the four
+    /// authentication requests. `TDLibRequestTests` checks in the sources which request uses which.
+    // spectra-scenario: telegram-auth-error-reporting / no request bypasses the conversion / conversion per request kind
+    func testConversionPerRequestKind() async {
+        let rows: [(request: String, code: Int, message: String, expected: String)] = [
+            ("getUser", 400, "User not found", "User not found"),
+            ("getChatHistory page", 429, "Too Many Requests: retry after 30", "Too Many Requests: retry after 30"),
+            ("sendMessage", 406, "internal", ""),
+        ]
+        for row in rows {
+            do {
+                _ = try await tdlibCall { () async throws -> Int in throw TDLibKit.Error(code: row.code, message: row.message) }
+                XCTFail("\(row.request): expected an error")
+            } catch TelegramAllLib.TDLibClient.TDError.tdlibError(code: let code, message: let message) {
+                XCTAssertEqual(code, row.code, row.request)
+                XCTAssertEqual(message, row.expected, row.request)
+            } catch {
+                XCTFail("\(row.request): not mapped: \(error)")
+            }
+        }
+        XCTAssertNoThrow(try mapTDLibError(TDLibKit.Error(code: 406, message: "internal")), "setAuthenticationPhoneNumber")
+    }
+
     func testOtherErrorsPassThrough() async {
         do {
             _ = try await tdlibCall { () async throws -> Int in throw CocoaError(.fileNoSuchFile) }

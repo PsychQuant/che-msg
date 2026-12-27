@@ -104,7 +104,9 @@ public struct MarkdownExporter {
             sinceDate: sinceDate,
             untilDate: untilDate
         )
-        guard let messages = jsonArray(messagesJSON) else { throw ExportError.historyUnreadable }
+        guard let history = jsonArray(messagesJSON) else { throw ExportError.historyUnreadable }
+        // A message that has not reached Telegram is not part of the conversation (#189).
+        let messages = history.filter { $0["sending_state"] == nil }
 
         // Batch-resolve sender names.
         let senderNames = await resolveSenderNames(in: messages) { userId in
@@ -133,7 +135,8 @@ public struct MarkdownExporter {
             senderNames: senderNames,
             sinceDate: sinceDate,
             untilDate: untilDate,
-            isSecretChat: isSecret
+            isSecretChat: isSecret,
+            unsentSkipped: history.count - messages.count
         )
     }
 
@@ -346,7 +349,8 @@ internal func buildSummaryJSON(
     senderNames: [Int64: String],
     sinceDate: Foundation.Date?,
     untilDate: Foundation.Date?,
-    isSecretChat: Bool
+    isSecretChat: Bool,
+    unsentSkipped: Int = 0
 ) -> String {
     var summary: [String: Any] = [
         "path": path,
@@ -357,6 +361,7 @@ internal func buildSummaryJSON(
     if let s = sinceDate { dateRange["since"] = DateFormatter.isoDay.string(from: s) }
     if let u = untilDate { dateRange["until"] = DateFormatter.isoDay.string(from: u) }
     summary["date_range"] = dateRange
+    if unsentSkipped > 0 { summary["unsent_messages_skipped"] = unsentSkipped }
     if isSecretChat {
         summary["warning"] = "Secret chat history is device-local; this export is partial. "
             + "Messages not synced to this device cannot be retrieved."

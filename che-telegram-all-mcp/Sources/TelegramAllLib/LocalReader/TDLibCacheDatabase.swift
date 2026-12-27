@@ -18,6 +18,9 @@ public final class TDLibCacheDatabase {
     static let verifiedUserVersion: Int64 = 14
 
     public let userVersion: Int
+    /// The user id of the logged-in account, TDLib's own `my_id` in the binlog; nil when it is missing or
+    /// not a positive decimal number (telegram-chat-cache, #100).
+    let accountUserId: Int64?
     private let db: OpaquePointer
     /// What `isBroadcastChannel(chatId:)` has found, nil values included.
     var broadcastChannels: [Int64: Bool?] = [:]
@@ -59,11 +62,19 @@ public final class TDLibCacheDatabase {
                     "db.sqlite user_version \(version); the reader is verified for \(Self.verifiedUserVersion)")
             }
             self.userVersion = Int(version)
+            self.accountUserId = values["my_id"].flatMap(Self.userId)
         } catch {
             tdsqlite3_close(db)
             throw error
         }
         self.db = db
+    }
+
+    /// Digits only: `Int64` itself also reads a sign.
+    private static func userId(_ value: [UInt8]) -> Int64? {
+        guard value.allSatisfy({ (0x30...0x39).contains($0) }),
+              let id = Int64(String(decoding: value, as: UTF8.self)), id > 0 else { return nil }
+        return id
     }
 
     deinit {

@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- README and the `archive-telegram` skill describe binary 0.11.0: audio links in blocks from the local cache ([#126](https://github.com/PsychQuant/che-msg/issues/126)), the labels of messages without one before, `format: "lines"`, the name search, and what is refused or renamed because agents would read it as instructions; and what 0.10.0 and earlier do instead ([#163](https://github.com/PsychQuant/che-msg/issues/163)).
+- The `telegram-messaging` skill describes `remember_as` of `search_chats` and `since_last_read` and `allow_gap` of `get_chat_history` ([#100](https://github.com/PsychQuant/che-msg/issues/100)). They need a binary newer than 0.11.0, the one this version downloads; an older binary ignores them.
+- `telegram-messaging` says what an answer of `create_group` with a `note` means, which comes with the binary release after 0.11.0: the group exists, so the call is not repeated ([#172](https://github.com/PsychQuant/che-msg/issues/172)).
+- `telegram-messaging` says how people that Telegram did not add to a group are reported, which comes with the binary release after 0.11.0: an error of `add_chat_member`, and `not_added` in the answer of `create_group` ([#185](https://github.com/PsychQuant/che-msg/issues/185)). Binaries up to 0.11.0 do not report them.
+- `/archive-telegram` reports messages left out because they had not reached Telegram (`unsent_messages_skipped`, also in `last_run`) and explains the bookmark reason `pending-message`, and `telegram-messaging` says that a dump leaves such messages out. This comes with the binary release after 0.11.0; binaries up to 0.11.0 write them like sent ones ([#189](https://github.com/PsychQuant/che-msg/issues/189)).
+- `send` and `telegram-messaging` say what comes with the binary release after 0.11.0: files held back by Telegram's rate limit are sent again within `timeout_seconds`, except those of an album in which another file failed for good, and messages that were not sent carry `sending_state` ([#181](https://github.com/PsychQuant/che-msg/issues/181), [#192](https://github.com/PsychQuant/che-msg/issues/192)).
+- `send` says what an error that starts with `Not sent` means, which comes with the binary release after 0.11.0, and that binaries up to 0.11.0 can report a file as `failed` that Telegram may have accepted ([#205](https://github.com/PsychQuant/che-msg/issues/205)).
+
 ## [1.11.0] - 2026-12-26
 
 ### Changed

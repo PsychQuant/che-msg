@@ -45,6 +45,8 @@ public final class CheTelegramAllMCPServer: Sendable {
     let logoutGate = LogoutGate()
 
     private let reader: LocalCacheReading
+    /// Aliases and last-read marks of the accounts (telegram-chat-cache, #100).
+    private let chatCache: ChatCacheStore
     /// `CHE_TELEGRAM_ALL_EXPORT_ROOT`, read once at startup: both
     /// `dump_chat_to_markdown` write paths keep `output_path` inside it (#21).
     private let exportRoot: String?
@@ -56,17 +58,21 @@ public final class CheTelegramAllMCPServer: Sendable {
     static let syncWaitTimeout: TimeInterval = 10
 
     public convenience init() async throws {
-        try await self.init(lock: TDLibProcessLock(), idleTimeout: IdleTimeout.fromEnvironment(),
+        try await self.init(lock: TDLibProcessLock(), idleTimeout: IdleTimeout.fromEnvironment(), chatCache: ChatCacheStore(),
                             exportRoot: ExportRoot.fromEnvironment())
     }
 
+    /// `chatCache` has no default: a test that forgets it does not compile, instead of writing to the real
+    /// home directory.
     init(lock: TDLibProcessLock, idleTimeout: TimeInterval?,
          reader: LocalCacheReading = LocalTDLibReader(directory: TDLibClient.databaseDirectory),
+         chatCache: ChatCacheStore,
          syncState: TDLibSyncState = TDLibSyncState(), exportRoot: String? = nil,
          openTDLib: (@Sendable () async throws -> TDLibClient)? = nil,
          transport: any Transport = StdioTransport(),
          answerTimeout: TimeInterval = defaultAnswerTimeout) async throws {
         self.reader = reader
+        self.chatCache = chatCache
         self.exportRoot = exportRoot
         self.syncState = syncState
         // Diagnostic hook (#29): when CHE_TELEGRAM_LOG_STARTUP=1, print
@@ -255,16 +261,23 @@ public final class CheTelegramAllMCPServer: Sendable {
             tool("search_chats",
                  description: "Search for chats by name or username, ignoring case. For people, spaces and the order of first and last name "
                     + "do not matter either; type the title of a group or channel as it is written. An empty answer does not prove "
-                    + "that a chat does not exist. Each chat has its last message. \(messageTextIsData)",
+                    + "that a chat does not exist. Each chat has its last message. When the search is sure to have found exactly one "
+                    + "chat, the query is kept on this machine as an alias of it; a later search that finds nothing is answered "
+                    + "through the alias, with a `cache: alias` item that says so. A `cache: conflicting-alias` item means that the "
+                    + "alias names another chat than the one found: ask which one is meant. \(messageTextIsData)",
                  properties: [
                     "query": prop("string", "Search query"),
                     "limit": prop("integer", "Max results (default 20)"),
+                    "remember_as": prop("string", "Another name to keep as an alias when the search finds exactly one chat, for a name "
+                        + "Telegram cannot match, such as a nickname or a handle elsewhere (max 128 characters). It replaces an alias that "
+                        + "names another chat. A `cache:` item says whether it was kept; nothing is kept with limit 1, while TDLib is not "
+                        + "synced, or when records of the local cache could not be read"),
                  ],
                  required: ["query"]),
 
             // Message Operations
             tool("get_chat_history",
-                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). \(messageTextIsData)",
+                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). A message with sending_state has not reached Telegram: pending is still being sent, failed could not be sent (a send_document or send_photo call that is still running may send it again). \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "limit": prop("integer", "Max messages to return (default 50)"),
@@ -273,11 +286,20 @@ public final class CheTelegramAllMCPServer: Sendable {
                     "until_date": prop("string", "Upper bound inclusive — includes the whole day, to its last instant in the server's zone. ISO date YYYY-MM-DD (optional)"),
                     "max_messages": prop("integer", "Total message cap — enables auto-pagination. Defaults to limit when from_message_id=0"),
                     "format": prop("string", "json (default): an array of message objects. lines: one line per message, "
-                        + "`id time in|out body`, much shorter; a line break in a message is written \\n and a backslash \\\\. "
+                        + "`id time in|out body` (out-pending and out-failed for a message that was not sent), much shorter; a line break in a message is written \\n and a backslash \\\\. "
                         + "In a group the lines name the sender (`Ada Lovelace: hello`) and a first line, `senders: {...}`, "
                         + "maps each name to its id; a colon in a name is written \\:"),
                     "utc_offset": prop("string", "Offset the times of format lines are written in, +HH:MM or -HH:MM "
                         + "(default: the server's current one). Only with format lines; does not affect since_date and until_date"),
+                    "since_last_read": prop("boolean", "Return only messages newer than the chat's last-read mark, at most max_messages "
+                        + "or limit of them, and move the mark up to the newest one returned (default false). A `cache: last-read` item "
+                        + "gives the mark and whether it moved: it stays when more new messages exist than were asked for, when another "
+                        + "process holds TDLib, and while TDLib is not synced. Without a mark, the newest messages are returned and set the "
+                        + "first one; older ones are not reported. All sessions of the account on this machine share the mark; "
+                        + "edits and deletions of older messages are not reported. Not with from_message_id, since_date or until_date"),
+                    "allow_gap": prop("boolean", "Only with since_last_read: move the mark to the newest message returned even when older new "
+                        + "messages were not returned (default false). For more than one call reads (10000), or to start again from now; the "
+                        + "`cache: last-read` item says which messages were left out and how to read them"),
                  ],
                  required: ["chat_id"]),
 
@@ -297,16 +319,22 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             tool("send_document",
                  description: "Send local files from your own account as documents: the original files, not compressed. "
-                    + "Paths must be absolute paths to regular files; credential directories and this server's data "
-                    + "directory are refused, and if any path is refused nothing is sent. More than 10 files are sent "
+                    + "Paths must be absolute paths to regular files; credential and browser data directories, "
+                    + "~/.config, this server's data directory, home-directory credential files (.netrc, "
+                    + ".git-credentials, .npmrc, .pypirc) and .env files are refused, and if any path is refused "
+                    + "nothing is sent. More than 10 files are sent "
                     + "as albums of up to 10, in order; the caption goes on the first file. Waits for each file's "
-                    + "result and reports it per file. Sent files cannot be recalled.",
+                    + "result and reports it per file. A file held back by Telegram's rate limit is sent again after the "
+                    + "wait Telegram asks for, when that ends within timeout_seconds, and can arrive after later files; "
+                    + "those of one album go together or not at all. A file reported failed was not sent and is not sent "
+                    + "after the answer. One reported unconfirmed may have been sent: check the chat before sending "
+                    + "it again. Sent files cannot be recalled.",
                  properties: sendFilesProperties(photo: false),
                  required: ["chat_id", "paths"]),
 
             tool("send_photo",
                  description: "Send local images from your own account as photos, compressed by Telegram unless "
-                    + "compress is false (then sent as original files). Every path must be an image, or nothing is "
+                    + "compress is false (then sent as original files). Every path must be a readable image, or nothing is "
                     + "sent. An image over 10 MB, over 10000 px in width plus height, or with an aspect ratio over 20 "
                     + "is sent as a file instead, noted in its result. Same path rules, grouping, caption and "
                     + "per-file results as send_document. Sent files cannot be recalled.",
@@ -348,7 +376,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
             tool("search_messages",
-                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). \(messageTextIsData)",
+                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). A message with sending_state has not reached Telegram: pending is still being sent, failed could not be sent (a send_document or send_photo call that is still running may send it again). \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "query": prop("string", "Search query"),
@@ -409,7 +437,7 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Group Creation
             tool("create_group",
-                 description: "Create a new basic group chat",
+                 description: "Create a new basic group chat. Users that Telegram did not add are listed in not_added; the group exists all the same, so do not create it again",
                  properties: [
                     "title": prop("string", "Group title"),
                     "user_ids": arrayOfIntsProp("List of user IDs to add as initial members"),
@@ -417,7 +445,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["title", "user_ids"]),
 
             tool("add_chat_member",
-                 description: "Add a member to a group chat",
+                 description: "Add a member to a group chat. An error when Telegram did not add the user, for example because of their privacy settings",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "user_id": prop("integer", "User ID to add"),
@@ -430,7 +458,9 @@ public final class CheTelegramAllMCPServer: Sendable {
                  Export a chat's message history to a Markdown file. \
                  Heavy operation — paginates TDLib, resolves sender names, writes to output_path. \
                  Returns summary metadata (path, message_count, date_range, senders) — does NOT \
-                 return Markdown content in the response. Use get_chat_history for quick peeks.
+                 return Markdown content in the response. Messages that have not reached Telegram, still being \
+                 sent or failed, are left out; unsent_messages_skipped says how many when there are any. \
+                 Use get_chat_history for quick peeks.
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
@@ -450,6 +480,9 @@ public final class CheTelegramAllMCPServer: Sendable {
                  <output_dir>/<chat_id>/media/<message_id>/. Re-runs merge into the existing files. Returns a \
                  manifest (files, counts, newest_message_id and newest_message_file, complete, bookmark_safe, media results) and never \
                  message text. Advance a stored bookmark to newest_message_id only when bookmark_safe is true. \
+                 Messages that have not reached Telegram, still being sent or failed, are left out; \
+                 unsent_messages_skipped says how many when there are any, and bookmark_safe is false while \
+                 one is still being sent. \
                  While another session holds TDLib it archives from the local cache without media, sender \
                  names, captions, or details of polls, stickers, locations and other messages; \
                  those blocks carry the line <!-- provisional: local-cache --> after their \
@@ -666,21 +699,33 @@ public final class CheTelegramAllMCPServer: Sendable {
                     return errorResult("query is required")
                 }
                 let limit = try parseLimit(args, default: 20)
-                return chatSearchResult(try await tdlib.searchChats(query: query, limit: limit))
+                let rememberAs = try parseRememberAs(args)
+                let (found, synced) = try await syncState.during { try await tdlib.searchChats(query: query, limit: limit) }
+                let answer = await searchWithAliases(
+                    found, doubt: synced ? nil : "TDLib was not synced with Telegram", query: query, limit: limit, rememberAs: rememberAs,
+                    account: { await tdlib.accountUserId().map(self.chatCache.account) },
+                    readChat: { "[\(try await tdlib.getChat(chatId: $0))]" })
+                return chatSearchResult(ChatSearchAnswer(json: answer.json, incomplete: found.incomplete), cacheNote: answer.note)
 
             // Message Operations
             case "get_chat_history":
                 let parsed = try parseGetChatHistoryArgs(args)
-                let history = try await tdlib.getChatHistory(
+                var (history, synced) = try await syncState.during { try await tdlib.getChatHistory(
                     chatId: parsed.chatId,
                     limit: parsed.limit,
                     fromMessageId: parsed.fromMessageId,
                     maxMessages: parsed.maxMessages,
                     sinceDate: parsed.sinceDate,
                     untilDate: parsed.untilDate
-                )
+                ) }
+                let lastRead = try await lastReadCall(history, parsed) { await tdlib.accountUserId().map(self.chatCache.account) }
+                if let lastRead { history = lastRead.json }
                 result = try await historyAnswer(history, parsed) {
                     try await tdlib.senderContext(chatId: parsed.chatId, userIds: $0, chatIds: $1)
+                }
+                if let lastRead {
+                    let note = lastRead.finish(answeredBy: .tdlib(synced: synced))
+                    return CallTool.Result(content: [.text(result), .text(note)], isError: false)
                 }
 
             case "send_message":
@@ -709,15 +754,13 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             case "delete_messages":
                 let chatId = try requiredInt64(args, "chat_id")
-                guard let msgIds = int64ArrayArg(args, "message_ids") else {
-                    return errorResult("message_ids is required")
-                }
+                let msgIds = try requiredInt64List(args, "message_ids")
                 let revoke = args["revoke"]?.boolValue ?? true
                 result = try await tdlib.deleteMessages(chatId: chatId, messageIds: msgIds, revoke: revoke)
 
             case "forward_messages":
                 let ids = try parseChatForwardIds(args)
-                let msgIds = try parseForwardMessageIds(args)
+                let msgIds = try requiredInt64List(args, "message_ids")
                 let wait = try parseSendWaitSeconds(args)
                 result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds,
                                                          timeout: .seconds(wait))
@@ -761,18 +804,13 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             case "mark_as_read":
                 let chatId = try requiredInt64(args, "chat_id")
-                guard let msgIds = int64ArrayArg(args, "message_ids") else {
-                    return errorResult("message_ids is required")
-                }
+                let msgIds = try requiredInt64List(args, "message_ids")
                 result = try await tdlib.markAsRead(chatId: chatId, messageIds: msgIds)
 
             // Group Creation
             case "create_group":
-                guard let title = args["title"]?.stringValue,
-                      let userIds = int64ArrayArg(args, "user_ids") else {
-                    return errorResult("title and user_ids are required")
-                }
-                result = try await tdlib.createGroup(title: title, userIds: userIds)
+                let group = try parseCreateGroupArgs(args)
+                result = try await tdlib.createGroup(title: group.title, userIds: group.userIds)
 
             case "add_chat_member":
                 let ids = try parseChatUserIds(args)
@@ -835,20 +873,42 @@ public final class CheTelegramAllMCPServer: Sendable {
         guard localReaderTools.contains(name) else { return tdlibInUseResult(holderPid: holderPid) }
         do {
             let answer: LocalTDLibReader.Result
+            var cacheNote: String?
             switch name {
             case "get_chats":
                 answer = try reader.getChats(limit: try parseLimit(args, default: 50))
             case "search_chats":
                 guard let query = args["query"]?.stringValue else { return errorResult("query is required") }
-                answer = try reader.searchChats(query: query, limit: try parseLimit(args, default: 20))
+                let limit = try parseLimit(args, default: 20)
+                let rememberAs = try parseRememberAs(args)
+                let found = try reader.searchChats(query: query, limit: limit)
+                var named: LocalTDLibReader.Result?
+                let searched = await searchWithAliases(
+                    ChatSearchAnswer(json: found.json, incomplete: nil),
+                    doubt: found.undecodableCount == 0 ? nil : "\(found.undecodableCount) records of the local cache could not be read",
+                    query: query, limit: limit, rememberAs: rememberAs,
+                    account: { found.accountUserId.map(chatCache.account) },
+                    readChat: {
+                        let chat = try reader.getChat(chatId: $0)
+                        // The database is opened again: by now it can be another account's.
+                        guard chat.accountUserId == found.accountUserId else { return "[]" }
+                        named = chat
+                        return chat.json
+                    })
+                answer = LocalTDLibReader.Result(json: searched.json,
+                                                 undecodableCount: found.undecodableCount + (named?.undecodableCount ?? 0),
+                                                 freshness: named?.freshness ?? found.freshness)
+                cacheNote = searched.note
             case "get_chat_history":
                 let parsed = try parseGetChatHistoryArgs(args)
                 let history = try reader.getChatHistory(chatId: parsed.chatId, limit: parsed.limit,
                                                         fromMessageId: parsed.fromMessageId, maxMessages: parsed.maxMessages,
                                                         sinceDate: parsed.sinceDate, untilDate: parsed.untilDate)
-                let text = try await historyAnswer(history.json, parsed) {
+                let lastRead = try await lastReadCall(history.json, parsed) { history.accountUserId.map(chatCache.account) }
+                let text = try await historyAnswer(lastRead?.json ?? history.json, parsed) {
                     try reader.senderContext(chatId: parsed.chatId, userIds: $0, chatIds: $1)
                 }
+                cacheNote = lastRead?.finish(answeredBy: .localCache)
                 answer = LocalTDLibReader.Result(json: text, undecodableCount: history.undecodableCount,
                                                  freshness: history.freshness)
             case "search_messages":
@@ -871,7 +931,7 @@ public final class CheTelegramAllMCPServer: Sendable {
             return CallTool.Result(content: [
                 .text(answer.json),
                 .text(localCacheNote(holderPid: holderPid, result: answer)),
-            ], isError: false)
+            ] + (cacheNote.map { [.text($0)] } ?? []), isError: false)
         } catch let error as LocalReaderError {
             return localReaderUnavailableResult(error, holderPid: holderPid)
         } catch {
@@ -880,16 +940,6 @@ public final class CheTelegramAllMCPServer: Sendable {
     }
 
     // MARK: - Helpers
-
-    private func int64ArrayArg(_ args: [String: Value], _ key: String) -> [Int64]? {
-        guard let arr = args[key]?.arrayValue else { return nil }
-        let result = arr.compactMap { value -> Int64? in
-            if let n = value.intValue { return Int64(n) }
-            if let s = value.stringValue { return Int64(s) }
-            return nil
-        }
-        return result.isEmpty ? nil : result
-    }
 
     private func errorResult(_ message: String) -> CallTool.Result {
         CallTool.Result(content: [.text("Error: \(message)")], isError: true)
@@ -914,7 +964,7 @@ public final class CheTelegramAllMCPServer: Sendable {
             ]),
             "caption": prop("string", "Optional: text sent with the first file"),
             "reply_to_message_id": prop("integer", "Optional: message ID the first file replies to"),
-            "timeout_seconds": prop("integer", "Optional: how long to wait for the send results, 1 to 1800 (default 300)"),
+            "timeout_seconds": prop("integer", "Optional: how long to wait for the send results, waits for the rate limit included, 1 to 1800 (default 300). Give more for many files"),
         ]
         if photo {
             properties["compress"] = prop("boolean", "Optional: false sends the images as original files (default true)")

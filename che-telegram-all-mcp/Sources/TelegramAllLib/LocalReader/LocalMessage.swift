@@ -21,9 +21,11 @@ struct LocalMessage: Equatable {
     /// For `other`, the TDLib API constructor name of the content when the
     /// reader can name it (`TDLibContentTypeNames`; #118); nil otherwise.
     let contentType: String?
+    /// Sending it failed, so it never reached Telegram (#181).
+    let isFailedToSend: Bool
 
     init(id: Int64, chatId: Int64, date: Int32?, sender: Sender?, isOutgoing: Bool?, type: Kind,
-         text: String?, contentType: String? = nil) {
+         text: String?, contentType: String? = nil, isFailedToSend: Bool = false) {
         self.id = id
         self.chatId = chatId
         self.date = date
@@ -32,6 +34,7 @@ struct LocalMessage: Equatable {
         self.type = type
         self.text = text
         self.contentType = contentType
+        self.isFailedToSend = isFailedToSend
     }
 
     /// The TDLib-mode JSON object (`TDLibClient.messageToDict`); fields the
@@ -45,6 +48,7 @@ struct LocalMessage: Equatable {
         case nil: break
         }
         if let isOutgoing { result["is_outgoing"] = isOutgoing }
+        if isFailedToSend { result["sending_state"] = SendState.failedLabel }
         if let text { result["text"] = text }
         if let contentType { result["content_type"] = contentType }
         return result

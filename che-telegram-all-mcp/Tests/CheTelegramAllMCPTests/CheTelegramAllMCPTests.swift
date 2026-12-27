@@ -83,6 +83,14 @@ final class CheTelegramAllMCPTests: XCTestCase {
         }
     }
 
+    /// #189: the archive and the dump say that unsent messages are left out.
+    func testArchiveAndDumpDescribeUnsentMessages() throws {
+        for name in ["archive_chat_to_markdown", "dump_chat_to_markdown"] {
+            let tool = try XCTUnwrap(CheTelegramAllMCPServer.defineTools().first { $0.name == name })
+            XCTAssertTrue(try XCTUnwrap(tool.description).contains("unsent_messages_skipped"), name)
+        }
+    }
+
     func testToolsHaveInputSchema() {
         let tools = CheTelegramAllMCPServer.defineTools()
         for tool in tools {
@@ -105,7 +113,8 @@ final class CheTelegramAllMCPTests: XCTestCase {
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: cache) }
         let server = try await CheTelegramAllMCPServer(lock: TDLibProcessLock(cacheDirectory: cache, pid: getpid()),
-                                                       idleTimeout: 600)
+                                                       idleTimeout: 600,
+                                                       chatCache: ChatCacheStore(root: cache.appendingPathComponent(".che-msg")))
         let isOpen = await server.isTDLibOpen
         XCTAssertFalse(isOpen)
         let fd = open(cache.appendingPathComponent("che-telegram-all-mcp.tdlib.lock").path, O_RDWR | O_CREAT, 0o600)
