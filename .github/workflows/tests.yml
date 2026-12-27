@@ -27,7 +27,7 @@ concurrency:
 jobs:
   swift:
     name: ${{ matrix.package }}
-    runs-on: xcode-27
+    runs-on: xcode-27   # a machine of GitHub (actions/runner-images), not one of ours
     timeout-minutes: 45
     strategy:
       fail-fast: false   # the other packages still finish

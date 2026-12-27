@@ -115,6 +115,8 @@ cd che-slack-mcp && swift build -c release
 
 ## 測試
 
+開 PR 與推到 `main` 時，`.github/workflows/tests.yml` 會在 GitHub 的 Mac 上建置四個 Swift 套件，並跑下列測試（`E2ETests` 與 frontmatter 的 fuzz 除外）。只改到 `docs/`、`openspec/changes`、`openspec/specs`、`AGENTS.md` 或 `LICENSE` 時不啟動。GitHub 用的是 macOS 內建的 bash 3.2，shell 測試要在它上面跑得過。
+
 ```bash
 # Unit tests（離線）
 swift test --skip E2ETests
@@ -130,6 +132,12 @@ slack-mcp 的測試全部離線（假的傳輸層、暫存 keychain 檔案、合
 
 ```bash
 cd che-slack-mcp && swift test
+```
+
+line-mcp 的測試不操作 LINE；需要 macOS 27.3 的 SDK：
+
+```bash
+cd che-line-mcp && swift test
 ```
 
 Plugin 測試（repo 根目錄執行，需要 python3 + PyYAML；全部用 scratch 目錄與 stub，不會點擊滑鼠、不會碰真的 TDLib lock）：
