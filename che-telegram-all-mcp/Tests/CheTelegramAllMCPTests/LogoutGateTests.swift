@@ -106,7 +106,8 @@ final class LogoutGateTests: XCTestCase {
     }
 
     private func makeServer() async throws -> CheTelegramAllMCPServer {
-        try await CheTelegramAllMCPServer(lock: TDLibProcessLock(cacheDirectory: cache, pid: getpid()), idleTimeout: 600)
+        try await CheTelegramAllMCPServer(lock: TDLibProcessLock(cacheDirectory: cache, pid: getpid()), idleTimeout: 600,
+                                          chatCache: ChatCacheStore(root: cache.appendingPathComponent(".che-msg")))
     }
 
     /// Each server has its own gate: a logout running in one does not refuse

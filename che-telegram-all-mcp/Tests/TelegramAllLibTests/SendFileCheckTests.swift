@@ -78,6 +78,7 @@ final class SendFileCheckTests: XCTestCase {
         XCTAssertEqual(SendFileRejection.notARegularFile.rawValue, "not a regular file")
         XCTAssertEqual(SendFileRejection.inProtectedDirectory.rawValue, "in a protected directory")
         XCTAssertEqual(SendFileRejection.notAnImage.rawValue, "not an image")
+        XCTAssertEqual(SendFileRejection.protectedFile.rawValue, "protected file")
     }
 
     func testEveryListedDirectoryIsProtected() throws {
@@ -110,6 +111,80 @@ final class SendFileCheckTests: XCTestCase {
             throw XCTSkip("no data-volume alias for \(resolved) on this system")
         }
         XCTAssertEqual(rejection([alias]), SendFileCheckError(path: alias, reason: .inProtectedDirectory))
+    }
+
+    // spec-example: telegram-file-sending / Browser data directories are refused
+    func testBrowserDataDirectoriesAreRefused() throws {
+        for relative in ["Library/Cookies/Cookies.binarycookies", "Library/Safari/History.db",
+                         "Library/Application Support/Google/Chrome/Default/Cookies",
+                         "Library/Application Support/Firefox/Profiles/a.default/cookies.sqlite"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .inProtectedDirectory), relative)
+        }
+    }
+
+    // spectra-scenario: telegram-file-sending / A file inside a protected directory refuses the whole call / Safari's container and the other listed browsers are refused
+    func testSafarisContainerAndTheOtherListedBrowsersAreRefused() throws {
+        for relative in ["Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+                         "Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies",
+                         "Library/Application Support/Microsoft Edge/Default/Cookies",
+                         "Library/Application Support/Arc/User Data/Default/Cookies",
+                         "Library/Application Support/Chromium/Default/Cookies",
+                         "Library/Application Support/Vivaldi/Default/Cookies",
+                         "Library/Application Support/com.operasoftware.Opera/Default/Cookies"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .inProtectedDirectory), relative)
+        }
+        for relative in ["Library/Containers/com.example.notes/Data/notes.txt",
+                         "Library/Application Support/Arcade/notes.txt"] {
+            XCTAssertNil(rejection([try makeFile(relative)]), relative)
+        }
+    }
+
+    // spec-example: telegram-file-sending / Any tool's settings under the config directory are refused
+    func testAnyToolsSettingsUnderTheConfigDirectoryAreRefused() throws {
+        for relative in [".config/gh/hosts.yml", ".config/other-tool/settings.json"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .inProtectedDirectory), relative)
+        }
+    }
+
+    func testAGitHubConfigDirectoryLinkedOutOfTheConfigDirectoryIsRefused() throws {
+        let hosts = try makeFile("dotfiles/gh/hosts.yml")
+        try FileManager.default.createDirectory(atPath: home + "/.config", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: home + "/.config/gh", withDestinationPath: home + "/dotfiles/gh")
+        for path in [home + "/.config/gh/hosts.yml", hosts] {
+            XCTAssertEqual(rejection([path]), SendFileCheckError(path: path, reason: .inProtectedDirectory), path)
+        }
+    }
+
+    // spec-example: telegram-file-sending / A credential file in the home directory is refused
+    func testACredentialFileInTheHomeDirectoryIsRefused() throws {
+        for name in [".netrc", ".git-credentials", ".npmrc", ".pypirc"] {
+            let file = try makeFile(name)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .protectedFile), name)
+        }
+        let link = home + "/Desktop/netrc-copy"
+        try FileManager.default.createDirectory(atPath: home + "/Desktop", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: home + "/.netrc")
+        XCTAssertEqual(rejection([link]), SendFileCheckError(path: link, reason: .protectedFile))
+        XCTAssertNil(rejection([try makeFile("projects/.npmrc")]))
+    }
+
+    // spec-example: telegram-file-sending / An env file anywhere is refused
+    func testAnEnvFileAnywhereIsRefused() throws {
+        for relative in ["project/.env", "project/.env.local", "project/.ENV", "project/.env.\u{301}x"] {
+            let file = try makeFile(relative)
+            XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .protectedFile), relative)
+        }
+        let toEnv = home + "/link.txt"
+        try FileManager.default.createSymbolicLink(atPath: toEnv, withDestinationPath: home + "/project/.env")
+        XCTAssertEqual(rejection([toEnv]), SendFileCheckError(path: toEnv, reason: .protectedFile))
+        let notes = try makeFile("project/notes.txt")
+        let namedEnv = home + "/.env"
+        try FileManager.default.createSymbolicLink(atPath: namedEnv, withDestinationPath: notes)
+        XCTAssertEqual(rejection([namedEnv]), SendFileCheckError(path: namedEnv, reason: .protectedFile))
+        XCTAssertNil(rejection([try makeFile("project/.environment"), try makeFile("project/env.txt")]))
     }
 
     func testANameThatOnlyStartsLikeAProtectedDirectoryPasses() throws {

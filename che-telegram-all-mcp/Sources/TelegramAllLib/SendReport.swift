@@ -15,12 +15,14 @@ public struct SendReport: Encodable, Equatable, Sendable {
         public let sentAs: String
         public let messageId: Int64?
         public let fallbackReason: String?
+        /// How long the file waited for the rate limit before it was sent again (#181).
+        public let waitedSeconds: Int?
         public let error: ErrorEntry?
         public let note: String?
 
         enum CodingKeys: String, CodingKey {
             case path, status, sentAs = "sent_as", messageId = "message_id"
-            case fallbackReason = "fallback_reason", error, note
+            case fallbackReason = "fallback_reason", waitedSeconds = "waited_seconds", error, note
         }
     }
 
@@ -43,8 +45,10 @@ public struct SendReport: Encodable, Equatable, Sendable {
     public static let unconfirmedNote = "still uploading or already sent; check the chat before sending again"
 
     /// The report for `files` from `outcomes`, keyed by each file's input
-    /// index; a file without an outcome is `unconfirmed`.
-    public static func make(chatId: Int64, files: [PlannedFile], outcomes: [Int: SendOutcome]) -> SendReport {
+    /// index; a file without an outcome is `unconfirmed`. `waited` has the
+    /// seconds of the files that were sent again.
+    public static func make(chatId: Int64, files: [PlannedFile], outcomes: [Int: SendOutcome],
+                            waited: [Int: Int] = [:]) -> SendReport {
         let entries = files.sorted { $0.index < $1.index }.map { file -> FileEntry in
             let outcome = outcomes[file.index] ?? .unconfirmed
             var status = "unconfirmed", messageId: Int64?, error: ErrorEntry?, note: String?
@@ -55,7 +59,8 @@ public struct SendReport: Encodable, Equatable, Sendable {
             case .unconfirmed: note = unconfirmedNote
             }
             return FileEntry(path: file.path, status: status, sentAs: file.form.rawValue, messageId: messageId,
-                             fallbackReason: file.fallbackReason?.rawValue, error: error, note: note)
+                             fallbackReason: file.fallbackReason?.rawValue, waitedSeconds: waited[file.index],
+                             error: error, note: note)
         }
         func count(_ status: String) -> Int { entries.filter { $0.status == status }.count }
         return SendReport(chatId: chatId, files: entries,
@@ -63,10 +68,16 @@ public struct SendReport: Encodable, Equatable, Sendable {
                                            deleted: count("deleted"), unconfirmed: count("unconfirmed")))
     }
 
-    /// `failed` with TDLib's error for every file of `groups`: the group TDLib
-    /// refused to create and the groups after it, which are not sent.
-    public static func failing(_ groups: ArraySlice<SendGroup>, code: Int, message: String) -> [Int: SendOutcome] {
-        Dictionary(uniqueKeysWithValues: groups.flatMap(\.files).map { ($0.index, SendOutcome.failed(code: code, message: message)) })
+    /// The error of a file whose group was not sent because sending had stopped before it.
+    public static let notSentMessage = "Not sent: sending stopped at an earlier file of this call."
+    /// The error of a file whose group was not sent because the call had been cancelled.
+    public static let cancelledMessage = "Not sent: the call was cancelled."
+
+    /// The outcomes when sending stops at the first of `groups`: `outcome` for its files, and
+    /// `failed` with `notSentMessage` for those of the groups after it.
+    public static func stopped(at groups: ArraySlice<SendGroup>, _ outcome: SendOutcome) -> [Int: SendOutcome] {
+        let later = groups.dropFirst().flatMap(\.files).map { ($0.index, SendOutcome.failed(code: 0, message: notSentMessage)) }
+        return Dictionary(uniqueKeysWithValues: (groups.first?.files ?? []).map { ($0.index, outcome) } + later)
     }
 
     /// The report as JSON, keys sorted.

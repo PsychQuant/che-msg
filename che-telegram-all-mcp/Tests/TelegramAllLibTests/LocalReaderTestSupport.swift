@@ -196,12 +196,12 @@ enum LocalReaderRecords {
     }
 
     /// `Message::store` for a text message; with `forwarded`, a message whose
-    /// forward info (flags3 bit 12) the reader does not decode.
+    /// forward info (flags3 bit 12) the reader does not decode; with `failed`, `is_failed_to_send`.
     static func message(id: Int64, sender: Int64, date: Int32, outgoing: Bool = false,
-                        text: String, forwarded: Bool = false) -> [UInt8] {
+                        text: String, forwarded: Bool = false, failed: Bool = false) -> [UInt8] {
         var w = TLWriter()
         w.int32(57)
-        w.uint32(flags(10) | (outgoing ? flags(1) : 0) | (forwarded ? flags(29) : 0))
+        w.uint32(flags(10) | (outgoing ? flags(1) : 0) | (failed ? flags(2) : 0) | (forwarded ? flags(29) : 0))
         if forwarded { w.uint32(flags(29)); w.uint32(flags(12)) }
         w.int64(id); w.int64(sender); w.int32(date)
         if forwarded { w.int64(0x0BAD_F00D) }

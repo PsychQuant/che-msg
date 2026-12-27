@@ -217,6 +217,20 @@ final class ArchiveMediaTests: XCTestCase {
         XCTAssertEqual(object["media_retried_ids"] as? [Int], [7100])
     }
 
+    /// An archive of 0.11.0 can have put the id of a message that was never sent on the list.
+    func testMediaOfAMessageThatWasNotSentIsNotRetried() async throws {
+        for state in ["pending", "failed"] {
+            let root = scratch(), out = root.appendingPathComponent("out")
+            let downloader = FakeDownloader(cache: root.appendingPathComponent("cache"))
+            downloader.messages = [7100: Self.media(7100, 3, fileId: 71).merging(["sending_state": state]) { $1 }]
+            let result = try await archiver([], downloader: downloader)
+                .archive(.init(chatId: 777, outputDir: out, utcOffset: "+08:00", retryMediaMessageIds: [7100]))
+            XCTAssertEqual(result.mediaGoneIds, [7100], state)
+            XCTAssertEqual(result.mediaFailedIds, [], state)
+            XCTAssertEqual(downloader.downloads, [], state)
+        }
+    }
+
     func testLocalCacheCountsPendingMediaAndKeepsRetryIds() async throws {
         let root = scratch(), out = root.appendingPathComponent("out")
         let result = try await archiver([Self.media(7100, 3, fileId: 71), ChatArchiverTests.msg(6900, 1)],

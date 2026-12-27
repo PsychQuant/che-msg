@@ -1,5 +1,6 @@
 import Foundation
 import CheTelegramAllMCPCore
+import TelegramAllLib
 
 // Argv dispatch BEFORE any TDLib/MCP init so --version / --help return in
 // sub-second wall-clock without paying the ~10s cold-start cost (#29).
@@ -26,8 +27,9 @@ case .runServer:
     do {
         let server = try await CheTelegramAllMCPServer()
         try await server.run()
+        ProcessExit.leave(status: 0)
     } catch {
         fputs("Error: \(error)\n", stderr)
-        exit(1)
+        ProcessExit.leave(status: 1)
     }
 }

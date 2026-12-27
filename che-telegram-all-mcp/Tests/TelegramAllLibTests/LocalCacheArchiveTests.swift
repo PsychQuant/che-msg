@@ -26,6 +26,7 @@ final class LocalCacheArchiveTests: XCTestCase {
         func searchMessages(chatId: Int64, query: String, limit: Int) throws -> LocalTDLibReader.Result {
             throw LocalReaderError.keyNotFound
         }
+        func getChat(chatId: Int64) throws -> LocalTDLibReader.Result { throw LocalReaderError.keyNotFound }
         func senderContext(chatId: Int64, userIds: [Int64], chatIds: [Int64]) throws -> SenderContext {
             throw LocalReaderError.keyNotFound
         }

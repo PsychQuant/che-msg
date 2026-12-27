@@ -12,7 +12,7 @@ import SlackWebLib
 /// entry. Any other failure (session, rate limit, Enterprise Grid, network,
 /// cancellation) is thrown, since it would fail every later lookup too.
 struct DirectMessageNames {
-    struct Name: Equatable {
+    struct Name: Equatable, Sendable {
         let value: String?
         let error: String?
     }
@@ -22,12 +22,9 @@ struct DirectMessageNames {
 
     init(limit: Int) { self.limit = limit }
 
-    /// Whether `user` was looked up already, so asking again costs nothing.
-    func isKnown(_ user: String) -> Bool { cache[user] != nil }
-
-    /// What `user` is called, once looked up; nil before, and for a user
-    /// without a name.
-    func knownName(of user: String) -> String? { cache[user]?.value }
+    /// What the lookup of `user` answered, a user without a name included;
+    /// nil before it, so asking for a known one again costs nothing.
+    func known(_ user: String) -> Name? { cache[user] }
 
     mutating func name(of user: String, lookup: () async throws -> SlackUser) async throws -> Name {
         if let known = cache[user] { return known }

@@ -116,7 +116,7 @@ final class LocalReaderMessageDecodingTests: XCTestCase {
 
     // MARK: - Decoded messages
 
-    /// Spec example "one text message".
+    // spectra-scenario: telegram-local-reader / Chat history from the local cache / one text message
     func testTextMessageMatchesTheSpecExample() throws {
         XCTAssertEqual(try json(decode(Spec())),
                        #"{"chat_id":777,"date":1760000000,"id":5242880,"is_outgoing":false,"sender":{"type":"user","user_id":1001},"text":"hello","type":"text"}"#)

@@ -150,7 +150,7 @@ final class SendResultOrderTests: XCTestCase {
     func testSendFilesIsASendInProgressUntilItHasReadItsResults() throws {
         let source = try source("TDLibClient+SendFiles.swift")
         let begin = try XCTUnwrap(source.range(of: "let sending = sendResults.beginSend()\n        defer { sendResults.endSend(sending) }"))
-        let firstGroup = try XCTUnwrap(source.range(of: "messages = try await send(group)"))
+        let firstGroup = try XCTUnwrap(source.range(of: "}.send(groups, timeout: timeout) { group in"))
         XCTAssertLessThan(begin.lowerBound, firstGroup.lowerBound)
     }
 

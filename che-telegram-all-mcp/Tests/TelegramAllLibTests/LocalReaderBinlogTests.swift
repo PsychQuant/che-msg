@@ -50,6 +50,20 @@ final class LocalReaderBinlogTests: XCTestCase {
         }
     }
 
+    // spectra-scenario: telegram-chat-cache / Two accounts do not share a cache / my_id values
+    func testTheAccountIsAPositiveDecimalMyId() throws {
+        let table: [(value: String?, account: Int64?)] = [
+            ("1234567", 1_234_567), (nil, nil), ("0", nil), ("-5", nil), ("user1234567", nil), ("+5", nil), ("", nil),
+        ]
+        for (value, account) in table {
+            let dir = try LocalReaderFixture.copy(for: self)
+            if let value {
+                try LocalReaderFixture.appendBinlogEvents([.keyValue("my_id", value)], to: dir.appendingPathComponent("td.binlog").path)
+            }
+            XCTAssertEqual(try TDLibCacheDatabase(directory: dir.path).accountUserId, account, "\(value ?? "absent")")
+        }
+    }
+
     // Scenario: Truncated last event is skipped
     func testTruncatedLastEventIsSkippedAndTheKeyIsStillFound() throws {
         let key = try TDLibBinlogReader.sqliteKey(fromBinlogAt: path("td.binlog.truncated"))

@@ -9,6 +9,24 @@ struct TelegramAll: AsyncParsableCommand {
         abstract: "Telegram personal account CLI (via TDLib)",
         subcommands: [AuthStatus.self, AuthPhone.self, AuthCode.self, AuthPassword.self, Me.self, Chats.self, History.self, Search.self, Send.self, Contacts.self]
     )
+
+    /// `AsyncParsableCommand.main()`, except that the process ends with `ProcessExit.leave` (#57).
+    static func main() async {
+        do {
+            var command = try parseAsRoot()
+            if var asyncCommand = command as? AsyncParsableCommand {
+                try await asyncCommand.run()
+            } else {
+                try command.run()
+            }
+        } catch {
+            let code = exitCode(for: error)
+            let message = fullMessage(for: error)
+            if !message.isEmpty { fputs(message + "\n", code.isSuccess ? stdout : stderr) }
+            ProcessExit.leave(status: code.rawValue)
+        }
+        ProcessExit.leave(status: 0)
+    }
 }
 
 // MARK: - Shared

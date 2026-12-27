@@ -25,6 +25,7 @@ final class ArchiveToolTests: XCTestCase {
         func searchMessages(chatId: Int64, query: String, limit: Int) throws -> LocalTDLibReader.Result {
             throw LocalReaderError.keyNotFound
         }
+        func getChat(chatId: Int64) throws -> LocalTDLibReader.Result { throw LocalReaderError.keyNotFound }
         func senderContext(chatId: Int64, userIds: [Int64], chatIds: [Int64]) throws -> SenderContext {
             throw LocalReaderError.keyNotFound
         }
@@ -60,7 +61,8 @@ final class ArchiveToolTests: XCTestCase {
         if server == nil {
             try holdTDLib(asPid: 4242)
             server = try await CheTelegramAllMCPServer(lock: TDLibProcessLock(cacheDirectory: cache, pid: getpid()),
-                                                       idleTimeout: 600, reader: reader)
+                                                       idleTimeout: 600, reader: reader,
+                                                       chatCache: ChatCacheStore(root: cache.appendingPathComponent(".che-msg")))
         }
         let server = try XCTUnwrap(server)
         let result = await server.handleToolCall(name: "archive_chat_to_markdown", arguments: args)
