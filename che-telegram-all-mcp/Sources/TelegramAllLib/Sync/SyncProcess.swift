@@ -93,14 +93,15 @@ public final class SyncProcess<Client: SyncClient> {
             await clock.sleep(Self.beat)
             return
         } catch {
-            say("error", "TDLib was not opened: \(error.localizedDescription)")
+            say("status", "TDLib was not opened: \(error.localizedDescription); trying again every \(Int(Self.loginRetry)) s")
             await waitForLogin(.waitingForParameters)
             return
         }
-        said["error"] = nil
         let state = await settled(client)
         if Task.isCancelled { return }
         guard state == .ready else {
+            say("status", "TDLib is not logged in (\(state.rawValue)); it is released for a login (auth_run in a Claude "
+                + "Code session, or telegram-all auth-phone) and opened again every \(Int(Self.loginRetry)) s")
             await waitForLogin(state)
             return
         }
@@ -133,8 +134,6 @@ public final class SyncProcess<Client: SyncClient> {
 
     /// Closes TDLib, releases the lock and waits `loginRetry` seconds, with heartbeats.
     private func waitForLogin(_ state: TDLibClient.AuthState) async {
-        say("status", "TDLib is not logged in (\(state.rawValue)); it is released for a login (auth_run in a Claude "
-            + "Code session, or telegram-all auth-phone) and opened again every \(Int(Self.loginRetry)) s")
         userVersion = nil
         userVersionIsRead = false
         write(.needsLogin, authorization: state)

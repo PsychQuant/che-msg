@@ -7,7 +7,7 @@ struct TelegramAll: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "telegram-all",
         abstract: "Telegram personal account CLI (via TDLib)",
-        subcommands: [AuthStatus.self, AuthPhone.self, AuthCode.self, AuthPassword.self, Me.self, Chats.self, History.self, Search.self, Send.self, Contacts.self]
+        subcommands: [AuthStatus.self, AuthPhone.self, AuthCode.self, AuthPassword.self, Me.self, Chats.self, History.self, Search.self, Send.self, Contacts.self, Sync.self]
     )
 
     /// `AsyncParsableCommand.main()`, except that the process ends with `ProcessExit.leave` (#57).
