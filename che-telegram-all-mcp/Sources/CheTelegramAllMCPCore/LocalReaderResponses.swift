@@ -17,11 +17,13 @@ internal let localReaderUnsupportedTools: Set<String> = [
 ]
 
 /// `{"type":"tdlib_in_use","lock_holder_pid":<int or null>,"message":...}`
-internal func tdlibInUseResult(holder: TDLibHolder) -> CallTool.Result {
+/// `notTaken` is why the sync process, when it is the holder, did not run the tool for the server (#62).
+internal func tdlibInUseResult(holder: TDLibHolder, notTaken: String? = nil) -> CallTool.Result {
     jsonErrorResult([
         "type": "tdlib_in_use",
         "lock_holder_pid": holder.pid.map { NSNumber(value: $0) } ?? NSNull(),
-        "message": "TDLib is in use by \(holder), so this tool cannot run now. " + holder.releaseHint,
+        "message": "TDLib is in use by \(holder), so this tool cannot run now. "
+            + (notTaken.map { notTakenSentence($0) + " " } ?? "") + holder.releaseHint,
     ])
 }
 
@@ -49,8 +51,9 @@ internal func localReaderUnavailableResult(_ error: LocalReaderError, holder: TD
 /// The second content item of a reader result: where the result came from,
 /// how many records could not be decoded, and how recent the cache is for
 /// each chat the result covers. `syncProcess` is the holder's state when it is
-/// the sync process: then one line says how current that process is (#62).
-internal func localCacheNote(holderPid: Int32?, syncProcess: SyncProcessState? = nil, result: LocalTDLibReader.Result,
+/// the sync process: then one line says how current that process is, and `notTaken`
+/// why it did not run an archive itself (#62).
+internal func localCacheNote(holderPid: Int32?, syncProcess: SyncProcessState? = nil, notTaken: String? = nil, result: LocalTDLibReader.Result,
                              timeZone: TimeZone = .current, now: Date = Date()) -> String {
     let holder = TDLibHolder(pid: holderPid, syncProcess: syncProcess)
     let day = DateFormatter()
@@ -63,6 +66,7 @@ internal func localCacheNote(holderPid: Int32?, syncProcess: SyncProcessState? =
         "undecodable records: \(result.undecodableCount)",
     ]
     if let syncProcess { lines.insert(syncProcessLine(syncProcess, now: now), at: 2) }
+    if let notTaken { lines.insert(notTakenSentence(notTaken), at: 2) }
     for chat in result.freshness {
         switch chat.newest {
         case .date(let unix):
@@ -77,7 +81,7 @@ internal func localCacheNote(holderPid: Int32?, syncProcess: SyncProcessState? =
     return lines.joined(separator: "\n")
 }
 
-private func jsonErrorResult(_ payload: [String: Any]) -> CallTool.Result {
+internal func jsonErrorResult(_ payload: [String: Any]) -> CallTool.Result {
     let data = (try? JSONOutput.data(payload)) ?? Data()
     return CallTool.Result(content: [.text(String(decoding: data, as: UTF8.self))],
                            isError: true)

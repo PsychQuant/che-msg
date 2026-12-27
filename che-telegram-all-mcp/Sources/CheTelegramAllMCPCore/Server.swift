@@ -47,6 +47,7 @@ public final class CheTelegramAllMCPServer: Sendable {
     private let reader: LocalCacheReading
     /// Tells whether the process that holds TDLib is the resident sync process (#62).
     private let syncHolder: SyncHolder
+    private let syncSocket: SyncSocket
     /// Aliases and last-read marks of the accounts (telegram-chat-cache, #100).
     private let chatCache: ChatCacheStore
     /// `CHE_TELEGRAM_ALL_EXPORT_ROOT`, read once at startup: both
@@ -80,6 +81,7 @@ public final class CheTelegramAllMCPServer: Sendable {
          transport: any Transport = StdioTransport(),
          answerTimeout: TimeInterval = defaultAnswerTimeout) async throws {
         syncHolder = SyncHolder(cacheDirectory: lock.cacheDirectory)
+        syncSocket = SyncSocket(cacheDirectory: lock.cacheDirectory)
         self.reader = reader ?? Self.localReader(directory: TDLibClient.databaseDirectory, syncHolder: syncHolder)
         self.chatCache = chatCache
         self.exportRoot = exportRoot
@@ -873,8 +875,9 @@ public final class CheTelegramAllMCPServer: Sendable {
     /// `localReaderTools` (five reading tools and `archive_chat_to_markdown`) are
     /// answered from TDLib's local cache with a source note, the other read tools
     /// report `local_reader_unsupported`, and every other tool reports
-    /// `tdlib_in_use`. `auth_status` is answered from the state file when the
-    /// holder is the sync process (#62). Arguments are checked as in TDLib mode.
+    /// `tdlib_in_use`. When the holder is the sync process (#62), `auth_status` is
+    /// answered from the state file, and that process is asked to run an archive
+    /// or a media download. Arguments are checked as in TDLib mode.
     private func handleWhileTDLibIsHeld(name: String, arguments args: [String: Value],
                                         holderPid: Int32?) async -> CallTool.Result {
         let holder = TDLibHolder(pid: holderPid, syncProcess: syncHolder.state(ofHolder: holderPid))
@@ -882,8 +885,15 @@ public final class CheTelegramAllMCPServer: Sendable {
             return localReaderUnsupportedResult(tool: name, holder: holder)
         }
         if name == "auth_status", let syncProcess = holder.syncProcess { return authStatusResult(syncProcess: syncProcess) }
-        guard localReaderTools.contains(name) else { return tdlibInUseResult(holder: holder) }
+        var notTaken: String?
         do {
+            if let syncProcess = holder.syncProcess, let request = try syncRequest(tool: name, arguments: args) {
+                switch await handOver(request, to: syncProcess, at: syncSocket) {
+                case .done(let result): return result
+                case .notTaken(let reason): notTaken = reason
+                }
+            }
+            guard localReaderTools.contains(name) else { return tdlibInUseResult(holder: holder, notTaken: notTaken) }
             let answer: LocalTDLibReader.Result
             var cacheNote: String?
             switch name {
@@ -943,7 +953,8 @@ public final class CheTelegramAllMCPServer: Sendable {
             return CallTool.Result(content: [
                 .text(answer.json),
                 // The state now, not the one from before the read: an archive can take long.
-                .text(localCacheNote(holderPid: holderPid, syncProcess: syncHolder.state(ofHolder: holderPid), result: answer)),
+                .text(localCacheNote(holderPid: holderPid, syncProcess: syncHolder.state(ofHolder: holderPid), notTaken: notTaken,
+                                     result: answer)),
             ] + (cacheNote.map { [.text($0)] } ?? []), isError: false)
         } catch let error as LocalReaderError {
             return localReaderUnavailableResult(error, holder: holder)
