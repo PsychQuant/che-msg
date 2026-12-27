@@ -64,6 +64,35 @@ final class LocalReaderToolTests: XCTestCase {
     private let helloThereMessage = #"{"chat_id":777,"date":1760086400,"id":6291456,"is_outgoing":false,"sender":{"type":"user","user_id":777},"text":"Hello there","type":"text"}"#
     private let forwardedMessage = #"{"chat_id":777,"date":1760172800,"id":7340032,"is_outgoing":true,"sender":{"type":"user","user_id":42},"type":"unknown"}"#
 
+    // MARK: - The account and one chat by its id (telegram-chat-cache, #100)
+
+    /// Every answer names the account it was read for.
+    func testEveryAnswerCarriesTheAccount() async throws {
+        let dir = try cacheDirectory()
+        try LocalReaderFixture.appendBinlogEvents([.keyValue("my_id", "1234567")], to: dir.appendingPathComponent("td.binlog").path)
+        let reader = LocalTDLibReader(directory: dir.path)
+        let export = dir.appendingPathComponent("chat.md").path
+        let answers = [
+            try reader.getChats(limit: 10), try reader.searchChats(query: "Bob", limit: 10), try reader.getChat(chatId: 777),
+            try reader.getChatHistory(chatId: 777), try reader.searchMessages(chatId: 777, query: "hello", limit: 10),
+            try await reader.dumpChatToMarkdown(chatId: 777, outputPath: export),
+        ]
+        XCTAssertEqual(answers.map(\.accountUserId), Array(repeating: 1_234_567, count: 6))
+        XCTAssertNil(try self.reader().getChats(limit: 10).accountUserId)
+    }
+
+    /// The same object as a search gives, in an array; an unknown chat gives an empty one.
+    func testOneChatIsReadByItsId() throws {
+        let reader = try reader()
+        let bob = try reader.getChat(chatId: 777)
+        XCTAssertEqual(try normalized(bob.json), try normalized(reader.searchChats(query: "Bob Chen", limit: 10).json))
+        XCTAssertEqual(bob.freshness.map(\.chatId), [777])
+        let unknown = try reader.getChat(chatId: 4_040)
+        XCTAssertEqual(unknown.json, "[]")
+        XCTAssertEqual(unknown.undecodableCount, 1)
+        XCTAssertEqual(unknown.freshness, [])
+    }
+
     // MARK: - get_chats
 
     func testGetChatsListsTheMainListWithLastMessages() throws {

@@ -105,7 +105,8 @@ final class CheTelegramAllMCPTests: XCTestCase {
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: cache) }
         let server = try await CheTelegramAllMCPServer(lock: TDLibProcessLock(cacheDirectory: cache, pid: getpid()),
-                                                       idleTimeout: 600)
+                                                       idleTimeout: 600,
+                                                       chatCache: ChatCacheStore(root: cache.appendingPathComponent(".che-msg")))
         let isOpen = await server.isTDLibOpen
         XCTAssertFalse(isOpen)
         let fd = open(cache.appendingPathComponent("che-telegram-all-mcp.tdlib.lock").path, O_RDWR | O_CREAT, 0o600)

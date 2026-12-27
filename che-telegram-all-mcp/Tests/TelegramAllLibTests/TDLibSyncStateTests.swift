@@ -172,4 +172,24 @@ final class TDLibSyncStateTests: XCTestCase {
         XCTAssertEqual(state.snapshot.unsyncedSeconds, 0)
         XCTAssertEqual(state.snapshot.updatingSeconds, 0)
     }
+
+    /// What a read may be missing is decided while it runs, not by the state after it (#100).
+    // spectra-scenario: telegram-chat-cache / Sync completes after the fetch / the state during a read
+    func testAReadCountsAsSyncedOnlyWhenTDLibWasSyncedThroughout() async {
+        let ready = "connectionStateReady", updating = "connectionStateUpdating"
+        let table: [(before: String, during: [String], synced: Bool)] = [
+            (ready, [], true), (ready, [ready], true), (updating, [ready], false), (ready, [updating], false),
+            (ready, [updating, ready], false), (updating, [], false),
+        ]
+        for row in table {
+            state.tdlibOpened()
+            state.record(row.before)
+            let read = await state.during { () async -> Int in
+                row.during.forEach(state.record)
+                return 7
+            }
+            XCTAssertEqual(read.answer, 7)
+            XCTAssertEqual(read.synced, row.synced, "\(row)")
+        }
+    }
 }
