@@ -61,6 +61,28 @@ package enum AX {
               let rows = result as? [Element], rows.count == count else { return nil }
         return rows
     }
+    /// What `row` has at its own centre. This works for a row scrolled out of
+    /// view and behind other windows. Only an element of this very row counts.
+    static func buttonNow(in row: Element) -> Element? {
+        guard let frame = frame(row), !frame.isEmpty else { return nil }
+        var found: Element?
+        guard AXUIElementCopyElementAtPosition(row, Float(frame.midX), Float(frame.midY), &found) == .success,
+              let found, same(element(found, kAXParentAttribute), row) else { return nil }
+        return found
+    }
+    private static func frame(_ e: Element) -> CGRect? {
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard let position = attribute(e, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
+              let extent = attribute(e, kAXSizeAttribute), CFGetTypeID(extent) == AXValueGetTypeID(),
+              AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(extent as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+    /// False for an element that merely did not answer in time.
+    static func isRemoved(_ e: Element) -> Bool {
+        var role: CFTypeRef?
+        return AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &role) == .invalidUIElement
+    }
     package static func role(_ e: Element) -> String { string(e, kAXRoleAttribute) }
     package static func actions(_ e: Element) -> [String] {
         var names: CFArray?
