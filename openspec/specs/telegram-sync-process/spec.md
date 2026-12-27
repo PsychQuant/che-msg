@@ -24,7 +24,7 @@ The sync process SHALL write the state file as one JSON object with exactly thes
 | `tdlib_version`, `tdlib_commit` | the version and commit hash of the TDLib linked into the sync process |
 | `user_version` | the `user_version` of `db.sqlite`, read once TDLib is authorized; null before that, or when it cannot be read |
 | `authorization_state` | the authorization state as `auth_status` names it; null when the status is `stopped` |
-| `connection_state` | the last TDLib connection state; null when TDLib is closed or has reported none |
+| `connection_state` | the last TDLib connection state; null when the status is not `syncing`, or TDLib has reported none |
 | `unsynced_seconds`, `updating_seconds` | the durations the `telegram-tdlib-lifecycle` capability defines, measured in the sync process |
 | `heartbeat_at` | when the file was written, in Unix seconds |
 
@@ -86,6 +86,18 @@ The file SHALL have the permissions 0600. It SHALL be written to a temporary fil
 - **GIVEN** a sync process that wrote `needs_login` and then released TDLib because a login is needed
 - **WHEN** a sync process with PID 5151 takes the lock and writes its state, and the first one goes on for 325 seconds and is then ended
 - **THEN** the state file is byte for byte the one PID 5151 wrote
+
+#### Scenario: The last record before the lock is released
+
+- **WHEN** the sync process gives TDLib up
+- **THEN** its last record has no connection state, whatever TDLib reported last
+
+##### Example: a connection that was up
+
+| TDLib | Last connection state TDLib reported | The last record |
+| --- | --- | --- |
+| logged in, and the sync process is told to end | `connectionStateReady` | `stopped`, `connection_state` null |
+| asks for a phone number | `connectionStateReady` | `needs_login`, `connection_state` null |
 
 ---
 ### Requirement: The sync process keeps TDLib open
@@ -262,7 +274,7 @@ For each connection the sync process SHALL ask the operating system for the user
 
 Before it runs a request, the sync process SHALL check it again under the rules the tools have for their parameters, including where `output_dir` may be, and SHALL answer a violation with the message the tool gives. When a request starts, which can be long after it arrived, the sync process SHALL ask once more where its `output_dir` leads. It SHALL run a request with its own TDLib, under the rules of the `telegram-chat-archive` capability, and SHALL answer with the tool's own result or error. Requests SHALL be run one after the other. A request SHALL NOT be cut off because it takes long, and heartbeats SHALL go on while it runs. When the client goes away, the request SHALL still run to its end, and only the answer is dropped.
 
-As soon as the sync process sees that TDLib is no longer authorized, also while TDLib is still closing, and before it closes TDLib for whatever reason, it SHALL accept no new request and SHALL refuse those that have not started. Before it closes TDLib it SHALL give the request that runs up to 5 seconds to end. It SHALL cancel a request that runs longer and end the connection to its client, and SHALL NOT release the lock before that request has ended; its day files are complete ones, because each is replaced in one step.
+As soon as the sync process sees that TDLib is no longer authorized, also while TDLib is still closing, and before it closes TDLib for whatever reason, it SHALL accept no new request and SHALL refuse those that have not started. Before it closes TDLib it SHALL give the request that runs up to 5 seconds to end. For a request that runs longer it SHALL first end the connection to the client, so that no answer can follow, and then cancel the request; it SHALL NOT release the lock before that request has ended; its day files are complete ones, because each is replaced in one step. When TDLib is authorized again without having been closed, the sync process SHALL serve the socket again at the next heartbeat at which no request from before still runs.
 
 #### Scenario: A request of another kind
 
@@ -390,6 +402,28 @@ As soon as the sync process sees that TDLib is no longer authorized, also while 
 - **WHEN** TDLib reports that it is closing, and 3 seconds later that it has closed
 - **THEN** the socket is gone and the archive of 888 is refused as soon as the sync process sees that TDLib is closing, and the archive of 777, which ends in time, gets its manifest
 
+#### Scenario: A request that is cancelled gets no answer
+
+- **WHEN** the sync process cancels a request
+- **THEN** the connection to its client has ended before, and the error the request ends with is not sent
+
+##### Example: an archive that ends with an error as soon as it is cancelled
+
+- **GIVEN** a running archive that fails at the moment it is cancelled
+- **WHEN** the sync process gives it up
+- **THEN** its client already sees the end of the connection without an answer while the archive is being cancelled
+
+#### Scenario: TDLib is authorized again without having closed
+
+- **WHEN** TDLib leaves the authorized state and is authorized again before the sync process closes it
+- **THEN** the socket is there again, and never two requests run at once
+
+##### Example: the request of before still runs
+
+- **GIVEN** a running archive of chat 777, and TDLib that waits for its parameters for a moment and is then authorized again
+- **WHEN** the archive of 777 ends some time later, and a session then asks for an archive of chat 888
+- **THEN** there is no socket until the archive of 777 has ended, both archives get their manifests, and at most one runs at a time
+
 ---
 ### Requirement: The sync process runs as a launchd user agent
 
@@ -399,11 +433,11 @@ As soon as the sync process sees that TDLib is no longer authorized, also while 
 
 `telegram-all sync uninstall` SHALL say what it does, unload the agent, wait until it has ended, and only then remove its property list. It SHALL remove no other file, and SHALL leave the TDLib database and the login unchanged. When the agent does not end, it SHALL keep the property list and fail.
 
-Neither command SHALL touch a file at the place of the property list that is not exactly the property list `telegram-all sync install` makes for the executable the file names: another, an additional or a missing key or value makes it somebody else's. The commands SHALL look at it again right before they overwrite or remove it, because the agent can take a while to end.
+Neither command SHALL touch a file at the place of the property list that is not exactly the property list `telegram-all sync install` makes for the executable the file names: another, an additional or a missing key or value makes it somebody else's, and so does an executable that is not named by an absolute path. The commands SHALL look at it again right before they overwrite or remove it, because the agent can take a while to end.
 
 Both commands SHALL take the agent for loaded when `launchctl print` exits with 0, and for not loaded when it exits with 113, which means that launchd does not have the service. With any other status they SHALL fail with it and change nothing more.
 
-`telegram-all sync status` SHALL say whether the agent is installed, whether launchd has it loaded, what the state file says, and which process holds TDLib. The state file does not say that the sync process waits, so the command SHALL say that it waits for another process when launchd has the agent loaded and a process the state file does not name holds TDLib. A `needs_login` record SHALL count as current for up to 360 seconds, because the sync process writes the next one when it opens TDLib again. The command SHALL open no database and SHALL change nothing.
+`telegram-all sync status` SHALL say whether the agent is installed, whether launchd has it loaded, what the state file says, and which process holds TDLib. The state file does not say that the sync process waits, so the command SHALL say that it waits for another process when launchd has the agent loaded and a process the state file does not name holds TDLib. A record whose process does not hold TDLib SHALL be reported as the last recorded state. A `needs_login` record SHALL count as current for up to 360 seconds, because the sync process writes the next one when it opens TDLib again; the command SHALL say that the sync process tries again only when that process holds TDLib or launchd has the agent loaded. When the property list is somebody else's, the command SHALL say so and also whether launchd has the job loaded. The command SHALL open no database and SHALL change nothing.
 
 #### Scenario: Property list
 
@@ -456,7 +490,7 @@ Both commands SHALL take the agent for loaded when `launchctl print` exits with 
 | --- | --- | --- |
 | not installed | missing | not installed, no state file |
 | installed, loaded | `syncing`, PID 4242, heartbeat 3 s ago, `connectionStateReady`; 4242 holds TDLib | installed, loaded, syncing, 3 s, connectionStateReady, and that the sync process (PID 4242) holds TDLib |
-| installed, not loaded | `needs_login` | installed, not loaded, a login is needed, and how to log in |
+| installed, not loaded | `needs_login` | installed, not loaded, last recorded state: a login is needed, and how to log in |
 | installed, loaded | `syncing`, heartbeat 400 s ago | installed, does not seem to run, 400 s |
 
 #### Scenario: An install that fails
@@ -489,6 +523,7 @@ Both commands SHALL take the agent for loaded when `launchctl print` exits with 
 | with another `StandardErrorPath` | no |
 | with a fourth program argument, or without program arguments | no |
 | with another label | no |
+| with the executable `bin/telegram-all`, which is no absolute path | no |
 
 ##### Example: one that appears while the agent ends
 
@@ -519,7 +554,38 @@ Both commands SHALL take the agent for loaded when `launchctl print` exits with 
 | yes | 5151 | none; or `syncing`, `needs_login` or `stopped` of PID 4242 | waiting until process 5151 has released TDLib |
 | yes | nobody | `needs_login`, 299 s ago | a login is needed |
 | yes | nobody | `needs_login`, 361 s ago | does not seem to run |
-| no | 5151 | `stopped` of PID 4242 | stopped, and not that it waits |
+| no | 5151 | `stopped` of PID 4242 | last recorded state: stopped, and not that it waits |
+
+#### Scenario: A record of a process that does not hold TDLib
+
+- **WHEN** the user runs `telegram-all sync status` and the PID in the state file does not hold TDLib
+- **THEN** the output calls it the last recorded state, and promises another attempt only when the agent is loaded
+
+##### Example: what is said of it
+
+The state file is 3 seconds old and names PID 4242.
+
+| Status | TDLib held by | Agent loaded | Output says |
+| --- | --- | --- | --- |
+| `syncing` | nobody | no | last recorded state: syncing |
+| `syncing` | 5151 | no | last recorded state: syncing, and that 5151 holds TDLib |
+| `needs_login` | nobody | no | last recorded state: a login is needed, how to log in, and nothing about another attempt |
+| `needs_login` | nobody | yes | last recorded state: a login is needed, and that it tries again |
+| `stopped` | nobody | no | last recorded state: stopped |
+| `syncing` | 4242 | no | syncing, and not that it is the last recorded state |
+
+#### Scenario: Status with a property list that is not the agent's
+
+- **WHEN** the property list is somebody else's
+- **THEN** the output says so, and says what launchd answers about the job as well
+
+##### Example: whether launchd has the job
+
+| `launchctl print` exits with | Output says |
+| --- | --- |
+| 113 | that install did not write the file |
+| 0 | that install did not write the file, and that launchd has the job loaded |
+| 5 | that install did not write the file, and the status 5 |
 
 ---
 ### Requirement: The agent is installed only when it can work
