@@ -326,14 +326,15 @@ public final class CheTelegramAllMCPServer: Sendable {
                     + "as albums of up to 10, in order; the caption goes on the first file. Waits for each file's "
                     + "result and reports it per file. A file held back by Telegram's rate limit is sent again after the "
                     + "wait Telegram asks for, when that ends within timeout_seconds, and can arrive after later files; "
-                    + "those of one album go together or not at all. A file reported failed is not sent after the "
-                    + "answer. Sent files cannot be recalled.",
+                    + "those of one album go together or not at all. A file reported failed was not sent and is not sent "
+                    + "after the answer. One reported unconfirmed may have been sent: check the chat before sending "
+                    + "it again. Sent files cannot be recalled.",
                  properties: sendFilesProperties(photo: false),
                  required: ["chat_id", "paths"]),
 
             tool("send_photo",
                  description: "Send local images from your own account as photos, compressed by Telegram unless "
-                    + "compress is false (then sent as original files). Every path must be an image, or nothing is "
+                    + "compress is false (then sent as original files). Every path must be a readable image, or nothing is "
                     + "sent. An image over 10 MB, over 10000 px in width plus height, or with an aspect ratio over 20 "
                     + "is sent as a file instead, noted in its result. Same path rules, grouping, caption and "
                     + "per-file results as send_document. Sent files cannot be recalled.",

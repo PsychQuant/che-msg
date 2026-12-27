@@ -6,9 +6,8 @@ extension TDLibClient {
     /// Sends `files` (already checked by `SendFileCheck`) as `kind` and waits
     /// for each file's result, at most `timeout` in all. The plan is built
     /// first, so a non-image given to `send_photo` throws before anything is
-    /// sent. Groups are sent in order; when TDLib refuses a group, it and the
-    /// groups after it are reported `failed` and not sent. A file the rate
-    /// limit held back is sent again within `timeout` (`FileSends`, #181).
+    /// sent. `FileSends` sends the groups in order and decides what is sent
+    /// again and which files are not sent (#181, #205).
     public func sendFiles(
         chatId: Int64,
         files: [CheckedFile],
@@ -21,7 +20,7 @@ extension TDLibClient {
         let groups = try SendPlan.build(files, kind: kind, caption: caption, replyTo: replyToMessageId)
         _ = try await knownChat(chatId)
 
-        func send(_ group: SendGroup) async throws -> [Message] {
+        func create(_ group: SendGroup) async throws -> [Message] {
             let contents = group.files.map(Self.inputContent)
             let replyTo = group.replyToMessageId.map {
                 InputMessageReplyTo.inputMessageReplyToMessage(
@@ -42,41 +41,18 @@ extension TDLibClient {
         // created, which can take longer than a result is kept (#144).
         let sending = sendResults.beginSend()
         defer { sendResults.endSend(sending) }
-        var outcomes: [Int: SendOutcome] = [:]
-        var created: [FileSends.File] = []
-        for position in groups.indices {
-            let group = groups[position]
-            let messages: [Message]
-            do {
-                messages = try await send(group)
-            } catch {
-                let parts = Self.errorParts(error)
-                outcomes.merge(SendReport.failing(groups[position...], code: parts.code, message: parts.message)) { $1 }
-                break
-            }
-            for (offset, file) in group.files.enumerated() {
-                guard offset < messages.count else {
-                    // Among the created ones, so that its album is not sent again without it (#181).
-                    created.append(FileSends.File(
-                        index: file.index, group: position, key: SendKey(chatId: chatId, messageId: 0),
-                        state: .failed(code: 0, message: "TDLib returned no message for this file"), resendable: nil))
-                    continue
-                }
-                let message = messages[offset]
-                created.append(FileSends.File(
-                    index: file.index, group: position, key: SendKey(chatId: message.chatId, messageId: message.id),
-                    state: SendState(message.sendingState), resendable: ResendableMessage(message),
-                    createdAt: .now))
-            }
-        }
         // Read raw: TDLib answers `null` for a message it cannot send again (see `forwardMessages`).
-        let settled = await FileSends(waiter: sendResults) { [self] chatId, messageIds in
+        let results = await FileSends(waiter: sendResults) { [self] chatId, messageIds in
             let query = ResendMessages(chatId: chatId, messageIds: messageIds, paidMessageStarCount: 0, quote: nil)
             return try await tdlibCall { try await openClient.rawAnswer(to: query) }
-        }.settle(created, timeout: timeout)
-        outcomes.merge(settled.mapValues(\.outcome)) { $1 }
-        return SendReport.make(chatId: chatId, files: groups.flatMap(\.files), outcomes: outcomes,
-                               waited: settled.compactMapValues(\.waitedSeconds))
+        }.send(groups, timeout: timeout) { group in
+            try await create(group).map { message in
+                FileSends.Created(key: SendKey(chatId: message.chatId, messageId: message.id),
+                                  state: SendState(message.sendingState), resendable: ResendableMessage(message))
+            }
+        }
+        return SendReport.make(chatId: chatId, files: groups.flatMap(\.files), outcomes: results.mapValues(\.outcome),
+                               waited: results.compactMapValues(\.waitedSeconds))
     }
 
     /// The content TDLib sends for `file`: the checked path (symlinks
@@ -98,11 +74,25 @@ extension TDLibClient {
         }
     }
 
-    /// TDLib's code and message for a refused request; another error keeps
-    /// its description with code 0.
-    static func errorParts(_ error: Swift.Error) -> (code: Int, message: String) {
-        if case TDError.tdlibError(let code, let message) = error { return (code, message) }
-        if let td = error as? TDLibKit.Error { return (td.code, td.message) }
-        return (0, error.localizedDescription)
+    /// A request that sent nothing: TDLib's code and message, and the seconds to wait when the rate
+    /// limit was the reason.
+    struct Refusal {
+        let code: Int
+        let message: String
+
+        var retryAfter: Double? {
+            guard code == 429 else { return nil }
+            return ChatArchiver.floodWaitSeconds(TDError.tdlibError(code: code, message: message)).map(Double.init)
+        }
+    }
+
+    /// The refusal `error` stands for, or nil when TDLib may have accepted the request, for example
+    /// because its answer could not be decoded (#205).
+    static func refusal(_ error: Swift.Error) -> Refusal? {
+        if case TDError.tdlibError(let code, let message) = error { return Refusal(code: code, message: message) }
+        if let td = error as? TDLibKit.Error { return Refusal(code: td.code, message: td.message) }
+        // `openClient` throws it before the request is made.
+        if case TDError.sessionClosed = error { return Refusal(code: 0, message: error.localizedDescription) }
+        return nil
     }
 }

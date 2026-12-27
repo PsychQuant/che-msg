@@ -29,9 +29,9 @@ final class SendFilesContentTests: XCTestCase {
         XCTAssertEqual(document.document, .inputFileLocal(InputFileLocal(path: "/real/a.png")))
     }
 
-    func testATDLibErrorKeepsItsCodeAndMessage() {
-        let parts = TDLibClient.errorParts(TDLibClient.TDError.tdlibError(code: 400, message: "MEDIA_EMPTY"))
-        XCTAssertEqual(parts.code, 400)
-        XCTAssertEqual(parts.message, "MEDIA_EMPTY")
+    func testATDLibErrorKeepsItsCodeAndMessage() throws {
+        let refusal = try XCTUnwrap(TDLibClient.refusal(TDLibClient.TDError.tdlibError(code: 400, message: "MEDIA_EMPTY")))
+        XCTAssertEqual(refusal.code, 400)
+        XCTAssertEqual(refusal.message, "MEDIA_EMPTY")
     }
 }

@@ -2,7 +2,7 @@ import XCTest
 @testable import TelegramAllLib
 
 /// Results are reported per file (PsychQuant/che-msg#116), in input order,
-/// with a count of each status; a refused group fails itself and the rest.
+/// with a count of each status; the groups after a refused one are not sent.
 final class SendReportTests: XCTestCase {
     private func planned(_ index: Int, _ name: String, form: SentForm = .document,
                          fallback: PhotoFallbackReason? = nil) -> PlannedFile {
@@ -41,14 +41,14 @@ final class SendReportTests: XCTestCase {
         XCTAssertEqual(report.summary, SendReport.Summary(sent: 1, failed: 0, deleted: 0, unconfirmed: 1))
     }
 
-    func testARefusedGroupFailsItselfAndTheGroupsAfterIt() {
+    func testTheGroupsAfterARefusedOneAreReportedAsNotSent() {
         let groups = [
             SendGroup(form: .document, files: [planned(0, "a"), planned(1, "b")], replyToMessageId: nil),
             SendGroup(form: .document, files: [planned(2, "c")], replyToMessageId: nil),
         ]
-        let outcomes = SendReport.failing(groups[...], code: 400, message: "MEDIA_EMPTY")
+        let outcomes = SendReport.stopped(at: groups[...], .failed(code: 400, message: "MEDIA_EMPTY"))
         XCTAssertEqual(outcomes, [0: .failed(code: 400, message: "MEDIA_EMPTY"),
                                   1: .failed(code: 400, message: "MEDIA_EMPTY"),
-                                  2: .failed(code: 400, message: "MEDIA_EMPTY")])
+                                  2: .failed(code: 0, message: "Not sent: sending stopped at an earlier file of this call.")])
     }
 }
