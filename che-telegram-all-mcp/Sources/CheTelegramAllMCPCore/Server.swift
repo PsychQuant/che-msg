@@ -436,7 +436,7 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Group Creation
             tool("create_group",
-                 description: "Create a new basic group chat",
+                 description: "Create a new basic group chat. Users that Telegram did not add are listed in not_added; the group exists all the same, so do not create it again",
                  properties: [
                     "title": prop("string", "Group title"),
                     "user_ids": arrayOfIntsProp("List of user IDs to add as initial members"),
@@ -444,7 +444,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["title", "user_ids"]),
 
             tool("add_chat_member",
-                 description: "Add a member to a group chat",
+                 description: "Add a member to a group chat. An error when Telegram did not add the user, for example because of their privacy settings",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "user_id": prop("integer", "User ID to add"),

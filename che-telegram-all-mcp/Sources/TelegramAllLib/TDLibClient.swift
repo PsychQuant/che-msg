@@ -874,13 +874,14 @@ public final class TDLibClient {
         let group = await CreatedGroup.fields(chatId: created.chatId) {
             chatToDict(try await tdlibCall { try await openClient.getChat(chatId: created.chatId) })
         }
-        return try toJSON(group, afterChange: true)
+        return try toJSON(MembersNotAdded.list(created.failedToAddMembers, in: group), afterChange: true)
     }
 
     public func addChatMember(chatId: Int64, userId: Int64) async throws -> String {
         try requireOpen(authorized: true)
         try await knownChat(chatId)
-        _ = try await tdlibCall { try await openClient.addChatMember(chatId: chatId, forwardLimit: 0, userId: userId) }
+        let notAdded = try await tdlibCall { try await openClient.addChatMember(chatId: chatId, forwardLimit: 0, userId: userId) }
+        try MembersNotAdded.check(notAdded, chatId: chatId)
         return "{\"ok\": true}"
     }
 

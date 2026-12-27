@@ -89,8 +89,8 @@ Answers from read tools may carry a second text item starting `sync: not-synced`
 | Tool | Purpose |
 |------|---------|
 | `get_chat_members` | List group members |
-| `create_group` | Create a new group. An answer with a `note` means that the group exists but could not be read back: do not call it again. Binaries up to 0.11.0 answer with an error in that case, so look for the group with `get_chats` before trying again |
-| `add_chat_member` | Add member to group |
+| `create_group` | Create a new group. An answer with a `note` means that the group exists but could not be read back: do not call it again. Binaries up to 0.11.0 answer with an error in that case, so look for the group with `get_chats` before trying again. Binaries after 0.11.0 list the people Telegram did not add, for example because of their privacy settings, in `not_added`: tell the user who is missing, and do not create the group again |
+| `add_chat_member` | Add member to group. Binaries after 0.11.0 answer with an error when Telegram did not add the person. Binaries up to 0.11.0 answer `{"ok": true}` in that case too, and their `create_group` does not say who is missing: check with `get_chat_members` before telling the user that someone was added |
 | `pin_message` / `unpin_message` | Pin/unpin |
 | `set_chat_title` / `set_chat_description` | Edit group info |
 

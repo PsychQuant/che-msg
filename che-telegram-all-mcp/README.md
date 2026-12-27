@@ -333,8 +333,8 @@ In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing`
 | `unpin_message` | Unpin a message |
 | `set_chat_title` | Change chat title |
 | `set_chat_description` | Change chat description |
-| `create_group` | Create a new basic group and answer with the new chat. An item of `user_ids` that is not an integer is an error, and no group is created. If the group was created but could not be read back, the answer is still a success, with the chat `id` and a `note`: do not call it again |
-| `add_chat_member` | Add a member to a group |
+| `create_group` | Create a new basic group and answer with the new chat. An item of `user_ids` that is not an integer is an error, and no group is created. If the group was created but could not be read back, the answer is still a success, with the chat `id` and a `note`: do not call it again. Users that Telegram did not add, for example because of their privacy settings, are listed in `not_added`, each with its `user_id` and `premium_would_allow` (whether a Telegram Premium subscription would have allowed it); without `not_added`, everyone was added |
+| `add_chat_member` | Add a member to a group. The answer is an error when Telegram did not add the user, for example because of their privacy settings; it says when a Telegram Premium subscription would have allowed it |
 
 ### Read State (1)
 
