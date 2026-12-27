@@ -45,7 +45,7 @@ Auth state persists in `~/Library/Application Support/che-telegram-all-mcp/tdlib
 
 `auth_status.next_step` tells you exactly which arg the next call needs (e.g., `{tool: "auth_run", required_args: ["code"], hint: "..."}`); follow it — **except `logout`**. When `next_step.tool` is `logout` (a stalled session), never call it on your own: explain to the user that it resets the local session (the database is moved aside, not deleted; nothing is revoked on Telegram's side) and that logging in again needs a code sent to their account; call `logout` only after they agree. **After** `logout` succeeds — not before — tell them to end the old session in Telegram → Settings → Devices (ending it while TDLib still runs on the old directory can make TDLib clear that directory), then continue with `auth_run`.
 
-Answers from read tools may carry a second text item starting `sync: not-synced` (TDLib not synced) or `source: local-cache` (another session holds TDLib). Both mean the data can be older than what Telegram shows; pass that on.
+Answers from read tools may carry a second text item starting `sync: not-synced` (TDLib not synced) or `source: local-cache` (another session holds TDLib, or with binaries after 0.11.0 the resident sync process does). Both mean the data can be older than what Telegram shows; pass that on.
 
 `remember_as`, `since_last_read` and `allow_gap` below need a binary newer than 0.11.0. An older one ignores them without an error: when the answer has no text item starting `cache:`, the parameter had no effect, so do not tell the user that a name was remembered or that these are only the new messages.
 

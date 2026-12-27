@@ -91,7 +91,9 @@ chats:
 
 | 結果 | 處理 |
 |------|------|
-| 已登入（ready） | 繼續 |
+| 有 `sync_process`（常駐的同步程序 `telegram-all sync run` 正持有 TDLib，0.11.0 之後的 binary 才有），而且 `state` 是 `ready`、`sync_process` 的 `running` 是 true | 繼續：歸檔與媒體下載由同步程序用它的 TDLib 執行，結果和平常一樣，書籤可以前進 |
+| 有 `sync_process`，但 `state` 不是 `ready` 或 `running` 是 false | **停止**，把 `next_step` 說的話告訴使用者。不要自己結束或啟動同步程序 |
+| 沒有 `sync_process`，已登入（ready） | 繼續 |
 | 錯誤，`type` 是 `tdlib_in_use` | 另一個 process 正持有 TDLib：可能是另一個 Claude Code session，也可能是一個 `telegram-all` 指令（錯誤訊息會寫出是哪一個 process、它何時會放開）。**停止**，請使用者等它放開 TDLib 後再跑。原因：從本機快取寫入時不下載媒體，寫出的區塊沒有寄件人名稱、說明文字與投票／貼圖／位置的內容（音訊和其他檔案有連結，檔案要等之後透過 TDLib 再跑才會下載；binary 0.10.0 或更早把音訊寫成 `[other]`，沒有連結）；這些區塊是**暫時的**（錨點下一行是 `<!-- provisional: local-cache -->`），之後透過 TDLib 跑到同一段範圍時才會換成完整版本（#72）。只有使用者明確要求「先從快取歸檔」時才繼續，並在報告中說明這些區塊要等之後透過 TDLib 再跑才會補齊 |
 | 尚未登入 | 停止，請使用者先跑 `/auth` |
 
@@ -116,6 +118,11 @@ chats:
 | `retry_media_message_ids` | 索引的 `pending_media`（不是空的時） |
 
 工具回 `isError: true` 時，記下錯誤的 `type`（例如 `tdlib_in_use`）或訊息，這個聊天的索引除了 `utc_offset` 與 `last_run.error` 以外都不動，繼續下一個聊天。訊息寫著「another archive of chat … is running」時，表示另一個 session 正在歸檔同一個聊天到同一個目錄，等它結束再跑。每份 manifest 留到 Step 5 使用。
+
+下面兩種情形只在同步程序持有 TDLib 時出現（0.11.0 之後的 binary），遇到時**不再歸檔剩下的聊天**，已經有 manifest 的聊天照 Step 5、Step 6 做完，並在 Step 7 回報：
+
+- manifest 的 `source` 是 `local-cache`，而使用者沒有要求從快取歸檔：同步程序沒有接手，工具改從本機快取寫了暫時區塊。結果的第二段文字有一行「The sync process did not run this: …」，寫出原因。
+- 錯誤的 `type` 是 `sync_process_unavailable`：同步程序收到請求，但在回答之前連線就斷了，可能已經寫了一部分日檔。
 
 manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary 才有），看它寫的工作樹路徑：Step 2 做過探測、而且這個路徑和 `TOPLEVEL` 完全相同時，Step 2 已經確認 git 會忽略這些檔案，不必處理或回報；其他情形（Step 2 略過了探測，或路徑不同）都在 Step 7 回報。Step 2 只看 `output_dir` 所在的 repo，看不到 `<chat_id>/` 是連到別的 repo 的 symlink，或 `output_dir` 底下另有 `.git`。檔案已經寫好，核對與書籤照 Step 5、Step 6 進行。
 
@@ -157,9 +164,10 @@ manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary �
 | `stopped_reason: no-progress` | 歷史翻頁沒有進展，歸檔可能不完整。書籤沒前進；再跑一次，仍發生就回報 issue |
 | `not-synced` | TDLib 還沒和 Telegram 同步完成，可能缺少最新訊息。書籤沒前進；稍後再跑 |
 | `pending-message` | 範圍裡有訊息還在傳送（0.11.0 之後的 binary）。它送出後會換一個 id，可能比這次最新的訊息小，書籤現在前進就會漏掉它。書籤沒前進；等它送出或失敗後再跑，已寫入的訊息不會重複 |
-| `local-cache` | 使用者要求從本機快取歸檔。沒有下載媒體，寄件人寫成 `User <id>`、沒有說明文字；這次寫入的區塊是暫時的，之後透過 TDLib 再跑同一段範圍時會換成完整版本（報告寫出升級的數量）並補上媒體檔（#72）。manifest 沒有 `upgraded_messages` 欄位時，binary 是 0.9.0 或更早：這次寫入的區塊沒有暫時標記，之後不會被換成完整版本，報告要照這樣寫 |
+| `local-cache` | 使用者要求從本機快取歸檔，或同步程序沒有接手（寫出工具說的原因，以及哪些聊天這次沒有歸檔；請使用者確認同步程序還在跑，再跑一次）。沒有下載媒體，寄件人寫成 `User <id>`、沒有說明文字；這次寫入的區塊是暫時的，之後透過 TDLib 再跑同一段範圍時會換成完整版本（報告寫出升級的數量）並補上媒體檔（#72）。manifest 沒有 `upgraded_messages` 欄位時，binary 是 0.9.0 或更早：這次寫入的區塊沒有暫時標記，之後不會被換成完整版本，報告要照這樣寫 |
 | `check-failed` | Step 5 的哪一項失敗、是哪個檔案 |
-| 工具錯誤 | 錯誤的 `type` 或訊息 |
+| `sync_process_unavailable` | 同步程序在回答之前斷線，歸檔可能只寫了一部分。書籤沒前進，再跑一次是安全的；請使用者先確認同步程序還在跑 |
+| 其他工具錯誤 | 錯誤的 `type` 或訊息 |
 
 略過的大檔不會因為之後調高 `max_media_mb` 就自動補抓（它們在書籤之前）。需要時用 `download_message_media`（`chat_id`、`message_id`、`output_dir` = `OUTPUT_ABS`）單獨下載。
 
@@ -181,6 +189,6 @@ manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary �
 ## 注意
 
 - 群組升級成超級群組後 `chat_id` 會變（變成 `-100` 開頭）。舊目錄保留，把設定檔的 `chat_id` 改成新的，新目錄從頭歸檔（或設 `since`）。
-- 不要在 MCP server 執行時同時使用 `telegram-all` CLI（同一個帳號會開出兩個 TDLib session）。
+- 不要在 MCP server 執行時同時使用 `telegram-all` CLI（同一個帳號會開出兩個 TDLib session）。`telegram-all sync run` 例外：它本來就是給所有 session 共用的。
 - 日檔與媒體只有擁有者能讀寫（目錄 0700、檔案 0600）。媒體保留寄件人取的檔名與副檔名，是不可信的檔案；新存的媒體帶 macOS 的 quarantine 屬性，從 Finder 打開時 Gatekeeper 會檢查（加上這個屬性之前存下的檔案沒有）。
 - 索引沒有檔案清單：每次執行的 manifest 列出這次寫入的檔案，Step 5 逐一核對，取代 /archive-mail 那種「所有檔案都在索引裡」的核對。

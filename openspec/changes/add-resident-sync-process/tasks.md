@@ -32,12 +32,12 @@
 
 ## 6. 轉交
 
-- [ ] 6.1 Two archive requests are handed to the sync process：socket 0600 放在 0700 目錄、peer uid 檢查、只接受兩種請求、執行前再檢查一次參數、依序執行、長時間的歸檔不中斷、心跳照走；照 design 的「只轉交兩種有型別的請求」；以 `swift test --filter SyncRelayTests` 與 `SyncProcessRelayTests` 用 fake archiver 與暫存目錄裡真的 socket 驗證七個 Example
-- [ ] 6.2 The sync process archives for the server，連同 Tool routing while TDLib is held by another process、Archive from the local cache 與 Single message media download tool 的改動：server 檢查引數後交給同步程序；沒有被接手時照其他程序持有 TDLib 的做法並說明原因，送出後斷線時回 `sync_process_unavailable`；以 `swift test --filter SyncProcessArchiveToolTests` 驗證兩個 Example 的每一列
+- [x] 6.1 Two archive requests are handed to the sync process：socket 0600 放在 0700 目錄、peer uid 檢查、只接受兩種請求、執行前再檢查一次參數、依序執行、長時間的歸檔不中斷、心跳照走；照 design 的「只轉交兩種有型別的請求」；以 `swift test --filter SyncRelayTests` 與 `SyncProcessRelayTests` 用 fake archiver 與暫存目錄裡真的 socket 驗證七個 Example
+- [x] 6.2 The sync process archives for the server，連同 Tool routing while TDLib is held by another process、Archive from the local cache 與 Single message media download tool 的改動：server 檢查引數後交給同步程序；沒有被接手時照其他程序持有 TDLib 的做法並說明原因，送出後斷線時回 `sync_process_unavailable`；以 `swift test --filter SyncProcessArchiveToolTests` 驗證兩個 Example 的每一列
 
 ## 7. 歸檔 skill
 
-- [ ] 7.1 archive-telegram skill configuration and index：Step 3 照 `running` 與 `state` 決定繼續或停止；以 `tests/che-telegram-mcp/` 的測試與內容審閱確認
+- [x] 7.1 archive-telegram skill configuration and index：Step 3 照 `running` 與 `state` 決定繼續或停止；以 `/bin/bash tests/che-telegram-mcp/test-archive-skill-sync-process.sh` 與內容審閱確認
 
 ## 8. launchd 與 release
 

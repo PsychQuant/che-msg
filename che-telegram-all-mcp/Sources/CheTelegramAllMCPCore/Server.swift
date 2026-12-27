@@ -494,7 +494,11 @@ public final class CheTelegramAllMCPServer: Sendable {
                  Messages that have not reached Telegram, still being sent or failed, are left out; \
                  unsent_messages_skipped says how many when there are any, and bookmark_safe is false while \
                  one is still being sent. \
-                 While another session holds TDLib it archives from the local cache without media, sender \
+                 While the resident sync process (telegram-all sync run) holds TDLib, that process runs the \
+                 archive with the same result; error type sync_process_unavailable means it was cut off, and \
+                 calling again is safe. \
+                 While another session holds TDLib, or the sync process does not take the request (the source \
+                 note says why), it archives from the local cache without media, sender \
                  names, captions, or details of polls, stickers, locations and other messages; \
                  those blocks carry the line <!-- provisional: local-cache --> after their \
                  anchor, and a later call through TDLib over the same range replaces them (upgraded_messages). \
@@ -521,7 +525,9 @@ public final class CheTelegramAllMCPServer: Sendable {
                  sticker into <output_dir>/<chat_id>/media/<message_id>/ and return message_id, type, path and \
                  size (no message text or caption; path contains the sender's original file name). When the \
                  file is already there it is returned without downloading again. The result has a warning when \
-                 the file is inside a git work tree, where it could be committed by accident.
+                 the file is inside a git work tree, where it could be committed by accident. While the \
+                 resident sync process (telegram-all sync run) holds TDLib, that process downloads the file; \
+                 while another session holds it, the answer is tdlib_in_use.
                  """,
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
