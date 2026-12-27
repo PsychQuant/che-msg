@@ -41,7 +41,9 @@ command -v python3 >/dev/null 2>&1 || { echo "FAIL python3 not found — no chec
 echo "test-plugin-layout.sh (#129)"
 
 # spectra-scenario: instagram-archive / The skill in the plugin / what is checked in the skill
-OUT=$(PYTHONDONTWRITEBYTECODE=1 python3 - "$PLUGIN_DIR" "$REPO_DIR" <<'EOF'
+# A function, because bash 3.2 cannot parse a backquote in a here-document inside $( ).
+run_checks() {
+PYTHONDONTWRITEBYTECODE=1 python3 - "$PLUGIN_DIR" "$REPO_DIR" <<'EOF'
 import json, os, re, shutil, sys, tempfile
 
 try:
@@ -191,7 +193,8 @@ for message in install_refs.problems(NAME, root, repo):
 
 print("\n".join(problems))
 EOF
-)
+}
+OUT=$(run_checks)
 RC=$?
 if [ "$RC" -ne 0 ]; then
     echo "FAIL parser crashed (exit $RC) — nothing was checked:"
