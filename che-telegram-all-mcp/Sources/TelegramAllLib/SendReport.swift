@@ -68,10 +68,16 @@ public struct SendReport: Encodable, Equatable, Sendable {
                                            deleted: count("deleted"), unconfirmed: count("unconfirmed")))
     }
 
-    /// `failed` with TDLib's error for every file of `groups`: the group TDLib
-    /// refused to create and the groups after it, which are not sent.
-    public static func failing(_ groups: ArraySlice<SendGroup>, code: Int, message: String) -> [Int: SendOutcome] {
-        Dictionary(uniqueKeysWithValues: groups.flatMap(\.files).map { ($0.index, SendOutcome.failed(code: code, message: message)) })
+    /// The error of a file whose group was not sent because sending had stopped before it.
+    public static let notSentMessage = "Not sent: sending stopped at an earlier file of this call."
+    /// The error of a file whose group was not sent because the call had been cancelled.
+    public static let cancelledMessage = "Not sent: the call was cancelled."
+
+    /// The outcomes when sending stops at the first of `groups`: `outcome` for its files, and
+    /// `failed` with `notSentMessage` for those of the groups after it.
+    public static func stopped(at groups: ArraySlice<SendGroup>, _ outcome: SendOutcome) -> [Int: SendOutcome] {
+        let later = groups.dropFirst().flatMap(\.files).map { ($0.index, SendOutcome.failed(code: 0, message: notSentMessage)) }
+        return Dictionary(uniqueKeysWithValues: (groups.first?.files ?? []).map { ($0.index, outcome) } + later)
     }
 
     /// The report as JSON, keys sorted.

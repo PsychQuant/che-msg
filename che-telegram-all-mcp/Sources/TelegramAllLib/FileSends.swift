@@ -1,7 +1,7 @@
 import Foundation
 
-/// The send results of one call's files, with the files Telegram's rate limit held back sent
-/// again after the wait TDLib gives (PsychQuant/che-msg#181).
+/// The requests of one call and the send results of its files, with what Telegram's rate limit held
+/// back sent again after the wait TDLib gives (PsychQuant/che-msg#181, #205).
 ///
 /// One loop decides everything: it takes results as they arrive, sends a waiting group again when
 /// its wait is over, and at the deadline decides all files in one step (#142). No request is made
@@ -14,10 +14,21 @@ struct FileSends {
         let index: Int
         let group: Int
         let key: SendKey
-        let state: SendState
+        /// Nil when TDLib's answer does not tell whether it created the message.
+        let state: SendState?
         let resendable: ResendableMessage?
         /// When TDLib returned the message, for one it returned already failed.
         var createdAt: ContinuousClock.Instant?
+        /// The waits of the request that created the message, and how often it was made again.
+        var waited: Duration = .zero
+        var resends = 0
+    }
+
+    /// One message of TDLib's answer to a request that creates a group.
+    struct Created {
+        let key: SendKey
+        let state: SendState
+        let resendable: ResendableMessage?
     }
 
     struct Result: Equatable {
@@ -58,16 +69,78 @@ struct FileSends {
         var heldUntil: ContinuousClock.Instant? { if case .held(_, _, _, let until, _) = stage { return until } else { return nil } }
     }
 
+    /// Sends `groups` in order, one request each by `create`, and settles the files. `timeout` starts
+    /// with the first request and covers every wait. Sending stops at a group without an answer and
+    /// when the call is cancelled: the groups after it are not sent.
+    func send(_ groups: [SendGroup], timeout: Duration, create: (SendGroup) async throws -> [Created]) async -> [Int: Result] {
+        let deadline = now() + timeout
+        var files: [File] = []
+        var stopped: [Int: Result] = [:]
+        for (position, group) in groups.enumerated() {
+            let request = await request(group, deadline: deadline, create: create)
+            guard let created = request.created else {
+                stopped = SendReport.stopped(at: groups[position...], request.outcome).mapValues { Result(outcome: $0) }
+                let waited = Self.waitedSeconds(request.waited, resends: request.resends)
+                for file in group.files { stopped[file.index]?.waitedSeconds = waited }
+                break
+            }
+            for (offset, file) in group.files.enumerated() {
+                let message = offset < created.count ? created[offset] : nil
+                files.append(File(index: file.index, group: position, key: message?.key ?? SendKey(chatId: 0, messageId: 0),
+                                  state: message?.state, resendable: message?.resendable, createdAt: now(),
+                                  waited: request.waited, resends: request.resends))
+            }
+        }
+        return await settle(files, timeout: deadline - now()).merging(stopped) { $1 }
+    }
+
+    /// What became of the request for one group: the messages TDLib created, or the outcome of its files.
+    private struct Request {
+        var created: [Created]?
+        var outcome: SendOutcome
+        var waited: Duration = .zero
+        var resends = 0
+    }
+
+    /// Makes the request for `group`, and makes it again while the rate limit refuses it, by the rules
+    /// for a failed message. Without TDLib's refusal the files may have been sent.
+    private func request(_ group: SendGroup, deadline: ContinuousClock.Instant,
+                         create: (SendGroup) async throws -> [Created]) async -> Request {
+        var request = Request(outcome: .failed(code: 0, message: SendReport.cancelledMessage))
+        while !Task.isCancelled {
+            do {
+                request.created = try await create(group)
+                return request
+            } catch {
+                guard let refusal = TDLibClient.refusal(error) else {
+                    request.outcome = .unconfirmed
+                    return request
+                }
+                request.outcome = .failure(code: refusal.code, message: refusal.message)
+                let start = now()
+                guard request.resends < Self.maxResends, let seconds = refusal.retryAfter,
+                      let until = Self.end(ofWait: seconds, from: start, before: deadline) else { return request }
+                await sleep(until - start)
+                guard !Task.isCancelled, now() < deadline else { return request }
+                request.waited += now() - start
+                request.resends += 1
+            }
+        }
+        return request
+    }
+
     /// The result of each file by its index, all within `timeout`.
     func settle(_ files: [File], timeout: Duration) async -> [Int: Result] {
         let deadline = now() + timeout
         var entries = files.map { file in
-            var entry = Entry(index: file.index, group: file.group, stage: .waiting(file.key))
+            var entry = Entry(index: file.index, group: file.group, stage: .waiting(file.key),
+                              waited: file.waited, resends: file.resends)
             switch file.state {
             case .sent: entry.stage = .done(.sent(messageId: file.key.messageId))
             case .failed(let code, let text):
                 entry.stage = stage(after: .failure(code: code, message: text), file.resendable, chatId: file.key.chatId,
-                                    resends: 0, since: file.createdAt ?? now(), deadline: deadline)
+                                    resends: file.resends, since: file.createdAt ?? now(), deadline: deadline)
+            case nil: entry.stage = .done(.unconfirmed)
             case .pending: break
             }
             return entry
@@ -138,12 +211,18 @@ struct FileSends {
     /// its wait is over, if that is before the deadline; anything else is final.
     private func stage(after outcome: SendOutcome, _ message: ResendableMessage?, chatId: Int64, resends: Int,
                        since start: ContinuousClock.Instant, deadline: ContinuousClock.Instant) -> Stage {
-        guard case .failed = outcome, let message, resends < Self.maxResends else { return .done(outcome) }
+        guard case .failed = outcome, let message, resends < Self.maxResends,
+              let until = Self.end(ofWait: message.retryAfter, from: start, before: deadline) else { return .done(outcome) }
+        return .held(message, chatId: chatId, since: start, until: until, failure: outcome)
+    }
+
+    /// When a wait of `seconds` that began at `start` is over, or nil when that is not before `deadline`.
+    private static func end(ofWait seconds: Double, from start: ContinuousClock.Instant,
+                            before deadline: ContinuousClock.Instant) -> ContinuousClock.Instant? {
         // The next full second, because TDLib refuses a request that comes a moment early. Compared
         // as a number first: a `Duration` cannot hold every value TDLib's JSON can.
-        let seconds = message.retryAfter.rounded(.down) + 1
-        guard seconds < (deadline - start) / .seconds(1) else { return .done(outcome) }
-        return .held(message, chatId: chatId, since: start, until: start + .seconds(seconds), failure: outcome)
+        let seconds = seconds.rounded(.down) + 1
+        return seconds < (deadline - start) / .seconds(1) ? start + .seconds(seconds) : nil
     }
 
     /// The held files of `group` keep their failure.
@@ -166,13 +245,25 @@ struct FileSends {
         guard let chatId = held.first?.chatId else { return }
         let start = now()
         guard start < deadline, !Task.isCancelled else { return }   // the files keep their failure
-        // Nil when TDLib refused the request: nothing was sent.
-        let items = (try? await resend(chatId, held.map(\.id))).map { ForwardResult.read($0, count: held.count) }
+        // Nil when TDLib refused the request: nothing was sent. Any other error tells nothing about it.
+        var items: [ForwardResult.Item]?
+        var refusal: TDLibClient.Refusal?
+        do {
+            items = ForwardResult.read(try await resend(chatId, held.map(\.id)), count: held.count)
+        } catch {
+            refusal = TDLibClient.refusal(error)
+            if refusal == nil { items = held.map { _ in .unreadable } }
+        }
         for (offset, file) in held.enumerated() {
             entries[file.position].waited += start - file.since
             entries[file.position].resends += 1
             let resends = entries[file.position].resends
             switch items?[offset] {
+            case nil where refusal?.retryAfter != nil:   // the message can still be sent again, later
+                entries[file.position].stage = stage(
+                    after: .failure(code: refusal?.code ?? 0, message: refusal?.message ?? ""),
+                    ResendableMessage(messageId: file.id, canRetry: true, retryAfter: refusal?.retryAfter),
+                    chatId: chatId, resends: resends, since: now(), deadline: deadline)
             case nil, .notForwarded: entries[file.position].stage = .done(file.failure)
             case .unreadable: entries[file.position].stage = .done(.unconfirmed)
             case .forwarded(let key, .pending, _): entries[file.position].stage = .waiting(key)
@@ -185,8 +276,12 @@ struct FileSends {
         }
     }
 
+    private static func waitedSeconds(_ waited: Duration, resends: Int) -> Int? {
+        resends > 0 ? max(1, Int((waited / .seconds(1)).rounded())) : nil
+    }
+
     private func result(of entry: Entry) -> Result {
-        let waited = entry.resends > 0 ? max(1, Int((entry.waited / .seconds(1)).rounded())) : nil
+        let waited = Self.waitedSeconds(entry.waited, resends: entry.resends)
         switch entry.stage {
         case .waiting: return Result(outcome: .unconfirmed, waitedSeconds: waited)
         case .held(_, _, _, _, let failure): return Result(outcome: failure, waitedSeconds: waited)

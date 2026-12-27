@@ -23,6 +23,13 @@
 - `create_group` lists the users that Telegram did not add in `not_added`, each with its `user_id` and `premium_would_allow` ([#185](https://github.com/PsychQuant/che-msg/issues/185)). The answer is still a success, because the group exists. Before, nothing said that they were missing. When everyone was added, the answer is unchanged.
 - A Keychain diagnostic (a lookup that timed out, failed or could not be read) written to a standard error that cannot be written, such as `2</dev/null` or a closed descriptor, is lost instead of ending the MCP server with an exception Swift cannot catch; the credential counts as not stored, as before ([#176](https://github.com/PsychQuant/che-msg/issues/176)).
 - The MCP server and `telegram-all` no longer run C++ static destructors when they end, which could crash them (SIGSEGV) while TDLibKit's receive thread, which never stops, was inside TDLib ([#57](https://github.com/PsychQuant/che-msg/issues/57)). They write out their output and leave with `_exit`, after TDLib has closed or the server has given up waiting for it; what they print and their exit statuses are unchanged. This was reasoned from a crash report of 0.5.0 and the source of TDLibKit: the crash was not reproduced, and neither its frequency nor the effect of this change was measured. For library users, `TelegramAllLib` has the new `ProcessExit.leave(status:)`.
+- `send_document`, `send_photo` and `telegram-all send --file` ([#205](https://github.com/PsychQuant/che-msg/issues/205)):
+  - A file is reported `failed` only when it was not sent. When TDLib may have accepted a file but its answer cannot be read or lacks the message, the file is `unconfirmed`, with the advice to check the chat; before, it was `failed`, and sending it again could deliver it twice. The same holds for a file that is sent again after a rate limit.
+  - The files of later albums that were not sent say so: their error starts with `Not sent`. Before, they had the error of the earlier album.
+  - After a cancellation no further album is sent.
+  - `send_photo` refuses an image of which nothing can be decoded, for example a file cut off after its header, with `not an image`, and sends nothing.
+  - A request that Telegram's rate limit refuses is made again after the wait, before the next album is sent, by the rules that already held for a single file; `timeout_seconds` now starts with the first request and covers these waits too.
+  - For library users, `SendReport.failing` is replaced by `SendReport.stopped(at:_:)`.
 
 ## [0.11.0] - 2026-12-26
 

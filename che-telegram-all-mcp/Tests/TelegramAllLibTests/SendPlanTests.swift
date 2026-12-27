@@ -66,6 +66,64 @@ final class SendPlanTests: XCTestCase {
         }
     }
 
+    /// ImageIO gives the size of a file cut off after its header, and an empty thumbnail instead of
+    /// an error (PsychQuant/che-msg#205).
+    // spectra-scenario: telegram-file-sending / A damaged image refuses the call / images cut off and images without a visible pixel
+    func testADamagedImageRefusesTheCall() throws {
+        func image(_ width: Int, _ height: Int, _ info: CGImageAlphaInfo, gray: Bool = false, noise: Bool = false) throws -> CGImage {
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: gray ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateDeviceRGB(), bitmapInfo: info.rawValue))
+            if noise, let data = context.data {
+                let words = data.assumingMemoryBound(to: UInt32.self)
+                var value: UInt32 = 1
+                for index in 0..<(context.bytesPerRow / 4 * height) {
+                    value = value &* 1_664_525 &+ 1_013_904_223
+                    words[index] = value
+                }
+            }
+            return try XCTUnwrap(context.makeImage())
+        }
+        func encode(_ image: CGImage, _ type: UTType) throws -> Data {
+            let data = NSMutableData()
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, image, nil)
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+            return data as Data
+        }
+        let good = checked(try writePNG("good.png", width: 4, height: 3))
+        let picture = try image(400, 300, .noneSkipLast, noise: true)
+        let rows: [(name: String, data: Data, accepted: Bool)] = [
+            ("cut.png", try encode(picture, .png).prefix(430), false),
+            ("cut.jpg", try encode(picture, .jpeg).prefix(700), false),
+            ("cut.heic", try encode(picture, .heic).prefix(700), false),
+            ("whole.jpg", try encode(picture, .jpeg), true),
+            ("whole.heic", try encode(picture, .heic), true),
+            ("transparent.png", try encode(try image(300, 200, .premultipliedLast), .png), true),
+            ("black.png", try encode(try image(300, 200, .none, gray: true), .png), true),
+            ("large.png", try encode(try image(9_000, 6_000, .noneSkipLast), .png), true),
+        ]
+        for row in rows {
+            let path = dir + "/" + row.name
+            try row.data.write(to: URL(fileURLWithPath: path))
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil))
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            XCTAssertNotNil(properties?[kCGImagePropertyPixelWidth], "\(row.name): its header must be readable")
+            for compress in [true, false] {
+                func build() throws -> [SendGroup] {
+                    try SendPlan.build([good, checked(path)], kind: .photo(compress: compress), caption: nil, replyTo: nil)
+                }
+                if row.accepted {
+                    XCTAssertNoThrow(try build(), row.name)
+                } else {
+                    XCTAssertThrowsError(try build(), row.name) { error in
+                        XCTAssertEqual(error as? SendFileCheckError, SendFileCheckError(path: path, reason: .notAnImage))
+                    }
+                }
+            }
+        }
+    }
+
     func testSendDocumentDoesNotProbe() throws {
         let groups = try SendPlan.build([file("x.pdf")], kind: .document, caption: nil, replyTo: nil,
                                         probe: { _ in XCTFail("probed"); return nil })

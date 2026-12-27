@@ -13,11 +13,12 @@ public struct ImageInfo: Equatable, Sendable {
     }
 }
 
-/// Reads an image's pixel size with ImageIO.
+/// Reads an image's pixel size, and whether it can be decoded, with ImageIO.
 public enum ImageProbe {
     /// The pixel size of the first image in `path`, or nil when the file's
     /// type does not conform to `public.image` (ImageIO also renders PDF),
-    /// no image can be read, or a side is zero.
+    /// no image can be read, a side is zero, or nothing of the picture can be
+    /// decoded, for example because the file was cut off after its header.
     public static func dimensions(atPath path: String) -> ImageInfo? {
         guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let typeIdentifier = CGImageSourceGetType(source) as String?,
@@ -26,9 +27,22 @@ public enum ImageProbe {
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-              width > 0, height > 0
+              width > 0, height > 0, isDecodable(source)
         else { return nil }
         return ImageInfo(width: width, height: height)
+    }
+
+    /// Whether ImageIO decodes anything of the first image (#205). For a picture it cannot decode it
+    /// still gives a thumbnail, without data or empty. A wholly transparent or black picture can give an
+    /// empty one too, and only the full picture, which can take much memory, tells them apart.
+    private static func isDecodable(_ source: CGImageSource) -> Bool {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,   // not the one stored in the file
+            kCGImageSourceThumbnailMaxPixelSize: 64,
+        ]
+        let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        if let data = thumbnail?.dataProvider?.data as Data?, data.contains(where: { $0 != 0 }) { return true }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)?.dataProvider?.data != nil
     }
 }
 
