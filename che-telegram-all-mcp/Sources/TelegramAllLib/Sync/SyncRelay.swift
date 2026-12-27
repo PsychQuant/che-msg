@@ -3,7 +3,8 @@ import Foundation
 
 /// The sync process's end of the socket (telegram-sync-process, "Two archive requests are handed to the sync
 /// process"; PsychQuant/che-msg#62). It takes connections at once and runs their requests one after the other, each
-/// to its end, whether or not the client still waits, unless TDLib is given up. It has nothing to do with the loop that writes heartbeats.
+/// to its end, whether or not the client still waits, unless TDLib is given up. It has nothing to do with the loop
+/// that writes heartbeats.
 final class SyncRelay: @unchecked Sendable {
     /// A request is a handful of fields; the longest is a list of message ids.
     private static let longestRequest = 1 << 20

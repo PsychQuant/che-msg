@@ -265,7 +265,10 @@ final class SyncRelayTests: XCTestCase {
             let connection = UnixStream(descriptor: accept(listener, nil, nil))
             return connection.readLine(limit: 1 << 20)
         }.value
-        XCTAssertEqual(got, try request.line())
+        // Not the bytes: the order of the keys differs from one encoding to the next.
+        let line = try XCTUnwrap(got)
+        XCTAssertEqual(line.last, UInt8(ascii: "\n"))
+        XCTAssertEqual(try SyncRequest(line: line), request)
         let outcome = await asked.value
         XCTAssertEqual(outcome, .lost)
         close(listener)
