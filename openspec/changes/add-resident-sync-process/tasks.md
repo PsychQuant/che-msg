@@ -51,4 +51,4 @@
 ## 10. 全部測試
 
 - [x] 10.1 第一步結束時 `swift test --package-path che-telegram-all-mcp --skip E2ETests`、`tests/che-telegram-mcp/` 的每個腳本（`/bin/bash`）與 `make check-pins` 全部通過
-- [ ] 10.2 最後一步結束時再跑一次同樣的測試，並逐條核對每個 Example 都找得到標記
+- [x] 10.2 最後一步結束時再跑一次同樣的測試，並逐條核對每個 Example 都找得到標記
