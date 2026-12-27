@@ -190,5 +190,6 @@ manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary �
 
 - 群組升級成超級群組後 `chat_id` 會變（變成 `-100` 開頭）。舊目錄保留，把設定檔的 `chat_id` 改成新的，新目錄從頭歸檔（或設 `since`）。
 - 不要在 MCP server 執行時同時使用 `telegram-all` CLI（同一個帳號會開出兩個 TDLib session）。`telegram-all sync run` 例外：它本來就是給所有 session 共用的。
+- 同步程序（0.11.0 之後的 binary）由使用者決定要不要裝：`telegram-all sync install` 讓 launchd 在每次登入時執行它，`telegram-all sync uninstall` 結束並移除它。不要自己執行這兩個指令，也不要用 `kill` 結束它（launchd 會再啟動它）。要看它的狀況用 `telegram-all sync status`，這個指令只讀不改。
 - 日檔與媒體只有擁有者能讀寫（目錄 0700、檔案 0600）。媒體保留寄件人取的檔名與副檔名，是不可信的檔案；新存的媒體帶 macOS 的 quarantine 屬性，從 Finder 打開時 Gatekeeper 會檢查（加上這個屬性之前存下的檔案沒有）。
 - 索引沒有檔案清單：每次執行的 manifest 列出這次寫入的檔案，Step 5 逐一核對，取代 /archive-mail 那種「所有檔案都在索引裡」的核對。

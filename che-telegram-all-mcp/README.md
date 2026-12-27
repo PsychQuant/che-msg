@@ -158,28 +158,55 @@ Several Claude Code sessions can run this server at the same time ([#58](https:/
 - The reader accepts only the TDLib version it was verified against (1.8.60): that of the resident sync process while it holds TDLib, and otherwise the one linked into the reading process. For any other version it returns `local_reader_unavailable` with reason `unsupported_tdlib_version` rather than guess.
 - A wrapper from plugin che-telegram-mcp 1.4.x or older still holds its own lock directory (`~/.cache/che-telegram-all-mcp.lock`); 0.6.0 servers treat it as a holder while that wrapper runs.
 
-The `telegram-all` CLI takes the same lock ([#61](https://github.com/PsychQuant/che-msg/issues/61)). While a session, or another `telegram-all` command, holds TDLib, a command opens nothing: it prints `TDLib is in use by process <PID>` (or `another process (unknown holder)` when the holder recorded no PID) on stderr and exits with status 1; try again once that session has gone idle. A command closes TDLib before it releases the lock; if TDLib does not close within 30 seconds, it keeps the lock until it exits and exits with status 1, even when the command itself succeeded. Apart from the API credentials of [`telegram-all sync run`](#a-resident-sync-process), the CLI never reads the Keychain ([#96](https://github.com/PsychQuant/che-msg/issues/96)): give the phone number and the 2FA password with `auth-phone` and `auth-password`, or in the environment, which it still sends automatically.
+The `telegram-all` CLI takes the same lock ([#61](https://github.com/PsychQuant/che-msg/issues/61)). While a session, or another `telegram-all` command, holds TDLib, a command opens nothing: it prints `TDLib is in use by process <PID>` (or `another process (unknown holder)` when the holder recorded no PID) on stderr and exits with status 1; try again once that session has gone idle. A command closes TDLib before it releases the lock; if TDLib does not close within 30 seconds, it keeps the lock until it exits and exits with status 1, even when the command itself succeeded. Apart from the API credentials of [`telegram-all sync run` and `sync install`](#a-resident-sync-process), the CLI never reads the Keychain ([#96](https://github.com/PsychQuant/che-msg/issues/96)): give the phone number and the 2FA password with `auth-phone` and `auth-password`, or in the environment, which it still sends automatically.
 
 ### A resident sync process
 
-The local cache is only as new as the last time some process had TDLib open. `telegram-all sync run` ([#62](https://github.com/PsychQuant/che-msg/issues/62)) is a process that keeps TDLib open all the time, so that every session reads a current cache and none has to open TDLib. It runs in the foreground until you end it with Control-C or SIGTERM. Nothing starts it for you.
+The local cache is only as new as the last time some process had TDLib open. `telegram-all sync run` ([#62](https://github.com/PsychQuant/che-msg/issues/62)) is a process that keeps TDLib open all the time, so that every session reads a current cache and none has to open TDLib. You let launchd run it, once, and it is there from then on:
 
 ```bash
-telegram-all auth-status   # log in first: the sync process never does
-telegram-all sync run
+telegram-all auth-status      # log in first: the sync process never does
+telegram-all sync install     # runs now, and at every login
+telegram-all sync status      # is it installed, how is it doing, who holds TDLib
+telegram-all sync uninstall   # ends it and removes the agent
 ```
 
-- **It holds TDLib as long as it runs.** Sessions then answer the five read tools from the local cache, as described above. The tools that need TDLib (sending, `get_me`, `auth_run`, `logout`) answer with an error that names the sync process; end it to use them.
+`telegram-all` comes with the releases after 0.11.0, or from a source build (`swift build -c release --product telegram-all`). Put it where it stays, for example `~/bin`; see [Installing the sync process](#installing-the-sync-process). To try it without installing anything, `telegram-all sync run` runs the same process in the foreground until Control-C or SIGTERM.
+
+- **It holds TDLib as long as it runs.** Sessions then answer the five read tools from the local cache, as described above. The tools that need TDLib (sending, `get_me`, `auth_run`, `logout`) answer with an error that names the sync process. To use them, end it (`telegram-all sync uninstall`, or Control-C for one you started by hand), and start it again afterwards.
 - **It archives for the sessions.** `archive_chat_to_markdown` and `download_message_media` are handed to it, and it runs them with its own TDLib: media are downloaded, sender names are looked up, and the result is the one you get when no other process holds TDLib (`source: "tdlib"`). It runs nothing else for others. See [Archives through the sync process](#archives-through-the-sync-process).
 - **It takes turns.** While a session or a `telegram-all` command holds TDLib, it opens nothing and tries again every 10 seconds.
 - **It never logs in.** It sends no phone number, code or 2FA password, also when the environment or the Keychain has one. When TDLib is not logged in, it closes TDLib and releases the lock for 300 seconds, so that you can log in with `auth_run` in a session or with `telegram-all auth-phone`, and then tries again.
-- **API credentials** come from `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` when both are set, otherwise both from the Keychain items of the same names (account `che-telegram-all-mcp`). They are looked up each time TDLib is opened and are never written anywhere.
+- **API credentials** come from `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` when both are set, otherwise both from the Keychain items of the same names (account `che-telegram-all-mcp`). An installed one has no environment variables, so it needs the Keychain items. They are looked up each time TDLib is opened and are never written anywhere.
 - **It ends with TDLib closed.** An archive it is running gets 5 seconds to finish first; one that is cut off leaves complete day files, and its bookmark does not move. The exit status is 0, or 1 when TDLib did not close within 30 seconds.
 
 It writes how it is doing to `~/.cache/che-telegram-all-mcp.tdlib.sync.json` (readable by your user only) at least every 10 seconds: its PID and status (`syncing`, `waiting`, `needs_login` or `stopped`), its TDLib version, the authorization and connection state, and the time. The file holds no credentials, names or messages. While the sync process holds TDLib:
 
 - the `source: local-cache` item of a read has another line, for example `sync process: heartbeat 3 s ago, connectionStateReady`. It says so when TDLib is not synced, and when the last heartbeat is more than 60 seconds old, which means that the process does not seem to run;
 - `auth_status` answers from this file instead of `tdlib_in_use`, with a further field `sync_process`: `{pid, status, heartbeat_age_seconds, running}`.
+
+#### Installing the sync process
+
+`telegram-all sync install` writes a launchd user agent, `~/Library/LaunchAgents/io.github.psychquant.che-telegram-all-mcp.sync.plist`, and loads it. It says what it writes and what that runs before it does so. The agent runs `telegram-all sync run` at every login and again whenever it ends, also after a crash or a `kill`; only `telegram-all sync uninstall` ends it for good. The file names the `telegram-all` you ran the command with, and holds no credential and no environment variable.
+
+It refuses, says why, and installs nothing when:
+
+- `telegram-all` lies in a build directory (`.build`, `DerivedData`) or a directory for temporary files, also through a symbolic link: the next build or cleanup would remove what the agent runs. Copy it to a directory that stays and run the command from there;
+- the API credentials are not in the Keychain;
+- TDLib is not logged in. To find out, it opens TDLib for a moment, without sending anything that logs in, or asks the state file when the sync process already runs. When a session holds TDLib it cannot tell, and refuses too: end that session or wait until it is idle;
+- there is a file of that name which it did not write.
+
+After you have replaced `telegram-all` with another version, run `telegram-all sync install` again: it ends the old process, which can take up to 40 seconds because TDLib is closed first, and starts the new one. Use the `telegram-all` of the release your sessions run, so that both have the same TDLib.
+
+What it leaves on your Mac:
+
+| File | What it holds |
+|------|---------------|
+| the property list above | the path of `telegram-all` and of the log; `sync uninstall` removes it |
+| `~/Library/Logs/che-telegram-all-mcp.sync.log` | a line when the state of the process changes, and why; no credentials, names or messages. `sync uninstall` leaves it |
+| `~/.cache/che-telegram-all-mcp.tdlib.sync.json` and `~/.cache/che-telegram-all-mcp.sync/` | the state file above and the socket below |
+
+The messages are in TDLib's own database, where they were before. `sync uninstall` changes neither that database nor the login.
 
 #### Archives through the sync process
 
@@ -563,11 +590,11 @@ Sources/
 │   ├── ArchiveDayFile.swift    # per-day file format and idempotent merge
 │   ├── AgentInstructionFile.swift # file names agents load as instructions
 │   ├── ArchiveMedia.swift      # media download into media/<message_id>/
-│   ├── Sync/                   # telegram-all sync run: main loop, state file, API credentials, socket for archives
+│   ├── Sync/                   # telegram-all sync: main loop, state file, API credentials, socket for archives, launchd agent
 │   └── ChatCache/              # ~/.che-msg/telegram: aliases and last-read marks per account
 └── telegram-all/
     ├── TelegramAllCLI.swift    # ArgumentParser subcommands
-    ├── SyncCommand.swift       # telegram-all sync run
+    ├── SyncCommand.swift       # telegram-all sync run, install, uninstall, status
     └── AuthHelper.swift
 ```
 

@@ -85,6 +85,24 @@ socket 只認得歸檔與媒體下載。這兩個動作只讀 Telegram、只寫�
 
 SIGTERM 與 SIGINT 只取消主迴圈的工作；關閉由迴圈的結尾做，不在訊號處理裡做。正在執行的歸檔先有 5 秒可以結束，之後關閉最多等 30 秒，所以 launchd 的 plist 要把 `ExitTimeOut` 設成 40 秒（預設 20 秒會在關閉途中被 SIGKILL）。5 秒不是 30 秒，因為兩個 30 秒加起來會超過 40 秒；長的歸檔多等 25 秒通常也做不完，而且中斷是安全的。
 
+### launchd agent：一個檔案、先說再做
+
+- plist 的 Label 是 `io.github.psychquant.che-telegram-all-mcp.sync`，由只看引數的純函式產生，所以環境裡的東西進不去。`KeepAlive` 讓它結束後再啟動，因此「怎麼結束同步程序」的訊息要說 `telegram-all sync uninstall`，不能只說 SIGTERM。
+- stderr 寫到 `~/Library/Logs/che-telegram-all-mcp.sync.log`。launchd 不會保留沒有指定去處的 stderr，而同步程序只在那裡說為什麼需要登入。內容只有狀態改變時的一行，不含秘密。
+- `launchctl bootout` 在程序還沒結束時會回非零，`launchctl print` 的文字不是給程式讀的，所以只看 `print` 的結束碼：等到 launchd 沒有這個 job，最多 45 秒。
+- 只認自己寫的檔案（一般檔案、同一個 Label、引數是 `<路徑> sync run`）；同名的別的檔案不讀懂、不覆寫、不刪除。
+- 載入失敗就刪掉剛寫的檔案。留著的話，下次登入會自己啟動一個使用者以為沒裝成的程序。
+
+### 安裝之前先查登入
+
+同步程序不登入，launchd 又沒有環境變數，所以缺一樣就會裝好一個永遠在 `needs_login` 的 agent。API 憑證只查 Keychain。登入狀態：同步程序正持有 TDLib 時看狀態檔，否則拿同一把鎖、以 `autoFire: false` 開一次 TDLib 再關掉。別的程序持有時無從得知，所以拒絕並說出是誰，而不是照裝。
+
+考慮過只檢查 TDLib 的資料庫在不在：登出過的帳號也有資料庫，會誤判。
+
+### release 帶 `telegram-all`，不帶版本號
+
+`telegram-all` 沒有 `--version`：版本號在 `CheTelegramAllMCPCore`，CLI 不依賴它，另外寫一個會多一個要同步的地方。它與 `CheTelegramAllMCP` 出自同一次建置，release 的 tag 就是它的版本。建置改以 `--help` 確認它啟動得了，簽章前後各一次。plugin 的 wrapper 不下載它，README 寫手動下載與核對 sha256。
+
 ### 量測：只讓 TDLib 開著，新訊息會不會寫進 db.sqlite
 
 2026-12-27 用真的 session 量過一次：一個程序持有已授權的 TDLib，開好之後不再發任何請求；另一個程序用本機讀取器輪詢。
@@ -113,6 +131,7 @@ SIGTERM 與 SIGINT 只取消主迴圈的工作；關閉由迴圈的結尾做，�
 **第二、三步**
 
 - 轉交、launchd、release、skill 與文件，照 tasks.md 的 6 到 9。
+- launchd 與 Keychain 的真實行為沒有測試：`launchctl`、目錄、時鐘與 Keychain 在測試裡都是假的。RELEASING.md 列出第一次發布時要在真的帳號上看的事。
 
 **範圍外**
 

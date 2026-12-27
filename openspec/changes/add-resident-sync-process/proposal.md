@@ -10,7 +10,7 @@
 - 同步程序持有 TDLib 時，快取回答的來源說明與 `auth_status` 寫出心跳是多久以前與連線狀態；心跳過期時說同步程序看起來沒在跑。
 - 同步程序的 API 憑證從環境變數讀；沒有時從 Keychain 讀。它不會自己送出電話號碼或 2FA 密碼。
 - `archive_chat_to_markdown` 與 `download_message_media` 在同步程序持有 TDLib 時，經一個只有使用者本人能用的 Unix socket 交給它執行。
-- 新增 `telegram-all sync install`、`uninstall`、`status`：以 launchd user agent 執行同步程序。plist 不含任何秘密。
+- 新增 `telegram-all sync install`、`uninstall`、`status`：以 launchd user agent 執行同步程序。plist 不含任何秘密。登入沒有完成，或執行檔在建置目錄或暫存目錄時，`install` 拒絕並說明原因。
 - release 多發布一個簽章過的 `telegram-all`。
 - `archive-telegram` skill 的 Step 3、README、CHANGELOG 跟著更新。
 

@@ -41,12 +41,12 @@
 
 ## 8. launchd 與 release
 
-- [ ] 8.1 The sync process runs as a launchd user agent，連同 The sync subcommand 的 `install`、`uninstall`、`status`：plist 由純函式產生、不含秘密；`launchctl` 與路徑都是注入的；測試兩個 Example 與 `sync` 的引數表
-- [ ] 8.2 release 管線簽章並發布 `telegram-all`；以 `scripts/release/build-release.sh` 的測試確認產物清單
+- [x] 8.1 The sync process runs as a launchd user agent，連同 The sync subcommand 的 `install`、`uninstall`、`status`：plist 由純函式產生、不含秘密；`launchctl` 與路徑都是注入的；測試各個 Example 與 `sync` 的引數表；以 `swift test --filter 'SyncAgentTests|SyncLoginTests|SyncCommandTests'` 驗證
+- [x] 8.2 release 管線簽章並發布 `telegram-all`；以 `scripts/release/build-release.sh` 的測試確認產物清單
 
 ## 9. 文件
 
-- [ ] 9.1 兩份 README、skill 與 CHANGELOG 涵蓋安裝、狀態、移除與轉交；skill 對新行為寫明「0.11.0 之後的 binary」；以內容審閱與 `tests/che-telegram-mcp/` 確認
+- [x] 9.1 兩份 README、skill 與 CHANGELOG 涵蓋安裝、狀態、移除與轉交；skill 對新行為寫明「0.11.0 之後的 binary」；以內容審閱與 `tests/che-telegram-mcp/` 確認
 
 ## 10. 全部測試
 

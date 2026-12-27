@@ -32,6 +32,7 @@ says "Step 4" "names the first: a chat came from the cache unasked" '- manifest'
 says "Step 4" "names the second: the sync process is gone" '- 錯誤' '`sync_process_unavailable`' '連線就斷了'
 says "Step 7" "reports why the sync process did not run it" '`local-cache`' '同步程序沒有接手'
 says "Step 7" "names the error without an answer" '`sync_process_unavailable`' '安全'
+says "注意" "leaves installing and removing the sync process to the user" 'telegram-all sync install' 'telegram-all sync uninstall' '不要自己' 'telegram-all sync status'
 
 echo
 if [ "$FAIL" -gt 0 ]; then echo "$FAIL check(s) failed"; exit 1; fi

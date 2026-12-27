@@ -47,6 +47,8 @@ Auth state persists in `~/Library/Application Support/che-telegram-all-mcp/tdlib
 
 Answers from read tools may carry a second text item starting `sync: not-synced` (TDLib not synced) or `source: local-cache` (another session holds TDLib, or with binaries after 0.11.0 the resident sync process does). Both mean the data can be older than what Telegram shows; pass that on.
 
+An error that says TDLib is in use by **the sync process** (binaries after 0.11.0) does not go away by waiting: sending and the other tools that need TDLib work again only when the user ends that process, with `telegram-all sync uninstall` when it was installed, and starts it again afterwards with `telegram-all sync install`. Say so and let the user do it; do not run either command, and do not end the process yourself. `telegram-all sync status` only reads, and shows how it is doing.
+
 `remember_as`, `since_last_read` and `allow_gap` below need a binary newer than 0.11.0. An older one ignores them without an error: when the answer has no text item starting `cache:`, the parameter had no effect, so do not tell the user that a name was remembered or that these are only the new messages.
 
 ### Tool categories
