@@ -88,8 +88,14 @@ extension SlackToolHandler {
              same range again when nothing was recorded, and keeps the blocks already written as they are. Any \
              other Slack or network error, or cancelling the call, is an error result; what was read before it is \
              written and recorded the same way, without another request, so calling again after a cancelled call \
-             goes on, except that calls always cancelled before the names of the next message or reply are \
-             looked up, its sender's and every mentioned user's, a request each, keep nothing more. A file that \
+             goes on. A message or reply is written only once the names of its sender and of the users it mentions are \
+             looked up, a request each, mentioned users only as far as the request limit above allows. While it \
+             runs, this server remembers the names found for a message a call was stopped at before that, and the \
+             next calls look up only the others for it. It also remembers each thread of the lookback window that, \
+             read to its end, held nothing newer than the reply recorded although its latest_reply says so, and \
+             does not ask for it again while both stay the same. Both are forgotten once a call ends without an \
+             error or a rate limit. Calls always cancelled among the lookups of one message get no further when \
+             none of them finds another name, or when each goes to a server just started. A file that \
              cannot be read or written is an error result too: what was written stays, but messages read and not \
              recorded yet are read again. In each case the message says how many messages were written and whether \
              the next call continues from there or reads the same range again. \
@@ -128,6 +134,7 @@ extension SlackToolHandler {
     func archiveConversation(_ arguments: [String: Value]) async -> CallTool.Result {
         let localOffset = SlackDayFile.formatOffset(localOffsetSeconds())
         let start = now()
+        let removals = archiveMemory.removals
         return await checked(arguments, { args throws(ToolFailure) in
             try Self.archiveArguments(args)
         }) { parsed, selection in
@@ -142,7 +149,7 @@ extension SlackToolHandler {
                 let archiver = ConversationArchiver(client: client, selection: selection,
                                                     request: parsed.request(utcOffset: offset),
                                                     maxPages: archiveMaxPages, requestBudget: archiveRequestBudget,
-                                                    now: start)
+                                                    now: start, memory: archiveMemory, removals: removals)
                 var summary = try await archiver.run(in: directory)
                 summary.warning = directory.gitWorkTreeWarning
                 return ToolResult.json(summary)
@@ -175,6 +182,11 @@ struct ConversationArchiver {
     /// The start of the call: the end of the lookback window, and the run
     /// time the manifest records.
     let now: Date
+    /// What earlier calls that were stopped left, and where this one leaves
+    /// it (spec: "Work remembered between calls").
+    let memory: ArchiveMemory
+    /// `memory.removals` at the start of the call.
+    let removals: Int
 
     /// The result: paths and counts, never message text, sender names or
     /// file names.
@@ -272,6 +284,9 @@ struct ConversationArchiver {
         var summary: Summary
         var changed: Set<String> = []
         var names = DirectMessageNames(limit: .max)
+        /// What stopped calls found, for the next call if this one is
+        /// stopped too.
+        var remembered: ArchiveMemory.Entry
         var seen: Set<String> = []
         /// Per thread parent, the newest reply ts archived.
         var replyBookmarks: [String: String]
@@ -305,6 +320,20 @@ struct ConversationArchiver {
         /// a parent listed for the lookback window is checked, and kept
         /// current as the run writes that day.
         var dayAnchors: [String: Set<String>] = [:]
+
+        /// What `user` is called in the message `ts`: this call's lookup,
+        /// else the one of a stopped call, which counts for that message only.
+        func knownName(of user: String, in ts: String) -> DirectMessageNames.Name? {
+            names.known(user) ?? remembered.names[ts]?[user]
+        }
+
+        /// Keeps the names known of `users` for the message `ts`, whose
+        /// other lookups were stopped; without any, what was kept stays.
+        mutating func rememberNames(of users: [String], for ts: String) {
+            let known = users.compactMap { user in knownName(of: user, in: ts).map { (user, $0) } }
+            guard !known.isEmpty else { return }
+            remembered.names[ts] = Dictionary(known) { first, _ in first }
+        }
 
         /// Records a batch merged into the day files: its top-level ts, and
         /// the threads read up to now, whose replies it held.
@@ -341,13 +370,18 @@ struct ConversationArchiver {
     ///   and a call that is always stopped at the same request would
     ///   otherwise read the same threads of the lookback window every time;
     /// - `last_run` describes this run when the manifest is written.
+    /// `memory` takes what a stopped run found and could not write; a run
+    /// that ends the ordinary way clears it.
     func run(in directory: ArchiveDirectory) async throws -> Summary {
         let previous = try directory.readManifest()
         let scope = ArchiveScope(request: request, manifest: previous, now: now)
+        let key = ArchiveMemory.Key(teamID: directory.teamID, userID: selection.workspace.userID,
+                                    conversationID: directory.conversationID, outputDir: directory.outputDir.path)
         let bookmarks = previous?.newest_reply_ts ?? [:]
         let unfinished = Set(previous?.unfinished_threads ?? [])
         var progress = Progress(summary: Summary(team_id: directory.teamID, conversation_id: request.conversationID,
                                                  utc_offset: request.utcOffset),
+                                remembered: memory.recall(key),
                                 replyBookmarks: bookmarks, unfinished: unfinished,
                                 writtenBookmarks: bookmarks, writtenUnfinished: unfinished,
                                 budget: ArchiveRequestBudget(limit: requestBudget), saved: previous)
@@ -357,8 +391,10 @@ struct ConversationArchiver {
         } catch SlackError.rateLimited(let seconds) {
             progress.summary.files = progress.changed.sorted()
             progress.summary.stopRateLimited(retryAfterSeconds: seconds)
+            memory.store(progress.remembered, for: key, since: removals)
             return progress.summary
         } catch {
+            memory.store(progress.remembered, for: key, since: removals)
             throw Self.interrupted(by: error, progress: progress, previous: previous)
         }
         // A finished continuation looked for nothing newer than its top.
@@ -376,8 +412,10 @@ struct ConversationArchiver {
         do {
             try directory.writeManifest(manifest)
         } catch {
+            memory.store(progress.remembered, for: key, since: removals)
             throw Self.interrupted(by: error, progress: progress, previous: previous)
         }
+        memory.store(.init(), for: key, since: removals)
         return progress.summary
     }
 
@@ -440,10 +478,15 @@ struct ConversationArchiver {
                 guard progress.seen.insert(message.ts).inserted else { continue }
                 let isNew = scope.isWritten(message.ts)
                 if !isNew { progress.reachedBound = true }
+                // Also when the thread cannot be read now: its next answer
+                // is a new one, even if `latest_reply` goes back.
+                if progress.remembered.emptyThreads[message.ts] != emptyThread(message, progress) {
+                    progress.remembered.emptyThreads[message.ts] = nil
+                }
                 do {
                     let readsThread = try isNew ? ArchiveScope.isThreadParent(message)
                         : needsReplies(message, scope: scope, in: directory, progress: &progress)
-                    let users = isNew ? usersToLookUp([message], names: progress.names) : []
+                    let users = isNew ? usersToLookUp(message, progress) : []
                     if readsThread || !users.isEmpty, progress.budget.isUsedUp {
                         leftOver = true
                         break messages
@@ -453,7 +496,18 @@ struct ConversationArchiver {
                         batch.append(message)
                         progress.budget.movedForward()
                     }
-                    if readsThread { try await readReplies(of: message.ts, into: &batch, progress: &progress) }
+                    if readsThread {
+                        let bookmark = progress.replyBookmarks[message.ts]
+                        try await readReplies(of: message.ts, into: &batch, progress: &progress)
+                        // Read to its end, with nothing newer although its
+                        // `latest_reply` says so. The bookmark does not move
+                        // to `latest_reply`: that would skip for good a reply
+                        // Slack does not return yet.
+                        if !isNew, progress.replyBookmarks[message.ts] == bookmark,
+                           !progress.unfinished.contains(message.ts) {
+                            progress.remembered.emptyThreads[message.ts] = emptyThread(message, progress)
+                        }
+                    }
                 } catch {
                     stop = error
                     break messages
@@ -511,9 +565,9 @@ struct ConversationArchiver {
         let replies = thread.messages.filter { $0.ts != parent && SlackDayFile.seconds(ofTS: $0.ts) != nil }
             .sorted { SlackDayFile.precedes($0.ts, $1.ts) }
         progress.summary.skipped_messages += thread.messages.filter { $0.ts != parent }.count - replies.count
-        let unseen = replies.filter { !progress.seen.contains($0.ts) }
-        let senders = Set(unseen.compactMap(\.user))
-        progress.budget.awaitSenders(usersToLookUp(unseen, names: progress.names).filter(senders.contains))
+        progress.budget.awaitSenders(replies.filter { !progress.seen.contains($0.ts) }.compactMap { reply in
+            namedSender(reply).flatMap { progress.knownName(of: $0, in: reply.ts) == nil ? $0 : nil }
+        })
         for reply in replies {
             if !progress.seen.contains(reply.ts) {
                 do {
@@ -583,7 +637,8 @@ struct ConversationArchiver {
     /// Whether a thread parent listed but not written gets its replies
     /// fetched (spec: "Thread replies and lookback"): `scope.needsReplies`
     /// accepts it, and its block is already in its day file, or the
-    /// manifest lists its thread as unfinished. A parent at or below the
+    /// manifest lists its thread as unfinished, and no stopped call found it
+    /// empty when asking the same. A parent at or below the
     /// bookmark was not necessarily archived: an earlier call with
     /// `since_date` or `after_ts` may have started after it, and its
     /// replies would be written without their parent.
@@ -591,11 +646,18 @@ struct ConversationArchiver {
                               progress: inout Progress) throws -> Bool {
         guard scope.needsReplies(message, recorded: progress.replyBookmarks[message.ts]) else { return false }
         if progress.unfinished.contains(message.ts) { return true }
+        if progress.remembered.emptyThreads[message.ts] != nil { return false }
         let day = SlackDayFile.dayKey(ts: message.ts, offsetSeconds: request.offsetSeconds)
         if let anchors = progress.dayAnchors[day] { return anchors.contains(message.ts) }
         let anchors = try directory.archivedTS(day: day, utcOffset: request.utcOffset)
         progress.dayAnchors[day] = anchors
         return anchors.contains(message.ts)
+    }
+
+    /// What asking for the replies of the thread `message` starts would ask
+    /// now.
+    private func emptyThread(_ message: SlackMessage, _ progress: Progress) -> ArchiveMemory.EmptyThread {
+        .init(latestReply: message.latestReply, after: progress.replyBookmarks[message.ts])
     }
 
     /// Writes the manifest a run that ends here leaves, when it records
@@ -753,12 +815,7 @@ struct ConversationArchiver {
     private func write(_ batch: [SlackMessage], into directory: ArchiveDirectory,
                        progress: inout Progress) throws {
         guard !batch.isEmpty else { return }
-        let names = progress.names
-        let archived = batch.map { message in
-            ArchivedMessage(ts: message.ts, parentTS: parentTS(message), sender: sender(message, names),
-                            body: SlackMarkup.body(text: message.text, files: message.files ?? [],
-                                                   userName: { names.knownName(of: $0) }))
-        }
+        let archived = batch.map { block(of: $0, progress) }
         try directory.createDirectories()
         let days = SlackDayFile.byDay(archived, offsetSeconds: request.offsetSeconds)
         for day in days.keys.sorted() {
@@ -767,10 +824,18 @@ struct ConversationArchiver {
             progress.summary.new_messages += added.count
             if didChange { progress.changed.insert(directory.relativePath(day: day)) }
             progress.dayAnchors[day]?.formUnion(messages.map(\.ts))
+            for message in messages { progress.remembered.names[message.ts] = nil }
         }
         let replies = archived.filter { $0.parentTS != nil }.count
         progress.summary.thread_replies += replies
         progress.summary.top_level_messages += archived.count - replies
+    }
+
+    /// `message` as its day file holds it, with the names known for it.
+    private func block(of message: SlackMessage, _ progress: Progress) -> ArchivedMessage {
+        let name = { (user: String) in progress.knownName(of: user, in: message.ts)?.value }
+        return ArchivedMessage(ts: message.ts, parentTS: parentTS(message), sender: sender(message, name),
+                               body: SlackMarkup.body(text: message.text, files: message.files ?? [], userName: name))
     }
 
     /// Looks up the sender of `message` (other than the user) and then the
@@ -778,28 +843,38 @@ struct ConversationArchiver {
     /// ones only until `takesMentions` ends: one message can mention
     /// thousands. The sender's lookup never depends on that, because the
     /// block would lack the name for good. A user Slack does not know has no
-    /// name; any other failure stops the call.
+    /// name; any other failure stops the call, which remembers the names
+    /// `message` has by then for the next one.
     private func lookUpNames(for message: SlackMessage, progress: inout Progress) async throws {
-        for user in usersToLookUp([message], names: progress.names) where !progress.names.isKnown(user) {
+        for user in usersToLookUp(message, progress) where progress.names.known(user) == nil {
             guard user == message.user || progress.budget.awaits(user) || progress.budget.takesMentions else { continue }
             progress.budget.spendName(of: user)
-            _ = try await progress.names.name(of: user) {
-                try await client.userInfo(user: user, credential: credential)
+            do {
+                _ = try await progress.names.name(of: user) {
+                    try await client.userInfo(user: user, credential: credential)
+                }
+            } catch {
+                progress.rememberNames(of: namedUsers(message), for: message.ts)
+                throw error
             }
         }
     }
 
-    /// The users whose names `messages` are written with.
-    private func namedUsers(_ messages: [SlackMessage]) -> [String] {
-        messages.flatMap { message in
-            [message.user].compactMap { $0 }.filter { $0 != selection.workspace.userID }
-                + SlackMarkup.mentionedUsers(message.text ?? "")
-        }.filter(ToolArguments.isSlackID)
+    /// The sender of `message`, unless it is the user.
+    private func namedSender(_ message: SlackMessage) -> String? {
+        message.user.flatMap { $0 != selection.workspace.userID && ToolArguments.isSlackID($0) ? $0 : nil }
     }
 
-    /// Those of them not looked up yet in this call, a request each.
-    private func usersToLookUp(_ messages: [SlackMessage], names: DirectMessageNames) -> [String] {
-        namedUsers(messages).filter { !names.isKnown($0) }
+    /// The users whose names `message` is written with.
+    private func namedUsers(_ message: SlackMessage) -> [String] {
+        [namedSender(message)].compactMap { $0 }
+            + SlackMarkup.mentionedUsers(message.text ?? "").filter(ToolArguments.isSlackID)
+    }
+
+    /// Those of them whose name for `message` is not known yet, a request
+    /// each.
+    private func usersToLookUp(_ message: SlackMessage, _ progress: Progress) -> [String] {
+        namedUsers(message).filter { progress.knownName(of: $0, in: message.ts) == nil }
     }
 
     /// The parent of a thread reply; a malformed `thread_ts` is not written
@@ -813,9 +888,9 @@ struct ConversationArchiver {
     /// spec: `我` for the user's own messages, the display name when known,
     /// `Bot <bot_id>` for a bot message, `User <user_id>` otherwise. Spec
     /// silent, chosen: `Unknown` for a message with neither.
-    private func sender(_ message: SlackMessage, _ names: DirectMessageNames) -> String {
+    private func sender(_ message: SlackMessage, _ name: (String) -> String?) -> String {
         if let user = message.user, user == selection.workspace.userID { return "我" }
-        if let user = message.user, let name = names.knownName(of: user) { return name }
+        if let user = message.user, let name = name(user) { return name }
         if let bot = message.botID, !bot.isEmpty { return "Bot \(bot)" }
         if let user = message.user, !user.isEmpty { return "User \(user)" }
         return "Unknown"
