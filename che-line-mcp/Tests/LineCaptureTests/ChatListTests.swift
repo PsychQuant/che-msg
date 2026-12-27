@@ -131,10 +131,10 @@ struct ChatListTests {
     private struct ReplacedButtons {
         let removed = Node(role: "removed")
         let stale = Node(role: "")
-        var buttons: [String: Node] = [:]
+        var button: Node?
         var controls: ChatControls<Node> {
             ChatControls(role: { $0.role == "removed" ? "" : $0.role }, attribute: { node, _ in node.title }, children: { $0.children },
-                         buttonNow: { row in buttons[row.title] }, isRemoved: { $0.role == "removed" })
+                         buttonNow: { _ in button }, isRemoved: { $0.role == "removed" })
         }
     }
 
@@ -142,12 +142,35 @@ struct ChatListTests {
     @Test func aReplacedButtonIsReadFromItsRow() throws {
         let label = "小晴🌻, 好, 昨天", now = Node(role: "AXButton", title: label)
         var list = ReplacedButtons()
-        list.buttons = [label: now]
-        let row = Node(title: label, children: [list.stale])
+        list.button = now
+        let row = Node(children: [list.stale])
         let rows = [row, Self.row("讀書會, 好, 昨天")]
         let found = ChatList.search(try list.controls.rowTitles(rows), query: "小晴", limit: 20)
         #expect(found.items == [.init(title: "小晴🌻", unique: true, wholeName: true)] && found.unreadableRowCount == 0)
         #expect(try list.controls.namedCell(rows, title: "小晴🌻").cell == now)
+    }
+
+    /// LINE can remove a row after its first answer.
+    @Test func aRowRemovedWhileItIsReadIsNotCounted() throws {
+        var asked = 0
+        let controls = ChatControls<Node>(role: { _ in asked += 1; return asked == 1 ? "AXRow" : "" }, attribute: { _, _ in "" },
+                                          children: { $0.children }, isRemoved: { _ in asked > 0 })
+        #expect(try controls.rowTitles([Node(children: [Node(role: "")])]).isEmpty)
+    }
+
+    @Test func aReadableRowIsNotAskedAgain() throws {
+        let controls = ChatControls<Node>(role: { $0.role }, attribute: { node, _ in node.title }, children: { $0.children },
+                                          buttonNow: { _ in Issue.record("asked for a button it has"); return nil },
+                                          isRemoved: { _ in Issue.record("asked whether it is there"); return false })
+        #expect(try controls.rowTitles([Self.row("讀書會, 好, 昨天")]) == [["讀書會, 好, 昨天"]])
+    }
+
+    @Test func onlyAChildWithoutARoleIsReplaced() throws {
+        var list = ReplacedButtons()
+        list.button = Node(role: "AXButton", title: "小晴🌻, 好, 昨天")
+        #expect(try list.controls.rowTitles([Node(children: [Node(role: "AXStaticText", title: "讀書會")])]) == [nil])
+        list.button?.role = "AXGroup"
+        #expect(try list.controls.rowTitles([Node(children: [list.stale])]) == [nil])
     }
 
     @Test func aRowWhoseButtonIsStillMissingIsUnreadable() throws {

@@ -110,8 +110,11 @@ extension ChatControls {
         var titles: [[String]?] = []
         for row in rows {
             try check()
-            guard !isRemoved(row) else { continue }
-            titles.append(titledCell(row)?.labels)
+            // Asked only of a row without a title, and last: LINE can remove
+            // a row while it is being read.
+            let labels = titledCell(row)?.labels
+            if labels == nil, isRemoved(row) { continue }
+            titles.append(labels)
         }
         return titles
     }
@@ -124,9 +127,15 @@ extension ChatControls {
     private func titledCell(_ row: Node) -> (cell: Node, labels: [String])? {
         let cells = children(row)
         guard role(row) == kAXRowRole, cells.count == 1, let listed = cells.first,
-              let cell = role(listed).isEmpty ? buttonNow(row) : listed,
-              [kAXCellRole, kAXButtonRole].contains(role(cell)) else { return nil }
+              let cell = named(listed, or: { buttonNow(row) }) else { return nil }
         let labels = [cell, row].map { attribute($0, kAXTitleAttribute) }.filter { !$0.isEmpty }
         return labels.isEmpty ? nil : (cell, labels)
+    }
+
+    /// `listed`, or the row's present button when `listed` has no role left.
+    private func named(_ listed: Node, or current: () -> Node?) -> Node? {
+        let kinds = [kAXCellRole, kAXButtonRole], kind = role(listed)
+        guard kind.isEmpty else { return kinds.contains(kind) ? listed : nil }
+        return current().flatMap { kinds.contains(role($0)) ? $0 : nil }
     }
 }
