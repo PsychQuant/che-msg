@@ -112,10 +112,11 @@ public enum SendFileCheck {
 
     /// Whether the last component of `path` is `.env` or begins with
     /// `.env.`, without regard to letter case (#131): the one protected name
-    /// that is matched wherever the file is.
+    /// that is matched wherever the file is. By scalar: a mark after the last
+    /// dot is one Character with it, which `hasPrefix` does not match.
     static func isProtectedFileName(_ path: String) -> Bool {
         guard let name = ScalarPath.components(of: path).last?.lowercased() else { return false }
-        return name == ".env" || name.hasPrefix(".env.")
+        return name == ".env" || name.unicodeScalars.starts(with: ".env.".unicodeScalars)
     }
 
     /// Whether `a` and `b` name the same path, compared component by

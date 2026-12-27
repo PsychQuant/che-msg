@@ -164,7 +164,7 @@ final class SendFileCheckTests: XCTestCase {
 
     // spec-example: telegram-file-sending / An env file anywhere is refused
     func testAnEnvFileAnywhereIsRefused() throws {
-        for relative in ["project/.env", "project/.env.local", "project/.ENV"] {
+        for relative in ["project/.env", "project/.env.local", "project/.ENV", "project/.env.\u{301}x"] {
             let file = try makeFile(relative)
             XCTAssertEqual(rejection([file]), SendFileCheckError(path: file, reason: .protectedFile), relative)
         }
