@@ -1,7 +1,8 @@
 import Foundation
 
-/// A TDLib instance that can be asked to close.
-public protocol TDLibClosable: AnyObject {
+/// A TDLib instance that can be asked to close. `SendableMetatype`: no conformance is bound to an actor, so
+/// generic code outside `TDLibLifecycle` can hand its client type to it.
+public protocol TDLibClosable: AnyObject, SendableMetatype {
     /// Asks TDLib to close and waits for `authorizationStateClosed`; returns
     /// false if TDLib has not reported it within `timeout` seconds.
     func close(timeout: TimeInterval) async -> Bool

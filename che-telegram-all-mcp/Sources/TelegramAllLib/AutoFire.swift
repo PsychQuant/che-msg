@@ -141,6 +141,30 @@ internal func credentialPlan(state: TDLibClient.AuthState, envPhone: String?, en
     }
 }
 
+/// What one client does by itself when its authorization state changes. A client opened without the auto-fire
+/// does nothing: the sync process opens TDLib again and again, and a phone number sent each time would make
+/// Telegram send a login code each time (#62).
+internal struct AutoFireSteps {
+    let enabled: Bool
+    let environment: [String: String]
+
+    /// `setParameters` with the environment's API credentials, or `noOp`.
+    func parameters(in state: TDLibClient.AuthState) -> AutoFireAction {
+        guard enabled else { return .noOp }
+        // The SMS code is never read from the environment, so there is none to pass on (#87).
+        return decideAutoFire(state: state, envApiId: environment["TELEGRAM_API_ID"].flatMap(Int.init),
+                              envApiHash: environment["TELEGRAM_API_HASH"], envPhone: environment["TELEGRAM_PHONE"],
+                              envPassword: environment["TELEGRAM_2FA_PASSWORD"], envAuthCode: nil)
+    }
+
+    /// The phone number or the 2FA password: send the environment's, look it up in the Keychain, or nothing.
+    func credential(in state: TDLibClient.AuthState) -> CredentialPlan {
+        guard enabled else { return .nothing }
+        return credentialPlan(state: state, envPhone: environment["TELEGRAM_PHONE"],
+                              envPassword: environment["TELEGRAM_2FA_PASSWORD"])
+    }
+}
+
 /// The Keychain lookup status for the current authorization state, behind a
 /// lock. Every state change starts a new generation, so a lookup that
 /// finishes after the state moved on changes nothing and is not submitted.

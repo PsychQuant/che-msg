@@ -166,11 +166,17 @@ public final class TDLibClient {
     /// (#116), read from the raw update before the full `Update` decode.
     public let sendResults = SendResultWaiter()
 
+    private let autoFire: AutoFireSteps
+
     /// `credentials` is where the phone number and the 2FA password are read
-    /// when the environment does not set them; tests inject a fake.
+    /// when the environment does not set them; tests inject a fake. With
+    /// `autoFire` false the client sends and looks up nothing on its own: the
+    /// caller sets the parameters, and nobody logs in (the sync process, #62).
     public init(logVerbosity: Int = 0, syncState: TDLibSyncState? = nil,
-                credentials: KeychainCredentialSource = SecurityCLICredentialSource()) async throws {
+                credentials: KeychainCredentialSource = SecurityCLICredentialSource(),
+                autoFire: Bool = true) async throws {
         self.syncState = syncState
+        self.autoFire = AutoFireSteps(enabled: autoFire, environment: ProcessInfo.processInfo.environment)
         // Silence TDLib's stdout spam BEFORE creating any client.
         // td_execute is synchronous, thread-safe, and doesn't need a client.
         let logRequest = #"{"@type":"setLogVerbosityLevel","new_verbosity_level":\#(logVerbosity)}"#
@@ -377,18 +383,7 @@ public final class TDLibClient {
 
     /// Auto-set TDLib parameters from environment variables if available.
     private func autoSetParametersIfAvailable() {
-        let env = ProcessInfo.processInfo.environment
-        let apiIdEnv = env["TELEGRAM_API_ID"].flatMap(Int.init)
-        let action = decideAutoFire(
-            state: getAuthState(),
-            envApiId: apiIdEnv,
-            envApiHash: env["TELEGRAM_API_HASH"],
-            envPhone: env["TELEGRAM_PHONE"],
-            envPassword: env["TELEGRAM_2FA_PASSWORD"],
-            // Spec: "SMS verification code is never auto-fired from environment" —
-            // the client does not read TELEGRAM_AUTH_CODE at all (#87).
-            envAuthCode: nil
-        )
+        let action = autoFire.parameters(in: getAuthState())
         guard case .fireSetParameters(let apiId, let apiHash) = action else { return }
         auth.autoSettingParameters(apiId: apiId, apiHash: apiHash)
         Task { [weak self] in
@@ -406,10 +401,7 @@ public final class TDLibClient {
     /// (PsychQuant/che-msg#49). Runs on TDLib's callback thread, so the
     /// Keychain is read inside the coordinator's Task, never here.
     private func enterCredentialState(_ state: AuthState) {
-        let env = ProcessInfo.processInfo.environment
-        let plan = credentialPlan(state: state, envPhone: env["TELEGRAM_PHONE"],
-                                  envPassword: env["TELEGRAM_2FA_PASSWORD"])
-        auth.enterCredentialState(state, plan: plan)
+        auth.enterCredentialState(state, plan: autoFire.credential(in: state))
     }
 
     /// Whether a phone number or 2FA password from the Keychain is being looked
