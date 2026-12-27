@@ -5,22 +5,25 @@
   // safari-browser may run code that is not one a second time.
   //
   // It changes nothing but the scroll position of the message area. Requests:
-  //   {action: "state",  thread}            where the message area is scrolled to
-  //   {action: "scroll", thread, position}  the same, after setting scrollTop to position
-  //   {action: "read",   thread}            the same, with the elements that are rendered now
-  // The reply is a JSON string: {error: <code>}, or the fields of state() and, for read, items.
+  //   {action: "partner", thread}                    the account the title bar links to
+  //   {action: "state",   thread, partner}           where the message area is scrolled to
+  //   {action: "scroll",  thread, partner, position} the same, after setting scrollTop to position
+  //   {action: "read",    thread, partner}           the same, with the elements that are rendered now
+  // The reply is a JSON string: {error: <code>}, or the fields asked for. All but the first carry the account
+  // that the user confirmed, and nothing is read or scrolled when the title bar links to another one.
   //
   // Elements are found by structure, never by class name or by a known message. What cannot be found is
   // an error, not an empty result.
 
   var CENTRED = 60;
   var MESSAGE_IMAGE_WIDTH = 90;
+  var VIEW_PROFILE = "查看個人檔案";
 
   function reply(value) { return JSON.stringify(value); }
   function round(number) { return Math.round(number * 10) / 10; }
   function list(root, selector) { return Array.prototype.slice.call(root.querySelectorAll(selector)); }
 
-  var path = /^\/direct\/t\/(\d+)\/?$/.exec(location.pathname);
+  var path = /^\/direct\/t\/([0-9]+)\/?$/.exec(location.pathname);
   if (!/(^|\.)instagram\.com$/.test(location.hostname) || !path || path[1] !== request.thread) {
     return reply({ error: "other-page" });
   }
@@ -51,101 +54,148 @@
   // The other person is the one profile the title bar links to: above the message area, within its width.
   var partners = [];
   list(document, "a[href]").forEach(function (link) {
+    if (area.contains(link)) { return; }
     var name = profileOf(link);
     var rect = link.getBoundingClientRect();
     var middle = (rect.left + rect.right) / 2;
-    if (name === null || area.contains(link) || rect.right <= rect.left || rect.bottom > box.top + 1
+    if (name === null || rect.right <= rect.left || rect.bottom > box.top + 1
         || middle < box.left || middle > box.right) { return; }
     if (partners.indexOf(name) < 0) { partners.push(name); }
   });
   if (partners.length !== 1) { return reply({ error: partners.length === 0 ? "no-partner" : "several-partners" }); }
 
-  function visibleText(element) {
-    // innerText leaves out emoji that are images; their alt text is the emoji.
-    if (element.querySelector("img[alt]") === null) {
-      return String(element.innerText === undefined ? element.textContent : element.innerText).trim();
+  if (request.action === "partner") { return reply({ partner: partners[0] }); }
+  if (request.partner !== partners[0]) { return reply({ error: "wrong-partner", partner: partners[0] }); }
+
+  function width(element) {
+    var rect = element.getBoundingClientRect();
+    return rect.right - rect.left;
+  }
+  // Emoji are small images whose alt text is the emoji. A larger image is a picture.
+  function emoji(element) { return width(element) < MESSAGE_IMAGE_WIDTH ? element.getAttribute("alt") || "" : ""; }
+
+  // What a person sees of the text in an element: without what is hidden, with a new line for each block, and
+  // with emoji, which innerText leaves out. "outside" leaves out nested dir="auto" elements.
+  function visibleText(element, outside) {
+    var text = "";
+    var newLine = false;
+    function add(piece) {
+      if (piece === "") { return; }
+      if (newLine && text !== "" && !/\n$/.test(text)) { text += "\n"; }
+      newLine = false;
+      text += piece;
     }
-    var parts = [];
     (function walk(node) {
+      var style = getComputedStyle(node);
+      var seen = style.visibility === "visible";
       Array.prototype.forEach.call(node.childNodes, function (child) {
-        if (child.nodeType === 3) { parts.push(child.data); return; }
-        if (child.nodeType !== 1) { return; }
+        if (child.nodeType === 3) {
+          if (!seen) { return; }
+          if (/^(pre|break)/.test(style.whiteSpace)) { add(child.data); return; }
+          var piece = child.data.replace(/[ \t\r\n]+/g, " ");
+          add(newLine || /(^|[ \n])$/.test(text) ? piece.replace(/^ /, "") : piece);
+          return;
+        }
+        if (child.nodeType !== 1 || (outside && child.getAttribute("dir") === "auto")) { return; }
         var tag = child.tagName.toUpperCase();
-        if (tag === "IMG") { parts.push(child.getAttribute("alt") || ""); }
-        else if (tag === "BR") { parts.push("\n"); }
-        else { walk(child); }
+        var display = getComputedStyle(child).display;
+        if (display === "none") { return; }
+        if (tag === "BR") { newLine = false; text += "\n"; return; }
+        if (tag === "IMG") { if (getComputedStyle(child).visibility === "visible") { add(emoji(child)); } return; }
+        var block = !/^(inline|contents)/.test(display);
+        if (block) { newLine = true; }
+        walk(child);
+        if (block) { newLine = true; }
       });
     })(element);
-    return parts.join("").trim();
-  }
-
-  // The card with the other person's profile is only at the start of a conversation. Its link to the
-  // profile has text and is centred; the profile links next to messages are pictures at the left edge.
-  function profileCard() {
-    var found = null;
-    list(area, "a[href]").forEach(function (link) {
-      var rect = link.getBoundingClientRect();
-      if (profileOf(link) !== partners[0] || visibleText(link) === "" || !centred(rect)) { return; }
-      var y = contentY(rect);
-      if (found === null || y < found) { found = y; }
-    });
-    return found;
-  }
-
-  function state() {
-    return {
-      partner: partners[0],
-      scrollTop: round(area.scrollTop),
-      scrollHeight: area.scrollHeight,
-      clientHeight: area.clientHeight,
-      profileCard: profileCard()
-    };
-  }
-
-  function hasOwnText(element) {
-    return Array.prototype.some.call(element.childNodes, function (node) {
-      return node.nodeType === 3 && node.data.trim() !== "";
-    });
+    return text.trim();
   }
 
   // The innermost dir="auto" elements, but not below one that has text of its own, which would be lost.
-  function textElements() {
-    var all = list(area, '[dir="auto"]');
-    var owners = all.filter(hasOwnText);
+  function textElements(root) {
+    var all = list(root, '[dir="auto"]');
+    var owners = all.filter(function (element) { return visibleText(element, true) !== ""; });
     return all.filter(function (element) {
       if (owners.some(function (owner) { return owner !== element && owner.contains(element); })) { return false; }
-      return hasOwnText(element) || element.querySelector('[dir="auto"]') === null;
+      return owners.indexOf(element) >= 0 || element.querySelector('[dir="auto"]') === null;
     });
+  }
+
+  function leadsToPartner(link) { return profileOf(link) === partners[0]; }
+
+  // The card with the other person's profile, which is only at the start of a conversation: the smallest
+  // element around the "view profile" control that also holds a link to the profile and something else, a
+  // name or a picture, and in which every link, text and larger picture is centred. A link alone is not the
+  // card, wherever it is.
+  function findCard() {
+    var controls = list(area, 'a[href],button,[role="button"]').filter(function (element) {
+      return visibleText(element) === VIEW_PROFILE;
+    });
+    for (var i = 0; i < controls.length; i += 1) {
+      for (var block = controls[i].parentNode; block && block !== area; block = block.parentNode) {
+        var parts = list(block, "a[href],img").concat(textElements(block));
+        var others = parts.filter(function (part) { return !part.contains(controls[i]) && !controls[i].contains(part); });
+        if (others.length === 0 || !list(block, "a[href]").some(leadsToPartner)) { continue; }
+        var apart = parts.some(function (part) {
+          return !centred(part.getBoundingClientRect()) && (part.tagName !== "IMG" || width(part) >= MESSAGE_IMAGE_WIDTH);
+        });
+        if (!apart) { return block; }
+        break;
+      }
+    }
+    return null;
+  }
+
+  if (request.action === "scroll") { area.scrollTop = request.position; }
+  var card = findCard();
+
+  function state() {
+    return {
+      scrollTop: round(area.scrollTop),
+      scrollHeight: area.scrollHeight,
+      clientHeight: area.clientHeight,
+      profileCard: card === null ? null : contentY(card.getBoundingClientRect())
+    };
+  }
+
+  // The picture next to a message: a link to the profile that holds small images and no text.
+  function isAvatar(link) {
+    var images = list(link, "img");
+    return leadsToPartner(link) && images.length > 0 && String(link.innerText).trim() === ""
+      && images.every(function (image) { return width(image) < MESSAGE_IMAGE_WIDTH; });
+  }
+
+  function roleOf(kind, element, text) {
+    if (card !== null && card.contains(element)) { return "card"; }
+    if (kind === "link") { return isAvatar(element) ? "avatar" : null; }
+    var button = element.closest('button,[role="button"]');
+    return button !== null && text !== "" && visibleText(button) === text ? "button" : null;
   }
 
   function item(kind, element, text, href) {
     var rect = element.getBoundingClientRect();
     if (rect.right <= rect.left || rect.bottom <= rect.top) { return null; }
     var m = margins(rect);
-    var button = element.closest('button,[role="button"]');
     return {
       kind: kind, text: text, href: href, y: contentY(rect), height: round(rect.bottom - rect.top),
-      dl: round(m.dl), dr: round(m.dr),
-      button: button !== null && text !== "" && visibleText(button) === text
+      width: round(rect.right - rect.left), dl: round(m.dl), dr: round(m.dr), role: roleOf(kind, element, text)
     };
   }
 
   function items() {
-    var texts = textElements().map(function (element) {
+    var texts = textElements(area).map(function (element) {
       var text = visibleText(element);
       return text === "" ? null : item("text", element, text, null);
     });
     var images = list(area, "img").filter(function (image) {
-      var rect = image.getBoundingClientRect();
-      return rect.right - rect.left >= MESSAGE_IMAGE_WIDTH;
+      return width(image) >= MESSAGE_IMAGE_WIDTH;
     }).map(function (image) { return item("image", image, (image.getAttribute("alt") || "").trim(), null); });
     var links = list(area, "a[href]").map(function (link) {
-      return item("link", link, "", profileOf(link) === partners[0] ? "/" + partners[0] + "/" : link.href);
+      return item("link", link, "", link.href);
     });
     return texts.concat(images, links).filter(function (entry) { return entry !== null; });
   }
 
-  if (request.action === "scroll") { area.scrollTop = request.position; }
   var result = state();
   if (request.action === "read") { result.items = items(); }
   return reply(result);

@@ -45,8 +45,10 @@ import Testing
     // spectra-scenario: instagram-archive / Where the output goes / the written file
     @Test func `The file is private and never replaced`() throws {
         let directory = root + "/plain/new/out"
-        try OutputLocation.write("first", to: "a.md", in: directory)
-        #expect(throws: (any Error).self) { try OutputLocation.write("second", to: "a.md", in: directory) }
+        let location = try OutputLocation(directory, fileNames: ["a.md"])
+        try location.publish("first", as: "a.md")
+        #expect(throws: OutputLocation.Refusal.self) { try location.publish("second", as: "a.md") }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory) == ["a.md"])
         #expect(try String(contentsOfFile: directory + "/a.md", encoding: .utf8) == "first")
         let mode = { try FileManager.default.attributesOfItem(atPath: $0)[.posixPermissions] as? Int }
         #expect(try mode(directory + "/a.md") == 0o600)

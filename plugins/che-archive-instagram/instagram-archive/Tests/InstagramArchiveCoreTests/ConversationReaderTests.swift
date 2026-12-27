@@ -34,9 +34,10 @@ import Testing
             page: page, thread: FakePage.thread, partner: FakePage.partner,
             pause: { events.append("wait") }, progress: { _ in }
         ).read()
-        #expect(events.count { $0 == "wait" } == events.count { $0 == "scroll" })
+        // The first and the last section are read a second time after a wait of their own.
+        #expect(events.count { $0 == "wait" } == events.count { $0 == "scroll" } + 2)
         #expect(zip(events, events.dropFirst()).allSatisfy { $0 != "scroll" || $1 == "wait" })
-        // Up: scroll, wait, state. Down: scroll, wait, read; the first read follows the last look at the top.
+        // The first read follows the last look at the top, which follows a wait.
         #expect(zip(events, events.dropFirst()).allSatisfy { $1 != "read" || $0 == "wait" || $0 == "state" })
 
         let times = (0..<200).map { _ in ConversationReader.waitingTime() }

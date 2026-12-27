@@ -2,10 +2,12 @@ import Foundation
 
 /// What the page script is asked to do (`scripts/instagram-page.js`).
 struct PageRequest: Encodable, Equatable {
-    enum Action: String, Encodable { case state, scroll, read }
+    enum Action: String, Encodable { case partner, state, scroll, read }
 
     let action: Action
     let thread: String
+    /// The account the user confirmed. The page script checks it before it scrolls or reads anything.
+    var partner: String?
     var position: Double?
 }
 
@@ -14,20 +16,29 @@ struct PageRequest: Encodable, Equatable {
 struct PageItem: Decodable, Equatable {
     enum Kind: String, Decodable { case text, image, link }
 
+    /// What the page script knows an element to be by its structure.
+    enum Role: String, Decodable {
+        /// The text is the whole text of a button.
+        case button
+        /// A link to the partner's profile that holds small pictures and no text.
+        case avatar
+        /// Inside the card with the partner's profile.
+        case card
+    }
+
     var kind: Kind
     var text: String
     var href: String?
     var y: Double
     var height: Double
+    var width: Double
     var dl: Double
     var dr: Double
-    /// The text is the whole text of a button.
-    var button: Bool
+    var role: Role?
 }
 
 /// What the page script answers. `scrollTop` is 0 at the bottom of the area and negative above it.
 struct PageReply: Decodable, Equatable {
-    var partner: String
     var scrollTop: Double
     var scrollHeight: Double
     var clientHeight: Double
@@ -64,14 +75,45 @@ enum PageError: Error, Equatable, CustomStringConvertible {
         case "several-message-areas": "符合條件的訊息區不只一個。Instagram 可能改版了。"
         case "no-partner": "標題列沒有對方的帳號連結。群組對話不支援；一對一對話出現這個訊息時，Instagram 可能改版了。"
         case "several-partners": "標題列連到不只一個帳號。群組對話不支援。"
+        case "wrong-partner": "標題列的帳號不是確認過的那一個。"
         default: "沒有說明。"
         }
     }
 }
 
+private struct PartnerReply: Decodable { let partner: String }
+private struct FailureReply: Decodable { let error: String; let partner: String? }
+
 /// A page with an open conversation. The tests put a made-up page here.
 protocol ConversationPage {
-    func reply(to request: PageRequest) throws -> PageReply
+    /// The reply of the page script, which is JSON.
+    func answer(to request: PageRequest) throws -> String
+}
+
+extension ConversationPage {
+    /// The account the title bar links to. Reads nothing in the message area.
+    func partner(in thread: String) throws -> String {
+        try decode(PartnerReply.self, PageRequest(action: .partner, thread: thread)).partner
+    }
+
+    func reply(to request: PageRequest) throws -> PageReply { try decode(PageReply.self, request) }
+
+    private func decode<Reply: Decodable>(_ type: Reply.Type, _ request: PageRequest) throws -> Reply {
+        let answer = try answer(to: request)
+        let data = Data(answer.utf8)
+        if let failure = try? JSONDecoder().decode(FailureReply.self, from: data) {
+            if failure.error == "wrong-partner", let expected = request.partner, let found = failure.partner {
+                throw PageError.otherPartner(expected: expected, found: found)
+            }
+            throw PageError.page(failure.error)
+        }
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            // The reply can hold messages, so it is not shown.
+            throw PageError.unreadable(answer.isEmpty ? "沒有回覆" : "格式不對")
+        }
+    }
 }
 
 /// The page script, one JavaScript function that takes a request.
@@ -84,17 +126,5 @@ struct PageScript {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return "\(source)(\(String(decoding: try encoder.encode(request), as: UTF8.self)))"
-    }
-
-    static func decode(_ reply: String) throws -> PageReply {
-        struct Failure: Decodable { let error: String }
-        let data = Data(reply.utf8)
-        if let failure = try? JSONDecoder().decode(Failure.self, from: data) { throw PageError.page(failure.error) }
-        do {
-            return try JSONDecoder().decode(PageReply.self, from: data)
-        } catch {
-            // The reply can hold messages, so it is not shown.
-            throw PageError.unreadable(reply.isEmpty ? "沒有回覆" : "格式不對")
-        }
     }
 }

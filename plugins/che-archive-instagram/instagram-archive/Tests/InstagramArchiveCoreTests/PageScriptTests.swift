@@ -4,8 +4,9 @@ import Testing
 @Suite struct PageScriptTests {
     // spectra-scenario: instagram-archive / The message area and the partner are found / pages and what is found
     @Test func `The page's conversation and partner are found`() throws {
-        let state = try FakePage(messages: Sample.conversation(30)).reply(to: PageRequest(action: .state, thread: FakePage.thread))
-        #expect(state.partner == "example_partner")
+        let page = try FakePage(messages: Sample.conversation(30))
+        #expect(try page.partner(in: FakePage.thread) == "example_partner")
+        let state = try page.reply(to: page.request(.state))
         #expect(state.scrollTop == 0)
         #expect(state.scrollHeight > state.clientHeight)
         #expect(state.items == nil)
@@ -54,7 +55,7 @@ import Testing
     @Test func `A position does not change while the area scrolls`() throws {
         let page = try FakePage(messages: Sample.conversation(30))
         let below = try #require(try page.read().items)
-        _ = try page.reply(to: PageRequest(action: .scroll, thread: FakePage.thread, position: -300))
+        _ = try page.reply(to: page.request(.scroll, -300))
         let above = try #require(try page.read().items)
         let shared = below.filter { item in item.text.hasPrefix("message ") && above.contains { $0.text == item.text } }
         #expect(!shared.isEmpty)

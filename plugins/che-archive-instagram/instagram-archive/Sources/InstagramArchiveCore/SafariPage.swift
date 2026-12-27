@@ -7,8 +7,9 @@ struct SafariPage: ConversationPage {
     let profile: String
     let thread: String
     let script: PageScript
+    var timeout: TimeInterval = 120
 
-    func reply(to request: PageRequest) throws -> PageReply {
+    func answer(to request: PageRequest) throws -> String {
         let directory = FileManager.default.temporaryDirectory.appending(path: "instagram-archive-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -19,13 +20,13 @@ struct SafariPage: ConversationPage {
         let result = try Subprocess.run(
             executable,
             ["js", "--file", file.path, "--profile", profile, "--url", "instagram.com/direct/t/\(thread)"],
-            timeout: 120)
+            timeout: timeout)
         // Other lines can list the tabs that are open.
         let shown = result.errors.split(separator: "\n").filter { $0.hasPrefix("Error:") || $0.contains("BLOCKING DIALOG") }
         guard result.code == 0, shown.isEmpty else {
             throw PageError.safariBrowser(shown.isEmpty ? "結束碼 \(result.code)" : shown.joined(separator: "\n"))
         }
-        return try PageScript.decode(result.output)
+        return result.output
     }
 
     /// `safari-browser` in one of the absolute directories of `path`.

@@ -34,17 +34,26 @@ final class FakePage: ConversationPage {
         if let exception = context.exception { throw PageError.unreadable("\(exception)") }
     }
 
-    func reply(to request: PageRequest) throws -> PageReply {
+    func answer(to request: PageRequest) throws -> String {
         before(self, request, requests.count { $0.action == .read })
         requests.append(request)
         context.evaluateScript("fake.refresh()")
         let value = context.evaluateScript(try script.expression(for: request))
         if let exception = context.exception { throw PageError.unreadable("\(exception)") }
-        return try PageScript.decode(try #require(value?.toString()))
+        return try #require(value?.toString())
+    }
+
+    var scrollTop: Double { context.evaluateScript("fake.scrollTop()").toDouble() }
+    /// How often something inside the message area was read since `forget()`.
+    var touched: Int { Int(context.evaluateScript("fake.touched()").toInt32()) }
+    func forget() { context.evaluateScript("fake.forget()") }
+
+    func request(_ action: PageRequest.Action, _ position: Double? = nil) -> PageRequest {
+        PageRequest(action: action, thread: Self.thread, partner: Self.partner, position: position)
     }
 
     /// What one screen gives without scrolling.
-    func read() throws -> PageReply { try reply(to: PageRequest(action: .read, thread: Self.thread)) }
+    func read() throws -> PageReply { try reply(to: request(.read)) }
 }
 
 enum Sample {
@@ -77,6 +86,26 @@ enum Sample {
     }
 }
 
+/// One run of the command on a made-up page.
+final class CommandRun {
+    static let url = "https://www.instagram.com/direct/t/100200300/"
+    private(set) var printed = ""
+    private(set) var errors = ""
+    private(set) var code: Int32 = -1
+
+    init(_ arguments: [String], on page: any ConversationPage) {
+        let command = ArchiveCommand(
+            openPage: { _, _ in page }, pause: {}, now: { Sample.now }, calendar: Sample.calendar,
+            output: { self.printed += $0 + "\n" }, errorOutput: { self.errors += $0 + "\n" })
+        code = command.run(arguments)
+    }
+
+    static func archive(_ page: any ConversationPage, into directory: String) -> CommandRun {
+        CommandRun(
+            ["archive", "--profile", "Work", "--url", url, "--partner", FakePage.partner, "--output", directory], on: page)
+    }
+}
+
 /// A directory of its own for one test, removed afterwards.
 final class ScratchDirectory {
     let url: URL
@@ -88,6 +117,12 @@ final class ScratchDirectory {
     }
 
     deinit { try? FileManager.default.removeItem(at: url) }
+
+    /// Every file and directory below it that carries the name of an archive.
+    func archives() throws -> [String] {
+        try FileManager.default.subpathsOfDirectory(atPath: url.path)
+            .filter { ($0 as NSString).lastPathComponent.contains(FakePage.partner) }
+    }
 
     func directory(_ path: String) throws -> URL {
         let made = url.appending(path: path, directoryHint: .isDirectory)

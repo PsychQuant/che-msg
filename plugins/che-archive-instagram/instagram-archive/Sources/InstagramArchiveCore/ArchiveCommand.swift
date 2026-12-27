@@ -49,7 +49,7 @@ struct ArchiveCommand {
     private func printPartner(_ options: [String: String]) throws -> Int32 {
         let thread = try Self.thread(options)
         let page = try openPage(options["--profile"]!, thread)
-        output("對話的對象：\(try page.reply(to: PageRequest(action: .state, thread: thread)).partner)")
+        output("對話的對象：\(try page.partner(in: thread))")
         return ExitCode.complete
     }
 
@@ -63,14 +63,14 @@ struct ArchiveCommand {
         let start = now()
         let name = "\(partner)-\(Self.stamp(start, calendar))"
         let names = (complete: "\(name).md", incomplete: "\(name)-incomplete.md")
-        try OutputLocation.check(directory: directory, fileNames: [names.complete, names.incomplete])
+        let location = try OutputLocation(directory, fileNames: [names.complete, names.incomplete])
 
         let page = try openPage(options["--profile"]!, thread)
         let capture = try ConversationReader(
             page: page, thread: thread, partner: partner, pause: pause, progress: errorOutput).read()
         let result = ConversationArchive(capture: capture, partner: partner, capturedAt: start, calendar: calendar)
         let file = result.isComplete ? names.complete : names.incomplete
-        try OutputLocation.write(result.markdown, to: file, in: directory)
+        try location.publish(result.markdown, as: file)
 
         output("狀態：\(result.state)")
         result.problems.forEach { output("  - \($0)") }
@@ -93,7 +93,7 @@ struct ArchiveCommand {
     }
 
     private static func thread(_ options: [String: String]) throws -> String {
-        guard let match = options["--url"]!.wholeMatch(of: /(?:https:\/\/)?(?:www\.)?instagram\.com\/direct\/t\/(\d+)\/?/)
+        guard let match = options["--url"]!.wholeMatch(of: /(?:https:\/\/)?(?:www\.)?instagram\.com\/direct\/t\/([0-9]+)\/?/)
         else { throw Usage(reason: "--url 要是一段對話的網址：https://www.instagram.com/direct/t/<數字>/。") }
         return String(match.1)
     }

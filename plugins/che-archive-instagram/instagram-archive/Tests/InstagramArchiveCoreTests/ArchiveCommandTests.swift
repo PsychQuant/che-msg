@@ -3,22 +3,9 @@ import Testing
 @testable import InstagramArchiveCore
 
 @Suite struct ArchiveCommandTests {
-    static let url = "https://www.instagram.com/direct/t/100200300/"
+    static let url = CommandRun.url
 
-    final class Run {
-        var printed = ""
-        var errors = ""
-        var code: Int32 = -1
-    }
-
-    private func run(_ arguments: [String], on page: FakePage) -> Run {
-        let run = Run()
-        let command = ArchiveCommand(
-            openPage: { _, _ in page }, pause: {}, now: { Sample.now }, calendar: Sample.calendar,
-            output: { run.printed += $0 + "\n" }, errorOutput: { run.errors += $0 + "\n" })
-        run.code = command.run(arguments)
-        return run
-    }
+    private func run(_ arguments: [String], on page: FakePage) -> CommandRun { CommandRun(arguments, on: page) }
 
     // spectra-scenario: instagram-archive / Files and exit codes / a complete and an incomplete run
     @Test(arguments: [("{}", true), ("{card: false}", false)])
@@ -50,6 +37,7 @@ import Testing
         (["archive", "--profile", "Work", "--url", url, "--partner", "example_partner", "--output", "relative"], 2),
         (["archive", "--profile", "Work", "--url", url, "--partner", "../x", "--output", "OUT"], 2),
         (["partner", "--profile", "Work", "--url", "https://www.instagram.com/direct/inbox/"], 2),
+        (["partner", "--profile", "Work", "--url", "https://www.instagram.com/direct/t/１２/"], 2),
         (["partner", "--profile", "Work", "--url", "https://example.com/direct/t/100200300/"], 2),
         (["partner", "--profile", "Work", "--url", url, "--what", "x"], 2),
         (["send"], 2), ([], 2),
@@ -61,6 +49,7 @@ import Testing
         #expect(run.code == code)
         #expect(!run.errors.isEmpty)
         #expect(!page.requests.contains { $0.action == .read })
+        #expect(code != 2 || page.requests.isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.url.path).isEmpty)
     }
 
@@ -69,7 +58,8 @@ import Testing
         let run = run(["partner", "--profile", "Work", "--url", Self.url], on: page)
         #expect(run.code == 0)
         #expect(run.printed.contains("example_partner"))
-        #expect(page.requests.map(\.action) == [.state])
+        #expect(page.requests.map(\.action) == [.partner])
+        #expect(page.touched == 0)
     }
 
     @Test func `A refused directory stops before the page is touched`() throws {

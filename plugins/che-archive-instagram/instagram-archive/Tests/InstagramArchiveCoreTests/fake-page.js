@@ -7,22 +7,38 @@ var fake = (function () {
   var CARD_HEIGHT = 300;
   var config = {
     path: "/direct/t/100200300/", host: "www.instagram.com", partner: "example_partner",
-    messages: [], loaded: 0, loadStep: 0, card: true, rendered: null, hole: null, shift: 0, frozen: false,
+    messages: [], loaded: 0, loadStep: 0, card: true, cardShown: true, rendered: null, hole: null, shift: 0,
+    frozen: false, slow: false, extraHeight: 0,
     direction: "column-reverse", areas: 1, titleLinks: ["/example_partner/"], buttons: true
   };
   var scrollTop = 0;
+  var pending = null;
+  // How often something inside the message area was read: a text, an attribute or a place on the screen.
+  var touched = 0;
+  function touch(node) {
+    for (; node; node = node.parent) { if (node.isArea) { touched += 1; return; } }
+  }
 
-  function Text(data) { this.nodeType = 3; this.data = data; }
+  function Text(data) { this.nodeType = 3; this.written = data; this.parent = null; }
+  Object.defineProperty(Text.prototype, "data", { get: function () { touch(this.parent); return this.written; } });
   function Element(tag, attributes, rect, children) {
     this.nodeType = 1; this.tagName = tag.toUpperCase(); this.attributes = attributes || {};
     this.rect = rect; this.childNodes = children || []; this.style = {}; this.parent = null;
     var self = this;
     this.childNodes.forEach(function (child) { child.parent = self; });
   }
-  Element.prototype.getAttribute = function (name) {
+  Object.defineProperty(Element.prototype, "parentNode", { get: function () { return this.parent; } });
+  Element.prototype.attribute = function (name) {
     return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
   };
-  Element.prototype.getBoundingClientRect = function () { return this.rect; };
+  Element.prototype.getAttribute = function (name) { touch(this.parent); return this.attribute(name); };
+  Element.prototype.getBoundingClientRect = function () {
+    touch(this.parent);
+    for (var node = this; node; node = node.parent) {
+      if (getComputedStyle(node).display === "none") { return rect(0, 0, 0, 0); }
+    }
+    return this.rect;
+  };
   Element.prototype.descendants = function () {
     var all = [];
     this.childNodes.forEach(function (child) {
@@ -37,7 +53,7 @@ var fake = (function () {
       if (!match) { throw new Error("the fake DOM does not know the selector " + part); }
       if (match[1] && match[1].toUpperCase() !== self.tagName) { return false; }
       if (match[2] === undefined) { return true; }
-      var value = self.getAttribute(match[2]);
+      var value = self.attribute(match[2]);
       return value !== null && (match[3] === undefined || value === match[3]);
     });
   };
@@ -53,28 +69,41 @@ var fake = (function () {
     for (var node = this; node; node = node.parent) { if (node.matches(selector)) { return node; } }
     return null;
   };
-  Object.defineProperty(Element.prototype, "innerText", { get: function () {
-    return this.childNodes.map(function (child) {
-      if (child.nodeType === 3) { return child.data; }
-      return child.tagName === "BR" ? "\n" : child.innerText;
+  // As a browser gives it: without hidden text, with a line for each block, and without images.
+  var EDGE = "\uE000";
+  function rendered(element) {
+    return element.childNodes.map(function (child) {
+      if (child.nodeType === 3) { return getComputedStyle(element).visibility === "visible" ? child.data : ""; }
+      var display = getComputedStyle(child).display;
+      if (display === "none") { return ""; }
+      if (child.tagName === "BR") { return "\n"; }
+      return display === "block" ? EDGE + rendered(child) + EDGE : rendered(child);
     }).join("");
+  }
+  Object.defineProperty(Element.prototype, "innerText", { get: function () {
+    touch(this.parent);
+    return rendered(this).replace(/^\uE000+|\uE000+$/g, "").replace(/\uE000+/g, "\n");
   } });
   Object.defineProperty(Element.prototype, "href", { get: function () {
-    var value = this.getAttribute("href");
+    var value = this.attribute("href");
     return value !== null && value.charAt(0) === "/" ? "https://www.instagram.com" + value : value;
   } });
 
   function rect(left, top, width, height) {
     return { left: left, top: top, right: left + width, bottom: top + height };
   }
-  function label(text, box) { return new Element("div", { dir: "auto" }, box, [new Text(text)]); }
+  function label(text, box) {
+    var made = new Element("div", { dir: "auto" }, box, [new Text(text)]);
+    made.style.whiteSpace = "pre-wrap";
+    return made;
+  }
 
   function heightOf(message) { return message.height || 60; }
   function loadedMessages() { return config.messages.slice(config.messages.length - config.loaded); }
   function allLoaded() { return config.loaded >= config.messages.length; }
   function scrollHeight() {
     var sum = loadedMessages().reduce(function (total, message) { return total + heightOf(message); }, 0);
-    return Math.max(AREA.height, sum + (allLoaded() && config.card ? CARD_HEIGHT : 0));
+    return Math.max(AREA.height, sum + (allLoaded() && config.card ? CARD_HEIGHT : 0)) + config.extraHeight;
   }
 
   // The parts of one message; top is its position on the screen.
@@ -109,11 +138,13 @@ var fake = (function () {
   function card(top) {
     var middle = AREA.left + AREA.width / 2;
     var link = rect(middle - 60, top + 200, 120, 30);
-    return [
+    return [new Element("div", {}, rect(AREA.left, top, AREA.width, CARD_HEIGHT), [
       new Element("img", { alt: "profile picture" }, rect(middle - 50, top + 20, 100, 100)),
       label("Example Partner", rect(middle - 80, top + 130, 160, 30)),
-      new Element("a", { href: "/" + config.partner + "/" }, link, [label("查看個人檔案", link)])
-    ];
+      new Element("div", {}, link, [
+        new Element("a", { href: "/" + config.partner + "/" }, link, [label("查看個人檔案", link)])
+      ])
+    ])];
   }
 
   function renderedNodes() {
@@ -131,12 +162,21 @@ var fake = (function () {
       }
       bottom = top;
     }
-    if (allLoaded() && config.card && bottom > AREA.top - 100) { nodes = card(bottom - CARD_HEIGHT).concat(nodes); }
+    if (allLoaded() && config.card && config.cardShown && bottom > AREA.top - 100) { nodes = card(bottom - CARD_HEIGHT).concat(nodes); }
     return nodes;
+  }
+
+  function moveTo(value) {
+    var top = -(scrollHeight() - AREA.height);
+    scrollTop = Math.min(0, Math.max(top, value));
+    if (scrollTop === top && !allLoaded()) {
+      config.loaded = Math.min(config.messages.length, config.loaded + config.loadStep);
+    }
   }
 
   function messageArea() {
     var area = new Element("div", {}, rect(AREA.left, AREA.top, AREA.width, AREA.height), renderedNodes());
+    area.isArea = true;
     area.style = { overflowY: "scroll", flexDirection: config.direction };
     area.clientHeight = AREA.height;
     Object.defineProperty(area, "scrollHeight", { get: scrollHeight });
@@ -144,11 +184,8 @@ var fake = (function () {
       get: function () { return scrollTop; },
       set: function (value) {
         if (config.frozen) { return; }
-        var top = -(scrollHeight() - AREA.height);
-        scrollTop = Math.min(0, Math.max(top, value));
-        if (scrollTop === top && !allLoaded()) {
-          config.loaded = Math.min(config.messages.length, config.loaded + config.loadStep);
-        }
+        if (config.slow) { pending = value; return; }
+        moveTo(value);
         area.childNodes = renderedNodes();
         area.childNodes.forEach(function (child) { child.parent = area; });
       }
@@ -177,9 +214,26 @@ var fake = (function () {
       location = { hostname: config.host, pathname: config.path };
       document = page();
     },
-    // A second page call sees the page as it is then.
-    refresh: function () { document = page(); }
+    // A second page call sees the page as it is then. A slow page has scrolled by then.
+    refresh: function () {
+      if (pending !== null) { moveTo(pending); pending = null; }
+      document = page();
+    },
+    scrollTop: function () { return scrollTop; },
+    touched: function () { return touched; },
+    forget: function () { touched = 0; }
   };
 })();
 var document, location;
-function getComputedStyle(element) { return element.style; }
+function getComputedStyle(element) {
+  function inherited(name, initial) {
+    for (var node = element; node; node = node.parent) { if (node.style[name]) { return node.style[name]; } }
+    return initial;
+  }
+  var usual = /^(DIV|P)$/.test(element.tagName) ? "block" : "inline";
+  return {
+    overflowY: element.style.overflowY, flexDirection: element.style.flexDirection,
+    display: element.attribute("hidden") !== null ? "none" : element.style.display || usual,
+    visibility: inherited("visibility", "visible"), whiteSpace: inherited("whiteSpace", "normal")
+  };
+}

@@ -2,6 +2,12 @@ import Foundation
 
 /// The sections of one conversation merged, checked and written as Markdown.
 struct ConversationArchive {
+    /// An item as one section gave it, and which item of the whole conversation it is.
+    private struct Reading {
+        let item: PageItem
+        let number: Int
+    }
+
     /// Every item once, in order of position, without what was left out.
     let items: [PageItem]
     /// What was left out as part of the interface, and how often.
@@ -14,13 +20,13 @@ struct ConversationArchive {
     var state: String { isComplete ? "完整" : "不完整" }
 
     init(capture: Capture, partner: String, capturedAt: Date, calendar: Calendar) {
-        let merged = Self.merged(capture.sections.flatMap { $0.items ?? [] })
-        let filter = InterfaceFilter(
-            partner: partner, card: capture.sections.compactMap(\.profileCard).min(), items: merged)
+        let (merged, readings) = Self.merged(capture.sections)
+        let filter = InterfaceFilter(items: merged)
         let reasons = merged.map(filter.reason(toOmit:))
-        let kept = zip(merged, reasons).filter { $1 == nil }.map(\.0)
-        let left = PositionIndex(zip(merged, reasons).filter { $1 != nil }.map(\.0))
-        let sections = capture.sections.map { section in (section.items ?? []).filter { !left.contains($0) } }
+        let sections = readings.map { $0.filter { reasons[$0.number] == nil } }
+        let kept = zip(merged, reasons).filter { $1 == nil }.map(\.0).enumerated().sorted {
+            ($0.element.y, $0.element.dl, $0.offset) < ($1.element.y, $1.element.dl, $1.offset)
+        }.map(\.element)
         let blocks = kept.map { Block($0, partner: partner, capturedAt: capturedAt, calendar: calendar) }
         let body = blocks.map(\.markdown).joined(separator: "\n\n")
 
@@ -36,18 +42,36 @@ struct ConversationArchive {
 
     // MARK: Merging
 
-    private static func merged(_ all: [PageItem]) -> [PageItem] {
-        var known = PositionIndex([])
-        var result: [PageItem] = []
-        for item in all where !known.contains(item) {
-            known.insert(item)
-            var clean = item
-            clean.text = withoutRadicals(item.text)
-            result.append(clean)
+    /// The items of a section are different ones, even when they look the same. Each is paired with at most one
+    /// item of the sections before it: the same kind, link and text, read at the same place.
+    private static func merged(_ sections: [PageReply]) -> (items: [PageItem], readings: [[Reading]]) {
+        struct Look: Hashable {
+            let kind: PageItem.Kind
+            let text: String
+            let href: String?
         }
-        return result.enumerated().sorted {
-            ($0.element.y, $0.element.dl, $0.offset) < ($1.element.y, $1.element.dl, $1.offset)
-        }.map(\.element)
+        // Two readings of one place can differ by fractions of a pixel.
+        let tolerance = 4.0
+        var items: [PageItem] = []
+        var known: [Look: [Int]] = [:]
+        let readings = sections.map { section in
+            var paired: Set<Int> = []
+            return (section.items ?? []).map { item in
+                let look = Look(kind: item.kind, text: folded(item.text), href: item.href)
+                let number = known[look, default: []].first {
+                    abs(items[$0].y - item.y) <= tolerance && abs(items[$0].dl - item.dl) <= tolerance && !paired.contains($0)
+                } ?? {
+                    var clean = item
+                    clean.text = withoutRadicals(item.text)
+                    items.append(clean)
+                    known[look, default: []].append(items.count - 1)
+                    return items.count - 1
+                }()
+                paired.insert(number)
+                return Reading(item: item, number: number)
+            }
+        }
+        return (items, readings)
     }
 
     /// For comparing only: NFKC would also change full-width punctuation, which has to stay as written.
@@ -79,39 +103,44 @@ struct ConversationArchive {
         }
         if let interruption = capture.interruption { problems.append("讀取中斷：\(interruption)") }
         if !last.isAtBottom { problems.append("沒有讀到對話的最底") }
+        // Older messages that load above what was read change nothing in the overlaps.
+        if capture.sections.contains(where: { $0.scrollHeight != first.scrollHeight }) {
+            problems.append("讀取期間訊息區的高度變了，可能有訊息載入或進來")
+        }
         if !kept.contains(where: { Speaker(of: $0) != nil }) { problems.append("沒有讀到任何訊息") }
         return problems
     }
 
-    /// Each pair of sections has to overlap, and what lies wholly in both has to be the same in both.
-    /// A section that was read before the page had rendered it shows up here.
-    private static func seamProblems(_ replies: [PageReply], _ sections: [[PageItem]]) -> [String] {
+    /// Each pair of sections has to overlap, something has to be in the overlap, and what is on the screen in
+    /// both has to be the same in both. The page also holds items above and below the screen; they prove
+    /// nothing about it. A section that was read before the page had rendered it shows up here.
+    private static func seamProblems(_ replies: [PageReply], _ sections: [[Reading]]) -> [String] {
         let empty = sections.indices.filter { sections[$0].isEmpty }.map { "第 \($0 + 1) 段沒有讀到任何內容" }
         return empty + zip(sections.indices, sections.indices.dropFirst()).compactMap { upper, lower in
-            let top = replies[lower].scrollTop
-            let bottom = replies[upper].scrollTop + replies[upper].clientHeight
+            let top = max(replies[lower].scrollTop, replies[upper].scrollTop)
+            let bottom = min(replies[upper].scrollTop + replies[upper].clientHeight, replies[lower].scrollTop + replies[lower].clientHeight)
             guard top < bottom else { return "第 \(upper + 1) 段和第 \(lower + 1) 段之間有缺口" }
-            func unmatched(_ items: [PageItem], in others: PositionIndex) -> Bool {
-                items.contains { $0.y >= top && $0.y + $0.height <= bottom && !others.contains($0) }
+            // More than the tolerance of two readings has to be in the overlap.
+            func shown(_ section: [Reading]) -> Set<Int> {
+                Set(section.filter { $0.item.y + $0.item.height > top + 4 && $0.item.y < bottom - 4 }.map(\.number))
             }
-            let (above, below) = (PositionIndex(sections[upper]), PositionIndex(sections[lower]))
-            guard sections[upper].contains(where: below.contains),
-                  !unmatched(sections[upper], in: below), !unmatched(sections[lower], in: above)
-            else { return "第 \(upper + 1) 段和第 \(lower + 1) 段接不上：重疊的部分讀到的內容不同" }
-            return nil
+            func lacks(_ section: [Reading], _ numbers: Set<Int>) -> Bool { !numbers.isSubset(of: section.map(\.number)) }
+            let (above, below) = (shown(sections[upper]), shown(sections[lower]))
+            if lacks(sections[lower], above) || lacks(sections[upper], below) { return "第 \(upper + 1) 段和第 \(lower + 1) 段接不上：重疊的部分讀到的內容不同" }
+            return above.isDisjoint(with: below) ? "第 \(upper + 1) 段和第 \(lower + 1) 段接不上：重疊的部分沒有共同的內容" : nil
         }
     }
 
-    private static func contentProblems(_ blocks: [Block], _ sections: [[PageItem]], body: String) -> [String] {
+    private static func contentProblems(_ blocks: [Block], _ sections: [[Reading]], body: String) -> [String] {
         var problems: [String] = []
         let times = blocks.compactMap(\.time?.date)
         if zip(times, times.dropFirst()).contains(where: { $0 > $1 }) { problems.append("時間標記沒有照時間順序") }
-        // Every text as it was captured has to be a paragraph of what is about to be written.
-        let written = Set(body.components(separatedBy: "\n\n").map { paragraph in
-            folded(paragraph.components(separatedBy: "\n").map { $0.hasPrefix(">") ? String($0.dropFirst()) : $0 }.joined())
+        // Every text as it was captured has to be a quotation in what is about to be written.
+        let written = Set(body.components(separatedBy: "\n\n").filter { $0.hasPrefix(">") }.map { quotation in
+            folded(quotation.components(separatedBy: "\n").dropFirst().dropLast().map { $0.dropFirst() }.joined())
         })
-        let missing = sections.joined().count { item in
-            [item.text, item.href ?? ""].map(folded).contains { !$0.isEmpty && !written.contains($0) }
+        let missing = sections.joined().count { reading in
+            [reading.item.text, reading.item.href ?? ""].map(folded).contains { !$0.isEmpty && !written.contains($0) }
         }
         if missing > 0 { problems.append("有 \(missing) 段擷取到的文字不在輸出裡") }
         return problems
@@ -130,7 +159,7 @@ struct ConversationArchive {
         time.dateFormat = "yyyy-MM-dd HH:mm xxx"
         let state = problems.isEmpty
             ? ["- 狀態：**完整**（讀到對話的開頭與最底，相鄰的每兩段都接得上）"]
-            : ["- 狀態：**不完整**，不要當成整段對話使用"] + problems.map { "  - \($0)" }
+            : ["- 狀態：**不完整**，不要當成整段對話使用"] + problems.map { "  - \(plain($0))" }
         let left = omitted.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }.joined(separator: "、")
         return ([
             "# Instagram 對話：`\(partner)`", "",
@@ -143,34 +172,16 @@ struct ConversationArchive {
         ]).joined(separator: "\n") + "\n"
     }
 
+    /// A reason can hold what another program said. On one line, and without Markdown.
+    private static func plain(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .map { "\\`*_[]<>&!#~|:".contains($0) ? "\\\($0)" : String($0) }.joined()
+    }
+
     static func counts(_ items: [PageItem]) -> String {
         let said = items.filter { Speaker(of: $0) != nil }
         func count(_ kind: PageItem.Kind) -> Int { said.count { $0.kind == kind } }
         return "\(count(.text)) 段文字、\(count(.image)) 張圖片、\(count(.link)) 個連結"
-    }
-}
-
-/// Items by content and position. An element that was read twice is found again: its text is compared after
-/// NFKC, and its position with a tolerance, because two readings can differ by fractions of a pixel.
-/// Rounding positions into steps of 4 instead would part 101.9 from 102.1.
-private struct PositionIndex {
-    private struct Key: Hashable {
-        let kind: PageItem.Kind
-        let text: String
-        let href: String?
-
-        init(_ item: PageItem) { (kind, text, href) = (item.kind, ConversationArchive.folded(item.text), item.href) }
-    }
-
-    private static let tolerance = 4.0
-    private var positions: [Key: [Double]] = [:]
-
-    init(_ items: [PageItem]) { items.forEach { insert($0) } }
-
-    mutating func insert(_ item: PageItem) { positions[Key(item), default: []].append(item.y) }
-
-    func contains(_ item: PageItem) -> Bool {
-        positions[Key(item), default: []].contains { abs($0 - item.y) <= Self.tolerance }
     }
 }
 
@@ -186,38 +197,33 @@ enum Speaker {
 
 /// Decides which items are the interface and not the conversation.
 private struct InterfaceFilter {
-    private let partner: String
-    private let card: Double?
-    /// Where something other than a button text is, in order.
-    private let content: [ClosedRange<Double>]
+    /// Everything that a button can stand beside.
+    private let content: [PageItem]
 
     /// A closed list, as the interface in Traditional Chinese writes them. In another language these texts
     /// stay in the archive, where a reader sees them; a guess here could drop a message instead.
     private static let buttons: Set = ["傳達心情", "回覆", "查看更多選項"]
 
-    init(partner: String, card: Double?, items: [PageItem]) {
-        self.partner = partner
-        self.card = card
-        let avatar = "/\(partner)/"
-        content = items.filter { !Self.isButton($0) && $0.href != avatar }.map { $0.y...($0.y + max(0, $0.height)) }
-    }
+    init(items: [PageItem]) { content = items.filter { $0.role == nil || ($0.role == .button && !Self.buttons.contains($0.text)) } }
 
     func reason(toOmit item: PageItem) -> String? {
+        switch item.role {
+        case .avatar: "對方頭像的連結"
+        case .card: "個人檔案卡的項目"
         // The buttons are beside a message. Where nothing is beside them, one of them can be the message.
-        if Self.isButton(item), content.contains(where: { $0.overlaps(item.y...(item.y + max(0, item.height))) }) {
-            return "「\(item.text)」"
+        case .button where Self.buttons.contains(item.text) && content.contains { Self.areBeside($0, item) }: "「\(item.text)」"
+        default: nil
         }
-        if item.kind == .link, item.href == "/\(partner)/", Speaker(of: item) != nil { return "對方頭像的連結" }
-        if let card, item.y <= card + 4, Speaker(of: item) == nil { return "個人檔案卡的項目" }
-        return nil
     }
 
-    private static func isButton(_ item: PageItem) -> Bool {
-        item.kind == .text && item.button && buttons.contains(item.text)
+    private static func areBeside(_ one: PageItem, _ other: PageItem) -> Bool {
+        one.y < other.y + other.height && other.y < one.y + one.height
+            && (one.dl + one.width <= other.dl || other.dl + other.width <= one.dl)
     }
 }
 
-/// One item as Markdown. All text of the page is in quotations, whose every line starts with `>`.
+/// One item as Markdown. All text of the page is in quotations, whose every line starts with `>`, and there in
+/// code blocks: a reader of Markdown shows it as it is, follows no address and loads no picture.
 private struct Block {
     let markdown: String
     let time: TimeMarker?
@@ -238,7 +244,10 @@ private struct Block {
     }
 
     private static func quoted(_ text: String) -> String {
-        text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-            .map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator: "\n")
+        // Longer than any run of backticks in the text, which therefore cannot end the block.
+        let longest = text.split(whereSeparator: { $0 != "`" }).map(\.count).max() ?? 0
+        let fence = String(repeating: "`", count: max(3, longest + 1))
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+        return ([fence] + lines + [fence]).map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator: "\n")
     }
 }
