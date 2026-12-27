@@ -45,6 +45,16 @@
       },
       "source": "./plugins/che-archive-lines",
       "category": "productivity"
+    },
+    {
+      "name": "che-archive-instagram",
+      "version": "0.1.0",
+      "description": "把 Safari 裡開著的一段 Instagram 一對一對話存成 Markdown。只讀不送，先確認對象，不完整時會標明。從原始碼建置，尚未在真的 Instagram 頁面上跑過",
+      "author": {
+        "name": "Che Cheng"
+      },
+      "source": "./plugins/che-archive-instagram",
+      "category": "productivity"
     }
   ]
 }

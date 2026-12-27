@@ -1,0 +1,16 @@
+{
+  "name": "che-archive-instagram",
+  "version": "0.1.0",
+  "description": "把 Safari 裡一段 Instagram 對話存成一份 Markdown，不完整時會標明",
+  "author": {
+    "name": "Che Cheng"
+  },
+  "license": "MIT",
+  "keywords": [
+    "instagram",
+    "chat",
+    "archive",
+    "macos",
+    "safari"
+  ]
+}

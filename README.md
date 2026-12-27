@@ -13,6 +13,7 @@ claude plugin marketplace add PsychQuant/che-msg
 claude plugin install che-telegram-mcp@che-msg    # both Telegram servers; binaries download on first use
 claude plugin install che-slack-mcp@che-msg       # Slack as you, in every workspace you import
 claude plugin install che-archive-lines@che-msg   # LINE macOS "Save chat" automation
+claude plugin install che-archive-instagram@che-msg   # one Instagram conversation in Safari, saved as Markdown
 ```
 
 [che-line-mcp](plugins/che-line-mcp/) 已登記在本機市集。這份開發版需先建置，尚未發佈至遠端市集。可從專案根目錄啟動。
@@ -22,7 +23,7 @@ claude plugin install che-archive-lines@che-msg   # LINE macOS "Save chat" autom
 claude --plugin-dir ./plugins/che-line-mcp
 ```
 
-See [plugins/che-telegram-mcp](plugins/che-telegram-mcp/), [plugins/che-slack-mcp](plugins/che-slack-mcp/) and [plugins/che-archive-lines](plugins/che-archive-lines/). che-slack-mcp needs the `slack-all` CLI, built from source, to import workspaces; its README explains how and what the risks are. che-telegram-mcp and che-archive-lines were published from psychquant-claude-plugins until che-telegram-mcp 1.4.1 and che-archive-lines 1.1.0; their READMEs give the switch-over steps.
+See [plugins/che-telegram-mcp](plugins/che-telegram-mcp/), [plugins/che-slack-mcp](plugins/che-slack-mcp/), [plugins/che-archive-lines](plugins/che-archive-lines/) and [plugins/che-archive-instagram](plugins/che-archive-instagram/). che-archive-instagram is not an MCP server: it is a skill with a tool built from source, and it has only been run on synthetic pages, not on the real Instagram page. che-slack-mcp needs the `slack-all` CLI, built from source, to import workspaces; its README explains how and what the risks are. che-telegram-mcp and che-archive-lines were published from psychquant-claude-plugins until che-telegram-mcp 1.4.1 and che-archive-lines 1.1.0; their READMEs give the switch-over steps.
 
 ## MCP Servers
 
@@ -84,7 +85,7 @@ che-msg/
 │   └── slack-all/                  #   CLI tool (auth import / status / remove)
 ├── che-line-mcp/                   # LINE 背景下載、本機查詢與獨立匯出工具
 ├── .claude-plugin/marketplace.json # The che-msg plugin marketplace
-├── plugins/                        # Claude Code plugins (che-telegram-mcp, che-slack-mcp, che-line-mcp, che-archive-lines)
+├── plugins/                        # Claude Code plugins (che-telegram-mcp, che-slack-mcp, che-line-mcp, che-archive-lines, che-archive-instagram)
 ├── scripts/release/                # Release build: version check, signing, notarization
 ├── tests/                          # Plugin and release-tooling tests
 └── ...                             # More messaging MCPs planned
