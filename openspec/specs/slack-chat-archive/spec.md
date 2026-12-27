@@ -458,12 +458,12 @@ When a call to `archive_conversation_to_markdown` ends, with a result or with an
 
 So that calls which are always stopped at the same request still get further, the server process SHALL remember two things a call that ended with an error, a cancellation or a rate limit found, and SHALL use them only to leave out requests that call already made:
 
-- the names found for the one message or reply the call was stopped at while its sender and the users it mentions were looked up. The next calls SHALL look up only the others for it. A remembered name SHALL be used for no other message, and not when the call has looked up that user itself;
-- each thread parent listed only for the lookback window whose `latest_reply` is newer than its recorded reply `ts`, or has none recorded, and whose replies, read to their end, held nothing newer. The next calls SHALL NOT ask for its replies while its `latest_reply` and its recorded reply `ts` stay the same. Its reply bookmark SHALL NOT move, and a thread recorded as cut is always asked for.
+- the names found for a message or reply the call was stopped at while its sender and the users it mentions were looked up, until that message is written, also when a later call is stopped at another message first. The next calls SHALL look up only the others for it. A remembered name SHALL be used for no other message, and not when the call has looked up that user itself;
+- each thread parent listed only for the lookback window whose `latest_reply` is newer than its recorded reply `ts`, or has none recorded, and whose replies, read to their end, held nothing newer. The next calls SHALL NOT ask for its replies while its `latest_reply` and its recorded reply `ts` stay the same; once a call lists the parent with another of either, the answer SHALL be dropped, also when that call is stopped before it has read the replies. Its reply bookmark SHALL NOT move, and a thread recorded as cut is always asked for.
 
-Both SHALL be dropped when a call for the same archive ends without an error or a rate limit, also when that call did not get to the message or thread, and the names also once their message is written, so that a user who is renamed keeps an old name in at most that one message. What is remembered SHALL be kept in the memory of the server process only: not in the manifest, not elsewhere on disk and not in a result, so a restarted server remembers nothing. It SHALL be kept apart per workspace, account, conversation and `output_dir`, and SHALL be dropped when a tool call reads the list of imported workspaces and the workspace is not in it. At most 20 archives SHALL be remembered, the one stopped longest ago being dropped first, and for each at most 5000 names and the 10000 newest thread parents. When a call finds not even one more name before it is stopped, the next one is stopped at the same place.
+Both SHALL be dropped when a call for the same archive ends without an error or a rate limit, also when that call did not get to the message or thread, and the names also once their message is merged into its day file, also when the call then fails at a later one, so that a user who is renamed keeps an old name only in messages a call was stopped at. What is remembered SHALL be kept in the memory of the server process only: not in the manifest, not elsewhere on disk and not in a result, so a restarted server remembers nothing. It SHALL be kept apart per workspace, account, conversation and `output_dir`, and SHALL be dropped when a tool call reads the list of imported workspaces and the workspace is not in it; what an archive call that started before that found SHALL NOT be remembered, also when the workspace is imported again meanwhile. At most 20 archives SHALL be remembered, the one stopped longest ago being dropped first, and for each at most 5000 names, those of the newest messages first, and the 10000 newest thread parents. When a call finds not even one more name before it is stopped, the next one is stopped at the same place.
 
-An empty answer remembered this way can cost a reply that Slack returns only later under the same `latest_reply`: when no call asks for the thread again before its parent leaves the lookback window, because every call until then was stopped, or because the one that ended normally was the last, later calls with that `thread_lookback_days` do not fetch the reply. This is accepted, because such calls would otherwise never reach the threads behind it, whose replies Slack does return and which leave the window as well; because the first call that ends normally drops the answer; and because the bookmark does not move, so a call with a larger `thread_lookback_days` still fetches the reply.
+An empty answer remembered this way can cost a reply that Slack returns only later under the same `latest_reply`: when no call asks for the thread again before its parent leaves the lookback window, because every call until then was stopped, or because the one that ended normally was the last, later calls with that `thread_lookback_days` do not fetch the reply. This is accepted, because such calls would otherwise never reach the threads behind it, whose replies Slack does return and which leave the window as well; because the first call that ends normally drops the answer; and because the bookmark does not move, so a call with a larger `thread_lookback_days` still fetches the reply. When the answer is still remembered, that call leaves the thread out as well, and the call after the first one that ends normally fetches it.
 
 #### Scenario: Calls always cancelled while one message's names are looked up
 
@@ -481,6 +481,28 @@ An empty answer remembered this way can cost a reply that Slack returns only lat
 - **GIVEN** a thread whose first reply mentions 20 users, on a first archive
 - **WHEN** the tool is called until a result is complete, and every call is cancelled at its 12th request
 - **THEN** all 3 messages are written once, the reply with all 20 names
+
+#### Scenario: Calls stopped at one message after another
+
+- **WHEN** a call finishes the lookups of a message another call was stopped at, and is itself stopped while it looks up the names of the message after it
+- **THEN** the first message is written with every name found for it, and the names found for the second are used by the next call
+
+##### Example: two messages and calls cancelled at request 4
+
+- **GIVEN** a message that mentions 2 users, an older one from another sender that mentions 1 user, and a first archive
+- **WHEN** the tool is called until a result is complete, and every call is cancelled at its 4th request
+- **THEN** the second call writes the newer message with its sender's name and both mentioned names, and the third looks up only the user the older one mentions
+
+#### Scenario: A later day file cannot be written
+
+- **WHEN** a message a call was stopped at is merged into its day file, and the call then fails at the file of a later day
+- **THEN** the names found for that message are used no more
+
+##### Example: the message before it is written, the one after it is not
+
+- **GIVEN** a message whose lookups were cancelled, and a message of the next day whose day file cannot be written
+- **WHEN** the tool is called, which writes the first and fails at the second, and once more when the file can be written
+- **THEN** the last call looks up the sender and every mentioned user of the first message again
 
 #### Scenario: The server restarts between cancelled calls
 
@@ -537,6 +559,23 @@ An empty answer remembered this way can cost a reply that Slack returns only lat
 - **WHEN** the workspace is removed, `list_workspaces` is called, the workspace is imported again and the tool is called
 - **THEN** the call looks up the sender and all 20 users
 
+#### Scenario: The workspace is removed while an archive runs
+
+- **WHEN** a tool call finds that a workspace is no longer imported while an archive of it runs, and that archive is then stopped
+- **THEN** nothing it found is used by the calls after it, and what a call on another workspace finds is remembered as before
+
+##### Example: removed and imported again during a call that is cancelled
+
+- **GIVEN** a call that is looking up the 20 users a message mentions
+- **WHEN** the workspace is removed, `list_workspaces` is called, the workspace is imported again, the first call is cancelled and the tool is called again
+- **THEN** the last call looks up the sender and all 20 users
+
+##### Example: two workspaces, one removed while a call on each runs
+
+- **GIVEN** a call on each of two workspaces, and a tool call that finds one of the two removed
+- **WHEN** both calls are stopped, and later another call on the removed one, imported again, is stopped
+- **THEN** what the first call on the removed workspace found is not kept, and what the other two found is
+
 #### Scenario: Lookback threads whose replies come back empty
 
 - **WHEN** every call to one server process is cancelled at the same request, and Slack returns no reply for some threads of the lookback window although their `latest_reply` names one
@@ -551,7 +590,7 @@ An empty answer remembered this way can cost a reply that Slack returns only lat
 #### Scenario: An empty thread gets its reply later
 
 - **WHEN** Slack returns the replies of a thread remembered as empty after all
-- **THEN** they are written by the first call after one that ended normally, by the next call when `latest_reply` has changed, and by the first call to a restarted server
+- **THEN** they are written by the first call after one that ended normally, by the next call when a call has listed the thread with another `latest_reply`, and by the first call to a restarted server
 
 ##### Example: the same latest_reply after a call that ended normally
 
@@ -565,6 +604,12 @@ An empty answer remembered this way can cost a reply that Slack returns only lat
 - **WHEN** one of the threads found empty gets another reply and the tool is called
 - **THEN** the call asks for that thread and the 12 not answered yet, and writes both of its replies
 
+##### Example: the newer reply is deleted before it was read
+
+- **GIVEN** the 30 threads above, one call cancelled at its 20th request, and one of the threads found empty getting another reply
+- **WHEN** a call is cancelled while it asks for that thread, the new reply is deleted, so that `latest_reply` is the earlier one again, and the tool is called
+- **THEN** the call asks for that thread and the 12 not answered yet
+
 ##### Example: a restarted server
 
 - **GIVEN** the 30 threads above, and one call cancelled at its 20th request
@@ -574,13 +619,19 @@ An empty answer remembered this way can cost a reply that Slack returns only lat
 #### Scenario: An empty thread leaves the lookback window while calls fail
 
 - **WHEN** a thread was found empty, no call has ended normally since, and its parent leaves the lookback window
-- **THEN** a call with the same `thread_lookback_days` does not fetch the reply Slack returns by then, and a call whose window reaches the parent does
+- **THEN** a call with the same `thread_lookback_days` does not fetch the reply Slack returns by then, and a call whose window reaches the parent does once a call has ended normally
 
 ##### Example: a reply returned only after the window has passed
 
 - **GIVEN** the 30 threads above, one call cancelled at its 20th request, another cancelled 29 days later, and a window of 30 days
 - **WHEN** Slack returns every reply, and the tool is called 31 days after the first call and once more with `thread_lookback_days` 60
 - **THEN** the first of the two asks for no thread and is complete, and the second asks for all 30 and writes their replies
+
+##### Example: the next call already looks further back
+
+- **GIVEN** the 30 threads above, one call cancelled at its 20th request, and a window of 30 days
+- **WHEN** Slack returns every reply, and the tool is called twice with `thread_lookback_days` 60, 31 days after that call
+- **THEN** the first of the two asks for the 12 threads not answered yet and is complete, and the second asks for the 18 found empty and writes their replies
 
 #### Scenario: More stopped archives than the server remembers
 
