@@ -40,8 +40,10 @@ jobs:
       - name: Build
         run: swift --version && swift build --build-tests --package-path ${{ matrix.package }}
       - name: Test
-        # Only the target of this name needs an account; the other packages have none.
-        run: swift test --skip-build --skip E2ETests --package-path ${{ matrix.package }}
+        # The target E2ETests of this one package needs an account.
+        run: >-
+          swift test --skip-build --package-path ${{ matrix.package }}
+          ${{ matrix.package == 'che-telegram-all-mcp' && '--skip "^E2ETests\."' || '' }}
       - name: The built LINE server as a plugin
         if: matrix.package == 'che-line-mcp'
         run: |
@@ -65,9 +67,10 @@ jobs:
           failed=0
           for t in tests/*/test-*.sh; do
             echo "::group::$t"
-            if bash "$t"; then echo "::endgroup::"; echo "pass $t"
+            if /bin/bash "$t"; then   # 3.2, the one every Mac has echo "::endgroup::"; echo "pass $t"
             else echo "::endgroup::"; echo "::error::$t failed"; failed=1; fi
           done
           exit "$failed"
       - name: Versions and pins agree
+        if: ${{ !cancelled() }}
         run: make check-pins
