@@ -8,7 +8,7 @@ var fake = (function () {
   var config = {
     path: "/direct/t/100200300/", host: "www.instagram.com", partner: "example_partner",
     messages: [], loaded: 0, loadStep: 0, card: true, cardShown: true, rendered: null, hole: null, shift: 0,
-    frozen: false, slow: false, extraHeight: 0,
+    frozen: false, slow: false, snap: 0, extraHeight: 0,
     direction: "column-reverse", areas: 1, titleLinks: ["/example_partner/"], buttons: true
   };
   var scrollTop = 0;
@@ -37,8 +37,22 @@ var fake = (function () {
     for (var node = this; node; node = node.parent) {
       if (getComputedStyle(node).display === "none") { return rect(0, 0, 0, 0); }
     }
-    return this.rect;
+    return getComputedStyle(this).display === "contents" ? rect(0, 0, 0, 0) : this.rect;
   };
+  // The place of a text is that of the element it is in, which for "display: contents" has no box of its own.
+  function range() {
+    var node = null;
+    return {
+      selectNodeContents: function (chosen) { node = chosen; },
+      getBoundingClientRect: function () {
+        touch(node.parent);
+        for (var above = node.parent; above; above = above.parent) {
+          if (getComputedStyle(above).display === "none") { return rect(0, 0, 0, 0); }
+        }
+        return node.parent.rect;
+      }
+    };
+  }
   Element.prototype.descendants = function () {
     var all = [];
     this.childNodes.forEach(function (child) {
@@ -168,6 +182,7 @@ var fake = (function () {
 
   function moveTo(value) {
     var top = -(scrollHeight() - AREA.height);
+    if (config.snap) { value = value <= top ? top : Math.round(value / config.snap) * config.snap; }
     scrollTop = Math.min(0, Math.max(top, value));
     if (scrollTop === top && !allLoaded()) {
       config.loaded = Math.min(config.messages.length, config.loaded + config.loadStep);
@@ -204,7 +219,9 @@ var fake = (function () {
     });
     var areas = [];
     for (var i = 0; i < config.areas; i += 1) { areas.push(messageArea()); }
-    return new Element("body", {}, rect(0, 0, 1200, 900), [own, conversations].concat(title, areas));
+    var body = new Element("body", {}, rect(0, 0, 1200, 900), [own, conversations].concat(title, areas));
+    body.createRange = range;
+    return body;
   }
 
   return {
@@ -220,6 +237,8 @@ var fake = (function () {
       document = page();
     },
     scrollTop: function () { return scrollTop; },
+    // The page moves by itself, as when it keeps another element in its place.
+    moveBy: function (distance) { moveTo(scrollTop + distance); },
     touched: function () { return touched; },
     forget: function () { touched = 0; }
   };

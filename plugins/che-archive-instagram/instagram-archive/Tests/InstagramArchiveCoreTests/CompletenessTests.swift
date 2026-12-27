@@ -29,6 +29,10 @@ import Testing
         (#"{side: "time", text: "查看個人檔案"}"#, false),
         (profile(left: 60, href: "/example_partner/"), false),
         (profile(left: 300, href: "/someone_else/"), false),
+        (control(left: 20, width: 100), false),
+        (control(left: 400, width: 0), false),
+        (control(left: 0, width: 800, textLeft: 20), false),
+        (control(left: 350, width: 100), true),
     ])
     func `Only the profile card proves the start`(first: String, complete: Bool) throws {
         let page = first.isEmpty ? try FakePage(messages: Sample.conversation(60))
@@ -54,6 +58,31 @@ import Testing
         """
     }
 
+    /// A "view profile" button without a text element of its own, below a centred link to the partner.
+    private static func control(left: Int, width: Int, textLeft: Int? = nil) -> String {
+        """
+        {side: "them", height: 120, nodes: function (Element, Text, box, rect) {
+          var middle = rect(700, box.top, 200, 40);
+          return [new Element("div", {}, rect(400, box.top, 800, 100), [
+            new Element("a", {href: "/example_partner/"}, middle, [new Element("div", {dir: "auto"}, middle, [new Text("a shared name")])]),
+            new Element("button", {}, rect(400 + \(left), box.top + 50, \(width), 30), [
+              new Element("span", {}, rect(400 + \(textLeft ?? left), box.top + 50, 100, 30), [new Text("查看個人檔案")])
+            ])
+          ])];
+        }}
+        """
+    }
+
+    // spectra-scenario: instagram-archive / The start is proven by the profile card / something above the card
+    @Test(arguments: [(60.0, 500.0), (20, 20), (300, 310)])
+    func `Nothing of the conversation may be above the card`(dl: Double, dr: Double) {
+        let archive = ConversationArchiveTests.archive([ConversationArchiveTests.section([
+            ConversationArchiveTests.item("older", at: 40, dl: dl, dr: dr), ConversationArchiveTests.item("newer", at: 300),
+        ], card: 100)])
+        #expect(archive.problems == ["沒有讀到對話的開頭：對方的個人檔案卡上面還有內容"])
+        #expect(archive.items.map(\.text) == ["older", "newer"])
+    }
+
     @Test func `A centred text between the card and the first message stays`() throws {
         let page = try FakePage(messages: [#"{side: "time", text: "Someone changed the theme"}"#] + Sample.conversation(20))
         let archive = try Sample.archive(page)
@@ -71,6 +100,47 @@ import Testing
         }
         let archive = try Sample.archive(page)
         #expect(archive.problems.contains { $0.contains("高度") }, "\(archive.problems)")
+    }
+
+    // spectra-scenario: instagram-archive / The conversation changes while it is read / a height that only a scroll reports
+    @Test func `A height that only the reply to a scroll reports is a change`() throws {
+        let page = try FakePage(messages: Sample.conversation(60))
+        page.before = { page, request, reads in
+            try? page.set("{extraHeight: \(request.action == .scroll && reads == 4 ? 500 : 0)}")
+        }
+        let archive = try Sample.archive(page)
+        #expect(archive.problems == ["讀取期間訊息區的高度變了，可能有訊息載入或進來"])
+    }
+
+    // spectra-scenario: instagram-archive / Older messages load on the way up / a top that never settles
+    @Test func `A climb that reaches its limit has not found the start`() throws {
+        let page = try FakePage(messages: Sample.conversation(60))
+        var states = 0
+        page.before = { page, request, _ in
+            guard request.action == .state else { return }
+            states += 1
+            // Higher at every step of the climb, and still from then on.
+            try? page.set("{extraHeight: \(min(states, 51))}")
+        }
+        var reader = Sample.reader(page)
+        reader.mostSteps = 50
+        let archive = Sample.archive(try reader.read())
+        #expect(archive.problems == ["沒有讀到對話的開頭：往上捲了 50 次，訊息區還沒有停止變動"])
+    }
+
+    // spectra-scenario: instagram-archive / Everything is read twice / places of the readings
+    @Test(arguments: ["the page moves before the second reading of the start", "the page moves before the second reading of the end", "the page stops only every 600 pixels"])
+    func `A part that was on the screen only once is noticed`(what: String) throws {
+        let page = try FakePage(messages: Sample.conversation(60), what.contains("600") ? "{snap: 600}" : "{}")
+        var moved = false
+        page.before = { page, request, reads in
+            guard request.action == .read, !moved, !what.contains("600") else { return }
+            if what.contains("start"), reads == 1 { page.move(by: 200); moved = true }
+            if what.contains("end"), page.requests.last?.action == .read, reads > 1 { page.move(by: -200); moved = true }
+        }
+        let archive = try Sample.archive(page)
+        #expect(moved != what.contains("600"))
+        #expect(archive.problems.contains("有些地方只讀到一次，漏讀了也看不出來"), "\(archive.problems)")
     }
 
     // spectra-scenario: instagram-archive / The ends are read twice / a message that is late
@@ -93,12 +163,13 @@ import Testing
     @Test func `A seam needs something in the overlap itself`() {
         func problems(_ y: Double) -> [String] {
             ConversationArchiveTests.archive([
-                ConversationArchiveTests.section([ConversationArchiveTests.item("both", at: y)], top: -320, height: 1120, card: -310),
+                ConversationArchiveTests.section(
+                    [ConversationArchiveTests.item("first", at: -200), ConversationArchiveTests.item("both", at: y)], top: -320, height: 1120, card: -310),
                 ConversationArchiveTests.section([ConversationArchiveTests.item("both", at: y)], top: 0, height: 1120),
             ]).problems
         }
         #expect(problems(200) == [])
-        #expect(problems(500) == ["第 1 段和第 2 段接不上：重疊的部分沒有共同的內容"])
+        #expect(problems(500) == ["第 2 段和第 3 段接不上：重疊的部分沒有共同的內容"])
     }
 
     // spectra-scenario: instagram-archive / Overlapping sections / items that look the same

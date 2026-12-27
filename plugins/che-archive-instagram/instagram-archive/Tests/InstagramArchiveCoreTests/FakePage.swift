@@ -44,6 +44,7 @@ final class FakePage: ConversationPage {
     }
 
     var scrollTop: Double { context.evaluateScript("fake.scrollTop()").toDouble() }
+    func move(by distance: Double) { context.evaluateScript("fake.moveBy(\(distance))") }
     /// How often something inside the message area was read since `forget()`.
     var touched: Int { Int(context.evaluateScript("fake.touched()").toInt32()) }
     func forget() { context.evaluateScript("fake.forget()") }
@@ -76,13 +77,16 @@ enum Sample {
         }
     }
 
-    static func capture(_ page: FakePage) throws -> Capture {
-        try ConversationReader(page: page, thread: FakePage.thread, partner: FakePage.partner, pause: {}, progress: { _ in })
-            .read()
+    static func reader(_ page: FakePage) -> ConversationReader {
+        ConversationReader(page: page, thread: FakePage.thread, partner: FakePage.partner, pause: {}, progress: { _ in })
     }
 
-    static func archive(_ page: FakePage) throws -> ConversationArchive {
-        ConversationArchive(capture: try capture(page), partner: FakePage.partner, capturedAt: now, calendar: calendar)
+    static func capture(_ page: FakePage) throws -> Capture { try reader(page).read() }
+
+    static func archive(_ page: FakePage) throws -> ConversationArchive { archive(try capture(page)) }
+
+    static func archive(_ capture: Capture) -> ConversationArchive {
+        ConversationArchive(capture: capture, partner: FakePage.partner, capturedAt: now, calendar: calendar)
     }
 }
 

@@ -7,7 +7,7 @@ import Testing
         """
         {side: "them", text: "a text of some length", nodes: function (Element, Text, box, rect) {
           function make(tag, attributes, style, children) {
-            var small = tag === "img" ? rect(box.left, box.top, 16, 16) : box;
+            var small = attributes.box ? rect.apply(null, attributes.box) : tag === "img" ? rect(box.left, box.top, 16, 16) : box;
             var made = new Element(tag, attributes, small, children.map(function (child) {
               return typeof child === "string" ? new Text(child) : child;
             }));
@@ -42,9 +42,46 @@ import Testing
          """, ["👍a b\nc\n  d"]),
         (#"make("div", {dir: "auto"}, {}, [make("img", {alt: "👍"}, {}, []), make("span", {dir: "auto"}, {}, ["ok"])])"#, ["👍ok"]),
         (#"make("div", {dir: "auto"}, {}, [make("span", {hidden: ""}, {}, ["hidden"]), make("span", {dir: "auto"}, {}, ["ok"])])"#, ["ok"]),
+        (#"make("div", {dir: "auto"}, {whiteSpace: "pre-wrap"}, ["  one\n two  "])"#, ["  one\n two  "]),
+        (#"make("div", {dir: "auto"}, {whiteSpace: "pre-wrap"}, ["  \n "])"#, []),
+        (#"make("div", {dir: "auto"}, {}, [" one ", make("div", {}, {}, [" two "]), make("br", {}, {}, [])])"#, ["one\ntwo"]),
+        (#"make("div", {dir: "auto"}, {display: "contents"}, ["see ", make("span", {dir: "auto"}, {}, ["this"])])"#, ["see this"]),
     ])
     func `Visible text is kept with its lines and emoji`(tree: String, texts: [String]) throws {
         #expect(try Self.texts([tree]) == texts)
+    }
+
+    // spectra-scenario: instagram-archive / A section is read / an element without a box
+    @Test func `An element without a box is where its text is`() throws {
+        let page = try FakePage(messages: [Self.message("""
+            make("div", {dir: "auto"}, {display: "contents"}, [
+              make("span", {box: [460, 200, 100, 20]}, {}, ["see "]), make("span", {box: [560, 220, 80, 30]}, {}, ["this"]),
+              make("span", {box: [0, 0, 900, 900]}, {visibility: "hidden"}, ["hidden"])])
+            """)], "{card: false}")
+        let item = try #require(try page.read().items?.first)
+        #expect(item.text == "see this")
+        #expect([item.y, item.height, item.width, item.dl, item.dr] == [100, 50, 180, 60, 560])
+    }
+
+    // spectra-scenario: instagram-archive / A section is read / what is not visible
+    @Test(arguments: [
+        (#"make("a", {href: "https://example.com/a"}, {visibility: "hidden"}, [])"#, 0),
+        (#"make("a", {href: "https://example.com/a"}, {}, [])"#, 1),
+        (#"make("a", {href: "https://example.com/a"}, {visibility: "hidden"}, [make("span", {dir: "auto"}, {visibility: "visible"}, ["a"])])"#, 2),
+        (#"make("img", {alt: "a picture", box: [460, 200, 200, 100]}, {visibility: "hidden"}, [])"#, 0),
+        (#"make("img", {alt: "a picture", box: [460, 200, 200, 100]}, {}, [])"#, 1),
+        (#"make("img", {alt: "👍"}, {visibility: "hidden"}, [])"#, 0),
+    ])
+    func `A link or picture that cannot be seen is not read`(tree: String, count: Int) throws {
+        let page = try FakePage(messages: [Self.message(tree), #"{side: "me", text: "ok"}"#], "{card: false, buttons: false}")
+        #expect(try page.read().items?.count == count + 1)
+    }
+
+    // spectra-scenario: instagram-archive / A section is read / a picture of an emoji
+    @Test(arguments: [("👍", ["👍"]), ("❤️", ["❤️"]), ("🇯🇵👩‍👩‍👧", ["🇯🇵👩‍👩‍👧"]), ("1️⃣", ["1️⃣"]), ("", []), ("12", []), ("photo of someone 👍", [])])
+    func `An emoji that stands alone is a text`(alt: String, texts: [String]) throws {
+        let picture = #"make("div", {}, {}, [make("img", {alt: "\#(alt)"}, {}, [])])"#
+        #expect(try Self.texts([picture, #"make("div", {dir: "auto"}, {}, ["ok"])"#]) == ["ok"] + texts)
     }
 
     /// Random trees of elements (seed 129): every visible word is given exactly once, and no hidden one.
@@ -62,10 +99,11 @@ import Testing
                 }
                 let hides = Int.random(in: 0..<6, using: &random) == 0
                 let text = Int.random(in: 0..<3, using: &random) == 0
+                let style = Int.random(in: 0..<5, using: &random) == 0 ? "{display: \"contents\"}" : "{}"
                 let attributes = ([text ? "dir: \"auto\"" : nil, hides ? "hidden: \"\"" : nil] as [String?]).compactMap(\.self)
                 let children = (0..<Int.random(in: 1...3, using: &random)).map { _ in tree(depth - 1, visible && !hides, inText || text) }
                 let tag = ["div", "span"].randomElement(using: &random)!
-                return "make(\"\(tag)\", {\(attributes.joined(separator: ", "))}, {}, [\(children.joined(separator: ", "))])"
+                return "make(\"\(tag)\", {\(attributes.joined(separator: ", "))}, \(style), [\(children.joined(separator: ", "))])"
             }
             let made = tree(4, true, false)
             let read = try Self.texts([made]).joined(separator: "|")

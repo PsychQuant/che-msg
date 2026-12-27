@@ -92,11 +92,14 @@ struct ConversationArchive {
     private static func endProblems(_ capture: Capture, _ kept: [PageItem]) -> [String] {
         guard let first = capture.sections.first, let last = capture.sections.last else { return ["沒有讀到任何一段"] }
         var problems: [String] = []
-        if !first.isAtTop {
+        if let climb = capture.climbProblem {
+            problems.append("沒有讀到對話的開頭：\(climb)")
+        } else if !first.isAtTop {
             problems.append("沒有讀到對話的開頭：第一段不在最上面")
         } else if let card = first.profileCard {
-            if kept.contains(where: { $0.y < card && Speaker(of: $0) != nil }) {
-                problems.append("沒有讀到對話的開頭：對方的個人檔案卡上面還有訊息")
+            // Also what has no speaker: a wide message has none.
+            if kept.contains(where: { $0.y < card }) {
+                problems.append("沒有讀到對話的開頭：對方的個人檔案卡上面還有內容")
             }
         } else {
             problems.append("沒有讀到對話的開頭：最上面沒有對方的個人檔案卡")
@@ -104,9 +107,10 @@ struct ConversationArchive {
         if let interruption = capture.interruption { problems.append("讀取中斷：\(interruption)") }
         if !last.isAtBottom { problems.append("沒有讀到對話的最底") }
         // Older messages that load above what was read change nothing in the overlaps.
-        if capture.sections.contains(where: { $0.scrollHeight != first.scrollHeight }) {
+        if (capture.sections.map(\.scrollHeight) + capture.scrollHeights).contains(where: { $0 != first.scrollHeight }) {
             problems.append("讀取期間訊息區的高度變了，可能有訊息載入或進來")
         }
+        if capture.interruption == nil, capture.hasPartReadOnce { problems.append("有些地方只讀到一次，漏讀了也看不出來") }
         if !kept.contains(where: { Speaker(of: $0) != nil }) { problems.append("沒有讀到任何訊息") }
         return problems
     }
@@ -204,14 +208,17 @@ private struct InterfaceFilter {
     /// stay in the archive, where a reader sees them; a guess here could drop a message instead.
     private static let buttons: Set = ["傳達心情", "回覆", "查看更多選項"]
 
-    init(items: [PageItem]) { content = items.filter { $0.role == nil || ($0.role == .button && !Self.buttons.contains($0.text)) } }
+    init(items: [PageItem]) { content = items.filter { $0.role == nil || ($0.role == .button && !Self.isControl($0)) } }
+
+    private static func isControl(_ item: PageItem) -> Bool { buttons.contains(item.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
     func reason(toOmit item: PageItem) -> String? {
         switch item.role {
         case .avatar: "對方頭像的連結"
         case .card: "個人檔案卡的項目"
         // The buttons are beside a message. Where nothing is beside them, one of them can be the message.
-        case .button where Self.buttons.contains(item.text) && content.contains { Self.areBeside($0, item) }: "「\(item.text)」"
+        case .button where Self.isControl(item) && content.contains { Self.areBeside($0, item) }:
+            "「\(item.text.trimmingCharacters(in: .whitespacesAndNewlines))」"
         default: nil
         }
     }

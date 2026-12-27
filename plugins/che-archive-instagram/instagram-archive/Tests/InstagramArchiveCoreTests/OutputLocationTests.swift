@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import InstagramArchiveCore
@@ -9,11 +10,7 @@ import Testing
     init() throws {
         scratch = try ScratchDirectory()
         for path in ["plain", "repo", "project/.claude/rules", "project/.claude-archive"] { _ = try scratch.directory(path) }
-        let git = Process()
-        git.executableURL = URL(filePath: "/usr/bin/git")
-        git.arguments = ["init", "-q", root + "/repo"]
-        try git.run()
-        git.waitUntilExit()
+        try PublicationTests.run("/usr/bin/git", ["init", "-q", root + "/repo"])
         try "ignored/\n".write(toFile: root + "/repo/.gitignore", atomically: true, encoding: .utf8)
         try FileManager.default.createSymbolicLink(atPath: root + "/link", withDestinationPath: root + "/repo")
         try FileManager.default.createSymbolicLink(atPath: root + "/link2", withDestinationPath: root + "/project/.claude")
@@ -34,6 +31,69 @@ import Testing
         }
         #expect(FileManager.default.fileExists(atPath: root + "/" + path) == existed)
     }
+
+    // spectra-scenario: instagram-archive / Where the output goes / what git answers
+    @Test func `Only the answer that there is no repository means that there is none`() throws {
+        _ = try scratch.directory("broken/out")
+        try "gitdir: /nowhere/moved\n".write(toFile: root + "/broken/.git", atomically: true, encoding: .utf8)
+        #expect(throws: OutputLocation.Refusal.self) { try OutputLocation.check(directory: root + "/broken/out", fileNames: ["a.md"]) }
+    }
+
+    // spectra-scenario: instagram-archive / Where the output goes / what git answers
+    @Test func `Every work tree around the directory has to ignore the file`() throws {
+        _ = try scratch.directory("repo/inner")
+        try PublicationTests.run("/usr/bin/git", ["init", "-q", root + "/repo/inner"])
+        try "out/\n".write(toFile: root + "/repo/inner/.git/info/exclude", atomically: true, encoding: .utf8)
+        let check = { try OutputLocation.check(directory: root + "/repo/inner/out", fileNames: ["a.md"]) }
+        #expect(throws: OutputLocation.Refusal.self) { try check() }
+        try "inner/\n".write(toFile: root + "/repo/.gitignore", atomically: true, encoding: .utf8)
+        #expect(throws: Never.self) { try check() }
+    }
+
+    // spectra-scenario: instagram-archive / Where the output goes / not a directory
+    @Test(arguments: ["pipe", "link to pipe", "file"])
+    func `What is not a directory is refused at once`(what: String) throws {
+        let path = root + "/plain/thing"
+        if what == "file" { FileManager.default.createFile(atPath: path, contents: nil) } else { try #require(mkfifo(path, 0o600) == 0) }
+        try FileManager.default.createSymbolicLink(atPath: root + "/thing", withDestinationPath: path)
+        // Something that waits for a writer gets one, so that a failure of this test ends.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) { close(open(path, O_WRONLY | O_NONBLOCK)) }
+        let start = ContinuousClock.now
+        let error = #expect(throws: OutputLocation.Refusal.self) {
+            try OutputLocation(what.hasPrefix("link") ? root + "/thing" : path, fileNames: ["a.md"])
+        }
+        #expect(ContinuousClock.now - start < .seconds(4))
+        #expect(error?.description.contains("不是目錄") == true)
+    }
+
+    // spectra-scenario: instagram-archive / The place changes while the conversation is read / at the last moment
+    @Test(arguments: ["/project/.claude/moved", "/repo/moved", "/moved"])
+    func `A directory that moves as the file gets its name keeps no file`(target: String) throws {
+        let location = try OutputLocation(root + "/plain", fileNames: ["a.md"])
+        #expect(throws: OutputLocation.Refusal.self) {
+            try location.publish("text", as: "a.md") {
+                try? FileManager.default.moveItem(atPath: root + "/plain", toPath: root + target)
+                try? FileManager.default.createDirectory(atPath: root + "/plain", withIntermediateDirectories: true)
+            }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root + target) == [])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root + "/plain") == [])
+    }
+
+    #if compiler(>=6.2)
+    // spectra-scenario: instagram-archive / Where the output goes / the mode of the file
+    @Test func `The file can be read by its owner whatever the umask is`() async {
+        // In a process of its own, because the umask belongs to the whole process.
+        await #expect(processExitsWith: .success) {
+            let scratch = try ScratchDirectory()
+            let location = try OutputLocation(scratch.url.path, fileNames: ["a.md"])
+            umask(0o777)
+            try location.publish("text", as: "a.md")
+            let file = scratch.url.path + "/a.md"
+            #expect(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int == 0o600)
+        }
+    }
+    #endif
 
     @Test func `An ignore rule has to cover every name`() throws {
         try "*-incomplete.md\n".write(toFile: root + "/repo/.gitignore", atomically: true, encoding: .utf8)

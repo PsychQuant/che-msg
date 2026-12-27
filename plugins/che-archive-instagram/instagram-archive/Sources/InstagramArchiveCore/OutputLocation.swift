@@ -5,7 +5,8 @@ import Foundation
 /// git and out of `.claude`, whose Markdown files Claude Code loads as instructions.
 ///
 /// The directory is opened once, when it is accepted, and written through that descriptor. A path that leads
-/// somewhere else by the time the conversation has been read therefore cannot redirect the file.
+/// somewhere else by the time the conversation has been read therefore cannot redirect the file. The directory
+/// itself can still be moved, so the rules are also checked for where it is, before and after the file is there.
 final class OutputLocation {
     struct Refusal: Error, CustomStringConvertible { let description: String }
 
@@ -35,11 +36,13 @@ final class OutputLocation {
     deinit { if descriptor >= 0 { close(descriptor) } }
 
     /// Writes a new file that only its owner can read, whole or not at all. Never replaces a file.
-    func publish(_ text: String, as fileName: String) throws {
+    /// `beforeNaming` is for the tests: it runs after the last check that comes before the file gets its name.
+    func publish(_ text: String, as fileName: String, beforeNaming: () -> Void = {}) throws {
         try checkAgain()
         try makePartial(holding: text)
         do {
             try checkAgain()
+            beforeNaming()
             guard renameatx_np(descriptor, partialName, descriptor, fileName, UInt32(RENAME_EXCL)) == 0 else {
                 throw Self.refusal("不能建立 \(directory)/\(fileName)")
             }
@@ -47,15 +50,31 @@ final class OutputLocation {
             unlinkat(descriptor, partialName, 0)
             throw error
         }
+        do {
+            try checkAgain()
+        } catch {
+            guard unlinkat(descriptor, fileName, 0) == 0 else {
+                throw Self.refusal("\(error)而且寫好的 \(fileName) 不能刪除")
+            }
+            throw error
+        }
     }
 
-    /// Throws unless the path still leads to the opened directory and that directory may still be used.
+    /// Throws unless the path still leads to the opened directory and that directory, where it is now, may
+    /// still be used.
     private func checkAgain() throws {
         var (now, opened) = (stat(), stat())
         guard stat(directory, &now) == 0, fstat(descriptor, &opened) == 0,
               now.st_dev == opened.st_dev, now.st_ino == opened.st_ino
-        else { throw Refusal(description: "輸出目錄在讀取期間換成了另一個，所以沒有寫入。") }
-        try Self.check(directory: directory, fileNames: fileNames)
+        else { throw Refusal(description: "輸出目錄在讀取期間換成了另一個，所以沒有留下檔案。") }
+        try Self.check(directory: try Self.path(of: descriptor), fileNames: fileNames)
+    }
+
+    /// Where the system says that an open file or directory is now.
+    private static func path(of descriptor: Int32) throws -> String {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(descriptor, F_GETPATH, &buffer) == 0 else { throw refusal("找不到輸出目錄的位置") }
+        return buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
     }
 
     private func makePartial(holding text: String) throws {
@@ -64,6 +83,7 @@ final class OutputLocation {
         let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
         do {
             try Self.dropInheritedPermissions(of: file)
+            try Self.makePrivate(file)
             try handle.write(contentsOf: Data(text.utf8))
             try handle.synchronize()
             try handle.close()
@@ -89,6 +109,15 @@ final class OutputLocation {
         if hasEntries() { throw Refusal(description: "輸出目錄會讓其他人讀到新的檔案，而且不能取消。請換一個目錄。") }
     }
 
+    /// The mode a file is made with is not always the one asked for: a umask takes away, some disks add.
+    private static func makePrivate(_ file: Int32) throws {
+        var made = stat()
+        guard fchmod(file, 0o600) == 0, fstat(file, &made) == 0 else { throw refusal("不能設定檔案的權限") }
+        guard made.st_mode & 0o7777 == 0o600 else {
+            throw Refusal(description: "輸出目錄所在的磁碟不能把檔案設成只有你能讀。請換一個目錄。")
+        }
+    }
+
     private static func refusal(_ what: String) -> Refusal {
         Refusal(description: "\(what)：\(String(cString: strerror(errno)))")
     }
@@ -101,15 +130,22 @@ final class OutputLocation {
         if (given + components(of: existing)).contains(where: { $0.lowercased() == ".claude" }) {
             throw Refusal(description: "輸出目錄不能在 .claude 裡：Claude Code 會把那裡的 Markdown 當成指令讀進去。")
         }
-        let answer = try git(["rev-parse", "--show-toplevel"], in: existing)
-        guard answer.code == 0 else {
-            if answer.errors.contains("not a git repository") { return }
-            throw Refusal(description: "不能確認輸出目錄會不會被 git 收進去：\(answer.errors)")
-        }
-        for name in fileNames {
-            let file = ([existing == "/" ? "" : existing] + rest + [name]).joined(separator: "/")
-            if try git(["check-ignore", "-q", "--", file], in: existing).code != 0 {
-                throw Refusal(description: "輸出目錄在 git 工作樹 \(answer.output) 裡，而且 git 沒有忽略它。"
+        // A work tree can be inside another one, and each of them can take the file. Asked from every directory
+        // up to the root, until git says that there is no repository from there on.
+        var asked: Set<String> = []
+        for count in stride(from: components(of: existing).count, through: 0, by: -1) {
+            let place = "/" + components(of: existing).prefix(count).joined(separator: "/")
+            let answer = try git(["rev-parse", "--show-toplevel", "--absolute-git-dir"], in: place)
+            // Only this answer. A work tree whose repository is lost gets a similar one.
+            if answer.code != 0, answer.errors == "fatal: not a git repository (or any of the parent directories): .git" { return }
+            guard answer.code == 0 else { throw Refusal(description: "不能確認輸出目錄會不會被 git 收進去：\(answer.errors)") }
+            guard asked.insert(answer.output).inserted else { continue }
+            for name in fileNames {
+                let file = ([existing == "/" ? "" : existing] + rest + [name]).joined(separator: "/")
+                let ignored = try git(["check-ignore", "-q", "--", file], in: place)
+                guard ignored.code != 0 else { continue }
+                guard ignored.code == 1 else { throw Refusal(description: "不能確認輸出目錄會不會被 git 收進去：\(ignored.errors)") }
+                throw Refusal(description: "輸出目錄在 git 工作樹 \(answer.output.prefix { $0 != "\n" }) 裡，而且 git 沒有忽略它。"
                     + "對話是別人的原話，請換一個目錄，或先把它加進那個 repo 的 .gitignore。")
             }
         }
@@ -122,16 +158,16 @@ final class OutputLocation {
     /// The real path of the part of the directory that exists, and the components after it.
     private static func resolved(_ components: [String]) throws -> (existing: String, rest: [String]) {
         for count in stride(from: components.count, through: 0, by: -1) {
-            let descriptor = open("/" + components.prefix(count).joined(separator: "/"), O_RDONLY | O_CLOEXEC)
+            // Not blocking: a pipe would wait for a writer.
+            let descriptor = open(
+                "/" + components.prefix(count).joined(separator: "/"), O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC)
             if descriptor < 0 {
                 if errno == ENOENT { continue }
+                if errno == ENOTDIR { throw Refusal(description: "輸出目錄或它的上層不是目錄。") }
                 throw Refusal(description: "不能讀取輸出目錄的上層：\(String(cString: strerror(errno)))")
             }
             defer { close(descriptor) }
-            var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-            guard fcntl(descriptor, F_GETPATH, &buffer) == 0 else { break }
-            let path = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-            return (path, Array(components.dropFirst(count)))
+            return (try path(of: descriptor), Array(components.dropFirst(count)))
         }
         throw Refusal(description: "找不到輸出目錄的位置。")
     }

@@ -15,10 +15,10 @@ import Testing
         PageReply(scrollTop: top, scrollHeight: height, clientHeight: 800, profileCard: card, items: items)
     }
 
+    /// The first and the last section are there twice, as the tool reads them. With two sections, the seam
+    /// between them is therefore the one between the 2nd and the 3rd reading.
     static func archive(_ sections: [PageReply]) -> ConversationArchive {
-        ConversationArchive(
-            capture: Capture(sections: sections), partner: FakePage.partner,
-            capturedAt: Sample.now, calendar: Sample.calendar)
+        Sample.archive(Capture(sections: sections.prefix(1) + sections + (sections.count > 1 ? sections.suffix(1) : [])))
     }
 
     // spectra-scenario: instagram-archive / Overlapping sections / items of two sections
@@ -61,16 +61,16 @@ import Testing
             Self.section([Self.item("two", at: 100)], top: 0, height: 1700),
         ])
         #expect(!archive.isComplete)
-        #expect(archive.problems.contains { $0.contains("第 1 段") && $0.contains("第 2 段") })
+        #expect(archive.problems.contains { $0.contains("第 2 段") && $0.contains("第 3 段") })
         #expect(archive.markdown.contains("不完整"))
     }
 
     @Test func `A gap is reported even when both sections hold the same item`() {
         let archive = Self.archive([
-            Self.section([Self.item("one", at: -90)], top: -900, height: 1700, card: -900),
+            Self.section([Self.item("first", at: -800), Self.item("one", at: -90)], top: -900, height: 1700, card: -900),
             Self.section([Self.item("one", at: -90), Self.item("two", at: 100)], top: 0, height: 1700),
         ])
-        #expect(archive.problems == ["第 1 段和第 2 段之間有缺口"])
+        #expect(archive.problems == ["第 2 段和第 3 段之間有缺口"])
     }
 
     @Test(arguments: [[0, 1], [1, 0]])
@@ -80,7 +80,7 @@ import Testing
             Self.section(contents[order[0]], top: -400, height: 1200, card: -390),
             Self.section(contents[order[1]], top: 0, height: 1200),
         ])
-        #expect(archive.problems == ["第 1 段和第 2 段接不上：重疊的部分讀到的內容不同"])
+        #expect(archive.problems == ["第 2 段和第 3 段接不上：重疊的部分讀到的內容不同"])
     }
 
     @Test func `A first section below the top is not a start`() {
@@ -90,7 +90,7 @@ import Testing
 
     @Test func `A section without content is reported`() {
         let archive = Self.archive([Self.section([Self.item("one", at: 100)], card: 10), Self.section([])])
-        #expect(archive.problems.contains("第 2 段沒有讀到任何內容"))
+        #expect(archive.problems.contains("第 3 段沒有讀到任何內容"))
     }
 
     // spectra-scenario: instagram-archive / Something is missing / faults and the reason given
