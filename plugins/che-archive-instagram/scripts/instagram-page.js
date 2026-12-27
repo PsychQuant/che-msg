@@ -19,7 +19,7 @@
   var MESSAGE_IMAGE_WIDTH = 90;
   var VIEW_PROFILE = "查看個人檔案";
   // Nothing but emoji, and not only the digits that some emoji are made with.
-  var EMOJI = /^(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3])[\p{Extended_Pictographic}\p{Emoji_Component}]+$/u;
+  var EMOJI = /^(?!.*[0-9#*](?!\uFE0F?\u20E3))(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3])[\p{Extended_Pictographic}\p{Emoji_Component}]+$/u;
 
   function reply(value) { return JSON.stringify(value); }
   function round(number) { return Math.round(number * 10) / 10; }

@@ -78,7 +78,7 @@ import Testing
     }
 
     // spectra-scenario: instagram-archive / A section is read / a picture of an emoji
-    @Test(arguments: [("👍", ["👍"]), ("❤️", ["❤️"]), ("🇯🇵👩‍👩‍👧", ["🇯🇵👩‍👩‍👧"]), ("1️⃣", ["1️⃣"]), ("", []), ("12", []), ("photo of someone 👍", [])])
+    @Test(arguments: [("👍", ["👍"]), ("❤️", ["❤️"]), ("🇯🇵👩‍👩‍👧", ["🇯🇵👩‍👩‍👧"]), ("1️⃣", ["1️⃣"]), ("", []), ("12", []), ("12👍", []), ("photo of someone 👍", [])])
     func `An emoji that stands alone is a text`(alt: String, texts: [String]) throws {
         let picture = #"make("div", {}, {}, [make("img", {alt: "\#(alt)"}, {}, [])])"#
         #expect(try Self.texts([picture, #"make("div", {dir: "auto"}, {}, ["ok"])"#]) == ["ok"] + texts)

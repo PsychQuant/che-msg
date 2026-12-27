@@ -80,6 +80,18 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: root + "/plain") == [])
     }
 
+    @Test func `A file that has taken the name since is not removed`() throws {
+        let location = try OutputLocation(root + "/plain", fileNames: ["a.md"])
+        #expect(throws: OutputLocation.Refusal.self) {
+            try location.publish("text", as: "a.md", afterNaming: {
+                try? FileManager.default.moveItem(atPath: root + "/plain/a.md", toPath: root + "/plain/b.md")
+                try? "other".write(toFile: root + "/plain/a.md", atomically: false, encoding: .utf8)
+                try? FileManager.default.moveItem(atPath: root + "/plain", toPath: root + "/moved")
+            })
+        }
+        #expect(try String(contentsOfFile: root + "/moved/a.md", encoding: .utf8) == "other")
+    }
+
     #if compiler(>=6.2)
     // spectra-scenario: instagram-archive / Where the output goes / the mode of the file
     @Test func `The file can be read by its owner whatever the umask is`() async {

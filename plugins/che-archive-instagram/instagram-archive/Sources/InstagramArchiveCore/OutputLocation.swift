@@ -37,9 +37,12 @@ final class OutputLocation {
 
     /// Writes a new file that only its owner can read, whole or not at all. Never replaces a file.
     /// `beforeNaming` is for the tests: it runs after the last check that comes before the file gets its name.
-    func publish(_ text: String, as fileName: String, beforeNaming: () -> Void = {}) throws {
+    /// `afterNaming` runs when the file has it.
+    func publish(
+        _ text: String, as fileName: String, beforeNaming: () -> Void = {}, afterNaming: () -> Void = {}
+    ) throws {
         try checkAgain()
-        try makePartial(holding: text)
+        let written = try makePartial(holding: text)
         do {
             try checkAgain()
             beforeNaming()
@@ -50,11 +53,15 @@ final class OutputLocation {
             unlinkat(descriptor, partialName, 0)
             throw error
         }
+        afterNaming()
         do {
             try checkAgain()
         } catch {
-            guard unlinkat(descriptor, fileName, 0) == 0 else {
-                throw Self.refusal("\(error)而且寫好的 \(fileName) 不能刪除")
+            // Only the file written here, not one that has taken its name since.
+            var found = stat()
+            guard fstatat(descriptor, fileName, &found, AT_SYMLINK_NOFOLLOW) == 0, found.st_ino == written,
+                  unlinkat(descriptor, fileName, 0) == 0 else {
+                throw Refusal(description: "\(error)寫好的檔案已經不叫 \(fileName) 或不能刪除，請自己找出來刪掉。")
             }
             throw error
         }
@@ -67,7 +74,10 @@ final class OutputLocation {
         guard stat(directory, &now) == 0, fstat(descriptor, &opened) == 0,
               now.st_dev == opened.st_dev, now.st_ino == opened.st_ino
         else { throw Refusal(description: "輸出目錄在讀取期間換成了另一個，所以沒有留下檔案。") }
-        try Self.check(directory: try Self.path(of: descriptor), fileNames: fileNames)
+        let place = try Self.path(of: descriptor)
+        try Self.check(directory: place, fileNames: fileNames)
+        // Otherwise the rules were checked for a directory that has taken its place.
+        guard try Self.path(of: descriptor) == place else { throw Refusal(description: "輸出目錄在檢查時被搬走了，所以沒有留下檔案。") }
     }
 
     /// Where the system says that an open file or directory is now.
@@ -77,7 +87,9 @@ final class OutputLocation {
         return buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
     }
 
-    private func makePartial(holding text: String) throws {
+    /// The number of the file it has written.
+    @discardableResult
+    private func makePartial(holding text: String) throws -> ino_t {
         let file = openat(descriptor, partialName, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard file >= 0 else { throw Self.refusal("不能在輸出目錄建立檔案") }
         let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
@@ -86,7 +98,10 @@ final class OutputLocation {
             try Self.makePrivate(file)
             try handle.write(contentsOf: Data(text.utf8))
             try handle.synchronize()
+            var made = stat()
+            guard fstat(file, &made) == 0 else { throw Self.refusal("不能確認寫好的檔案") }
             try handle.close()
+            return made.st_ino
         } catch {
             unlinkat(descriptor, partialName, 0)
             throw error
