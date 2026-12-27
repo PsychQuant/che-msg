@@ -141,7 +141,10 @@ if [ -z "$LIB_DIR" ] || [ ! -f "$LIB_DIR/frontmatter_subset.py" ]; then
     exit 1
 fi
 
-OUT=$(python3 - "$PLUGIN_DIR" "$LIB_DIR" <<'EOF'
+# In a function: the bash of macOS (3.2) cannot parse a here-document with a
+# backquote inside $( ).
+run_checks() {
+    python3 - "$@" <<'EOF'
 import json, os, re, shlex, sys
 
 try:
@@ -607,7 +610,8 @@ for msg in install_refs.problems("che-telegram-mcp", root, os.path.join(root, ".
 
 print("\n".join(problems))
 EOF
-)
+}
+OUT=$(run_checks "$PLUGIN_DIR" "$LIB_DIR")
 RC=$?
 
 if [ "$RC" -ne 0 ]; then

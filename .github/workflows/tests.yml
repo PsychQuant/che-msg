@@ -42,6 +42,11 @@ jobs:
       - name: Test
         # Only the target of this name needs an account; the other packages have none.
         run: swift test --skip-build --skip E2ETests --package-path ${{ matrix.package }}
+      - name: The built LINE server as a plugin
+        if: matrix.package == 'che-line-mcp'
+        run: |
+          swift build -c release --product CheLineMCP --package-path che-line-mcp
+          python3 tests/che-line-mcp/test_plugin.py
   scripts:
     name: plugin and release scripts
     runs-on: xcode-27
@@ -58,10 +63,9 @@ jobs:
       - name: Test
         run: |
           failed=0
-          for t in tests/*/test-*.sh tests/*/test_*.py; do
-            case "$t" in *.py) run=python3 ;; *) run=bash ;; esac
+          for t in tests/*/test-*.sh; do
             echo "::group::$t"
-            if "$run" "$t"; then echo "::endgroup::"; echo "pass $t"
+            if bash "$t"; then echo "::endgroup::"; echo "pass $t"
             else echo "::endgroup::"; echo "::error::$t failed"; failed=1; fi
           done
           exit "$failed"

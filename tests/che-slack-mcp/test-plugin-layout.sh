@@ -88,7 +88,10 @@ fi
 
 echo "test-plugin-layout.sh (che-slack-mcp) — $PLUGIN_DIR"
 
-OUT=$(python3 - "$PLUGIN_DIR" "$REPO_ROOT" "$LIB_DIR" <<'EOF'
+# In a function: the bash of macOS (3.2) cannot parse a here-document with a
+# backquote inside $( ).
+run_checks() {
+    python3 - "$@" <<'EOF'
 import glob, json, os, re, sys
 
 root, repo, lib = sys.argv[1:4]
@@ -341,7 +344,8 @@ for msg in install_refs.problems(PLUGIN, root, repo, docs_url_required=True):
 
 print("\n".join(problems))
 EOF
-)
+}
+OUT=$(run_checks "$PLUGIN_DIR" "$REPO_ROOT" "$LIB_DIR")
 RC=$?
 
 if [ "$RC" -ne 0 ]; then
