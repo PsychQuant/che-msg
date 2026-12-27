@@ -56,7 +56,10 @@ extension TDLibClient {
             }
             for (offset, file) in group.files.enumerated() {
                 guard offset < messages.count else {
-                    outcomes[file.index] = .failed(code: 0, message: "TDLib returned no message for this file")
+                    // Among the created ones, so that its album is not sent again without it (#181).
+                    created.append(FileSends.File(
+                        index: file.index, group: position, key: SendKey(chatId: chatId, messageId: 0),
+                        state: .failed(code: 0, message: "TDLib returned no message for this file"), resendable: nil))
                     continue
                 }
                 let message = messages[offset]

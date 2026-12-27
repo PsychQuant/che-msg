@@ -8,7 +8,7 @@
 
 ### Changed
 
-- **Behavior change:** `send_document` and `send_photo` send a file again when Telegram's rate limit held it back (`Too Many Requests: retry after N`): they wait as long as Telegram asks, within `timeout_seconds`, and send the waiting files of an album in one request, at most five times; an album in which another file cannot be sent again is not sent again at all ([#181](https://github.com/PsychQuant/che-msg/issues/181)). The result of such a file has `waited_seconds`. A file whose wait does not fit in the timeout is reported `failed` as before, and nothing is sent after the answer.
+- **Behavior change:** `send_document` and `send_photo` send a file again when Telegram's rate limit held it back (`Too Many Requests: retry after N`): they wait as long as Telegram asks, within `timeout_seconds`, and send the waiting files of an album in one request, at most five times; an album in which another file cannot be sent again is not sent again at all ([#181](https://github.com/PsychQuant/che-msg/issues/181)). The result of such a file has `waited_seconds`. A file whose wait does not fit in the timeout is reported `failed` as before, and no file is sent again after the answer.
 - **Behavior change:** `delete_messages`, `mark_as_read` and `create_group` refuse an id list that holds an item which is not an integer, and name the item; nothing is deleted, marked or created ([#177](https://github.com/PsychQuant/che-msg/issues/177)). Before, such an item was dropped without a word and the rest was carried out. `create_group` without a title answers `title is required`.
 
 ### Fixed

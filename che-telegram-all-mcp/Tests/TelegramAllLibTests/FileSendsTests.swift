@@ -140,17 +140,21 @@ final class FileSendsTests: XCTestCase {
     // spectra-scenario: telegram-file-sending / An album is sent again whole or not at all / one file of the album cannot be sent again
     func testAnAlbumThatCannotBeWholeIsNotSentAgain() async {
         let groupFailed = SendOutcome.failed(code: 400, message: "Group send failed")
-        let rows: [(name: String, other: String, outcome: SendOutcome)] = [
+        let rows: [(name: String, other: String?, outcome: SendOutcome)] = [
             ("the upload of `b` was limited",
              failure(201, as: 301, code: 400, text: "Group send failed", canRetry: false, retryAfter: 0), groupFailed),
+            ("TDLib returned no message for `a`", nil, .failed(code: 0, message: "TDLib returned no message for this file")),
             ("the wait of `a` does not fit", limited(201, as: 301, after: 400), .failed(code: 429, message: tooMany(400))),
         ]
         for row in rows {
             for otherFirst in [true, false] {
                 let telegram = Telegram()
-                let updates = [row.other, limited(202, as: 302, after: 32)]
+                let updates = [row.other, limited(202, as: 302, after: 32)].compactMap { $0 }
                 (otherFirst ? updates : updates.reversed()).forEach(telegram.deliver)
-                let got = await telegram.settle([pending(0, 201), pending(1, 202)])
+                let first = row.other != nil ? pending(0, 201) : FileSends.File(
+                    index: 0, group: 0, key: SendKey(chatId: 42, messageId: 0),
+                    state: .failed(code: 0, message: "TDLib returned no message for this file"), resendable: nil)
+                let got = await telegram.settle([first, pending(1, 202)])
                 XCTAssertEqual(got, [0: .init(outcome: row.outcome), 1: .init(outcome: .failed(code: 429, message: tooMany(32)))], row.name)
                 XCTAssertEqual(telegram.requests.count, 0, row.name)
                 XCTAssertEqual(telegram.time.seconds, 0, "\(row.name): the answer comes at once")
@@ -334,5 +338,7 @@ final class FileSendsTests: XCTestCase {
         XCTAssertTrue(source.contains("FileSends(waiter: sendResults)"))
         XCTAssertTrue(source.contains("ResendMessages(chatId: chatId, messageIds: messageIds, paidMessageStarCount: 0, quote: nil)"))
         XCTAssertTrue(source.contains("resendable: ResendableMessage(message)"))
+        // A file TDLib returned no message for keeps its album back, as any other failed file.
+        XCTAssertTrue(source.contains(#"state: .failed(code: 0, message: "TDLib returned no message for this file"), resendable: nil"#))
     }
 }
