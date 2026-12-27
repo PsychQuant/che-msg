@@ -17,10 +17,10 @@
 #   3. Versions disagree: refused before any build, naming the place, in the
 #      full mode, with --sign-only and unsigned.
 #   4. Tag vX already on origin, full mode: refused before any build.
-#   5. Full mode: each of the three packages is built for arm64 and x86_64,
-#      combined, and built once more for the host; the three binaries are
+#   5. Full mode: each of the four binaries is built for arm64 and x86_64,
+#      combined, and built once more for the host; all four are
 #      signed with hardened runtime and notarized; .build/dist/vX holds exactly
-#      the 10 release files (three binaries, the two Telegram .mcpb bundles,
+#      the 12 release files (four binaries, the two Telegram .mcpb bundles,
 #      and a .sha256 for each), the binaries in it are the signed ones and equal
 #      the ones inside the .mcpb bundles, which hold the manifest, PRIVACY.md
 #      and the binary only; each .sha256 is its file's hash; the commit is
@@ -63,7 +63,7 @@
 #      build does not reach its bundles.
 #  17. The checkout changes during a full build (a commit, an edit to a tracked
 #      file, an untracked file in Sources), while the bot package builds or
-#      during the first notarization: refused after all three notarizations,
+#      during the first notarization: refused after all four notarizations,
 #      naming the change, with no .build/dist/vX and no staging left (#94).
 #  18. A git ls-tree that starts listing and then fails, for the symlink scan
 #      or for packing: refused, nothing in dist, no temporary file left (#94).
@@ -92,6 +92,13 @@
 #      command and architecture, and nothing is in dist. Binaries that load
 #      the library weakly are released. An otool that fails, or lists no load
 #      commands and exits 0, stops the build before anything is signed.
+#
+#  21. The telegram-all command-line tool (#62): one that does not start, or
+#      exits non-zero after its help, is refused before anything is signed, in
+#      every mode; one that does not start once signed is refused after signing;
+#      nothing is in dist.
+#
+# In 1 to 20 "a telegram-all binary" is the server CheTelegramAllMCP.
 #
 # Usage:
 #   bash tests/release/test-build-release.sh
@@ -142,6 +149,16 @@ int main(int argc, char **argv) {
 }
 EOF
 printf 'int main(void) { return 0; }\n' > "$PROGS/bot.c"
+# The telegram-all command-line tool, as far as the build runs it: its help.
+cat > "$PROGS/cli.c" <<'EOF'
+#include <stdio.h>
+#include <string.h>
+int main(int argc, char **argv) {
+    if (argc != 2 || strcmp(argv[1], "--help") != 0) { return 64; }
+    printf("OVERVIEW: stand-in\n\n%s\n", USAGE);
+    return EXIT;
+}
+EOF
 # A stand-in for Swift's back-deployment library, with the install name the
 # toolchain links (#91). The programs that load it find it through an rpath,
 # as the real binaries find it in /usr/lib/swift on a build machine with
@@ -181,6 +198,9 @@ for arch in arm64 x86_64; do
            cc -arch "$arch" "$SLACK" -DHANG=0 -DVERSION="\"$X\"" -o "$PROGS/CheSlackMCP-$arch" "$PROGS/all.c" &&
            cc -arch "$arch" "$SLACK" -DHANG=0 -DVERSION="\"0.0.1\"" -o "$PROGS/SlackWrongVersion-$arch" "$PROGS/all.c" &&
            cc -arch "$arch" "$SLACK" -DHANG=1 -DVERSION="\"$X\"" -o "$PROGS/SlackHang-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" -DEXIT=0 -DUSAGE='"USAGE: telegram-all <subcommand>"' -o "$PROGS/telegram-all-$arch" "$PROGS/cli.c" &&
+           cc -arch "$arch" -DEXIT=6 -DUSAGE='"USAGE: telegram-all <subcommand>"' -o "$PROGS/CliFails-$arch" "$PROGS/cli.c" &&
+           cc -arch "$arch" -DEXIT=0 -DUSAGE='"nothing of use"' -o "$PROGS/CliOther-$arch" "$PROGS/cli.c" &&
            cc -arch "$arch" -o "$PROGS/CheTelegramBotMCP-$arch" "$PROGS/bot.c" &&
            cc -arch "$arch" -o "$PROGS/BotNeedsSpan-$arch" "$PROGS/bot.c" "${NEEDS_SPAN[@]}" &&
            cc -arch "$arch" -o "$PROGS/BotWeakSpan-$arch" "$PROGS/bot.c" "${WEAK_SPAN[@]}" &&
@@ -234,6 +254,9 @@ PINNED=(
 #                           answer wrongly once signed
 #            slack-wrong-version, slack-hang-version, slack-signed-wrong-version
 #                           the same for the CheSlackMCP build
+#            cli-fails, cli-other  the telegram-all command-line tool exits 6
+#                           after its help, or answers --help with something else
+#            cli-signed-fails  signing turns it into one that exits 6
 #            all-needs-span  the telegram-all build loads
 #                           @rpath/libswiftCompatibilitySpan.dylib, not weakly
 #            bot-needs-span  the bot build does
@@ -247,7 +270,7 @@ PINNED=(
 #            weak-span      both builds load it weakly
 # FAKE_MODE, when set, is passed to the fake signing tools.
 make_repo() {
-    local base="$SCRATCH/$1" repo="$SCRATCH/$1/repo" f all_prog=CheTelegramAllMCP bot_prog=CheTelegramBotMCP slack_prog=CheSlackMCP same_arch=0
+    local base="$SCRATCH/$1" repo="$SCRATCH/$1/repo" f all_prog=CheTelegramAllMCP bot_prog=CheTelegramBotMCP slack_prog=CheSlackMCP cli_prog=telegram-all same_arch=0
     local signed_bin="" signed_prog=""
     case "${2:-}" in
         wrong-version) all_prog=WrongVersion ;;
@@ -258,6 +281,9 @@ make_repo() {
         slack-wrong-version) slack_prog=SlackWrongVersion ;;
         slack-hang-version) slack_prog=SlackHang ;;
         slack-signed-wrong-version) signed_bin=CheSlackMCP; signed_prog=SlackWrongVersion ;;
+        cli-fails) cli_prog=CliFails ;;
+        cli-other) cli_prog=CliOther ;;
+        cli-signed-fails) signed_bin=telegram-all; signed_prog=CliFails ;;
         all-needs-span) all_prog=AllNeedsSpan ;;
         bot-needs-span) bot_prog=BotNeedsSpan ;;
         bot-x86-needs-span) bot_prog=BotNeedsSpanX86 ;;
@@ -318,7 +344,7 @@ if [ "\$product" = CheTelegramBotMCP ] && [ -x "$base/hook" ]; then "$base/hook"
 if [ \$show = 1 ]; then echo "$base/swiftbin"; exit 0; fi
 [ -z "\$arch" ] && arch=arm64             # a build without --arch is for the host
 [ $same_arch = 1 ] && arch=arm64
-src=$bot_prog; [ "\$product" = CheTelegramAllMCP ] && src=$all_prog; [ "\$product" = CheSlackMCP ] && src=$slack_prog
+src=$bot_prog; [ "\$product" = CheTelegramAllMCP ] && src=$all_prog; [ "\$product" = CheSlackMCP ] && src=$slack_prog; [ "\$product" = telegram-all ] && src=$cli_prog
 cp "$PROGS/\$src-\$arch" "$base/swiftbin/\$product"
 EOF
     cat > "$base/fakebin/mcpb" <<EOF
@@ -425,12 +451,13 @@ expect_no_build "$R"
 if printf '%s' "$OUT" | grep -q mcpb; then pass "names mcpb"; else fail "no mcpb message: $OUT"; fi
 
 # --------------------------------------------------------------- full mode
+# spectra-scenario: telegram-all-cli / The files of a release / the twelve files
 test_case "full mode"
 R=$(make_repo full)
 build "$R" "${SIGN_ENV[@]}" --
 if [ "$RC" -eq 0 ]; then pass "exit 0"; else fail "exit $RC: $(printf '%s' "$OUT" | tail -5)"; fi
 DIST="$R/.build/dist/v$X"
-for p in CheTelegramAllMCP CheTelegramBotMCP CheSlackMCP; do
+for p in CheTelegramAllMCP telegram-all CheTelegramBotMCP CheSlackMCP; do
     builds=$(calls "$R" "swift build" | grep -v -- --show-bin-path | grep -- "--product $p")
     for a in arm64 x86_64; do
         if printf '%s\n' "$builds" | grep -q -- "--arch $a"; then pass "$p built for $a"; else fail "$p not built for $a"; fi
@@ -441,11 +468,11 @@ for p in CheTelegramAllMCP CheTelegramBotMCP CheSlackMCP; do
     if signed "$DIST/$p"; then pass "dist/$p is the signed file"; else fail "dist/$p is not the signed file"; fi
 done
 n=$(calls "$R" "xcrun notarytool submit" | wc -l | tr -d ' ')
-if [ "$n" -eq 3 ]; then pass "three notarization submissions"; else fail "$n notarization submissions"; fi
+if [ "$n" -eq 4 ]; then pass "four notarization submissions"; else fail "$n notarization submissions"; fi
 FILES=$(cd "$DIST" 2>/dev/null && for f in *; do echo "$f"; done | sort | tr '\n' ' ')
-WANT="CheSlackMCP CheSlackMCP.sha256 CheTelegramAllMCP CheTelegramAllMCP.sha256 CheTelegramBotMCP CheTelegramBotMCP.sha256 che-telegram-all-mcp.mcpb che-telegram-all-mcp.mcpb.sha256 che-telegram-bot-mcp.mcpb che-telegram-bot-mcp.mcpb.sha256 "
-if [ "$FILES" = "$WANT" ]; then pass "dist holds exactly the 10 release files"; else fail "dist holds: $FILES"; fi
-for f in CheTelegramAllMCP CheTelegramBotMCP CheSlackMCP che-telegram-all-mcp.mcpb che-telegram-bot-mcp.mcpb; do
+WANT="CheSlackMCP CheSlackMCP.sha256 CheTelegramAllMCP CheTelegramAllMCP.sha256 CheTelegramBotMCP CheTelegramBotMCP.sha256 che-telegram-all-mcp.mcpb che-telegram-all-mcp.mcpb.sha256 che-telegram-bot-mcp.mcpb che-telegram-bot-mcp.mcpb.sha256 telegram-all telegram-all.sha256 "
+if [ "$FILES" = "$WANT" ]; then pass "dist holds exactly the 12 release files"; else fail "dist holds: $FILES"; fi
+for f in CheTelegramAllMCP telegram-all CheTelegramBotMCP CheSlackMCP che-telegram-all-mcp.mcpb che-telegram-bot-mcp.mcpb; do
     if [ "$(cat "$DIST/$f.sha256" 2>/dev/null)" = "$(shasum -a 256 "$DIST/$f" 2>/dev/null | awk '{print $1}')" ]; then pass "$f.sha256 is its hash"; else fail "$f.sha256 does not match"; fi
 done
 for pkg in che-telegram-all-mcp:CheTelegramAllMCP che-telegram-bot-mcp:CheTelegramBotMCP; do
@@ -518,6 +545,25 @@ for mode in full sign-only; do
     if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'signed CheTelegramAllMCP reports "che-telegram-all-mcp 0.0.1"'; then pass "$mode: refused, naming the signed binary"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -2)"; fi
     if calls "$R" "codesign --force" >/dev/null; then pass "$mode: the check ran after signing"; else fail "$mode: nothing was signed"; fi
     if [ -e "$DIST" ]; then fail "$mode: left ${DIST#"$R/"}"; else pass "$mode: nothing in dist"; fi
+done
+
+test_case "a telegram-all command-line tool that does not start (#62)"
+for run in cli-fails:full cli-fails:sign-only cli-other:unsigned cli-signed-fails:full cli-signed-fails:sign-only; do
+    variant=${run%%:*}; mode=${run#*:}
+    R=$(make_repo "$variant-$mode" "$variant")
+    case "$mode" in
+        full)      build "$R" "${SIGN_ENV[@]}" --; DIST="$R/.build/dist/v$X" ;;
+        sign-only) build "$R" "DEVELOPER_ID=$FAKE_IDENTITY" REQUIRE_CODESIGN=1 -- --sign-only; DIST="$R/.build/dist/v$X-sign-only" ;;
+        unsigned)  build "$R" --; DIST="$R/.build/dist/v$X-unsigned" ;;
+    esac
+    case "$variant" in cli-signed-fails) named="the signed telegram-all does not start" ;; *) named="Error: telegram-all does not start" ;; esac
+    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF "$named"; then pass "$variant, $mode: refused, naming it"; else fail "$variant, $mode: exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
+    signs=$(calls "$R" "codesign --force" | grep -c '/telegram-all$')
+    case "$variant" in
+        cli-signed-fails) if [ "$signs" -eq 1 ]; then pass "$variant, $mode: the check ran after signing"; else fail "$variant, $mode: signed $signs times"; fi ;;
+        *) if calls "$R" "codesign --force" >/dev/null; then fail "$variant, $mode: something was signed first"; else pass "$variant, $mode: refused before signing"; fi ;;
+    esac
+    if [ -e "$DIST" ]; then fail "$variant, $mode: left ${DIST#"$R/"}"; else pass "$variant, $mode: nothing in dist"; fi
 done
 
 test_case "a per-arch build with the wrong architecture"
@@ -604,7 +650,7 @@ if [ "$RC" -eq 0 ]; then pass "exit 0 even though tag v$X exists"; else fail "ex
 if calls "$R" "xcrun notarytool" >/dev/null; then fail "notarytool ran"; else pass "notarytool never ran"; fi
 if [ -f "$R/.build/dist/v$X-sign-only/CheTelegramBotMCP" ] && [ ! -e "$R/.build/dist/v$X" ]; then pass "written to .build/dist/v$X-sign-only"; else fail "dist: $(ls "$R/.build/dist" 2>&1)"; fi
 n=$(calls "$R" "codesign --force" | wc -l | tr -d ' ')
-if [ "$n" -eq 3 ]; then pass "all three binaries signed"; else fail "$n codesign calls"; fi
+if [ "$n" -eq 4 ]; then pass "all four binaries signed"; else fail "$n codesign calls"; fi
 if signed "$R/.build/dist/v$X-sign-only/CheTelegramAllMCP"; then pass "dist holds the signed file"; else fail "dist holds an unsigned file"; fi
 # spectra-scenario: release-status / The release build finishes / the last line of each build mode
 case "$OUT" in *"not released yet"*) fail "a build that is never released speaks of a release" ;; *"Do not release these files."*) pass "says only that these files are not for release" ;; *) fail "last line: $(printf '%s\n' "$OUT" | tail -1)" ;; esac
@@ -772,9 +818,9 @@ for change in commit edit untracked; do
     build "$R" "${SIGN_ENV[@]}" --
     if [ "$RC" -ne 0 ]; then pass "$when, $change: refused (exit $RC)"; else fail "$when, $change: exit 0"; fi
     if [ -e "$R/../hook" ] || [ -e "$R/../hook-notarize" ]; then fail "$when, $change: the change was never made"; else pass "$when, $change: the change was made"; fi
-    # All three packages were notarized, so the refusal is the check at the end.
+    # Every binary was notarized, so the refusal is the check at the end.
     n=$(calls "$R" "xcrun notarytool submit" | wc -l | tr -d ' ')
-    if [ "$n" -eq 3 ]; then pass "$when, $change: refused after all three notarizations"; else fail "$when, $change: $n notarization submissions: $(printf '%s' "$OUT" | tail -3)"; fi
+    if [ "$n" -eq 4 ]; then pass "$when, $change: refused after all four notarizations"; else fail "$when, $change: $n notarization submissions: $(printf '%s' "$OUT" | tail -3)"; fi
     if printf '%s' "$OUT" | grep -q 'changed while' && printf '%s' "$OUT" | grep -qF "$want"; then pass "$when, $change: says what changed ($want)"; else fail "$when, $change: no message: $(printf '%s' "$OUT" | tail -4)"; fi
     if [ -e "$R/.build/dist/v$X" ]; then fail "$when, $change: left .build/dist/v$X: $(ls "$R/.build/dist/v$X" | tr '\n' ' ')"; else pass "$when, $change: no .build/dist/v$X"; fi
     if ! ls -d "$R"/.build/release-stage* >/dev/null 2>&1; then pass "$when, $change: staging directory removed"; else fail "$when, $change: staging left"; fi
@@ -898,7 +944,7 @@ R=$(make_repo make-release)
 run_make "$R" "DEVELOPER_ID=$FAKE_IDENTITY" NOTARY_PROFILE=test-profile VERSION_CHECK_TIMEOUT=$TEST_VERSION_TIMEOUT -- release-signed
 if [ "$RC" -eq 0 ]; then pass "exit 0"; else fail "exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
 n=$(calls "$R" "xcrun notarytool submit" | wc -l | tr -d ' ')
-if [ "$n" -eq 3 ] && [ -d "$R/.build/dist/v$X" ]; then pass "notarized all three and wrote .build/dist/v$X"; else fail "$n submissions; dist: $(ls "$R/.build/dist" 2>&1)"; fi
+if [ "$n" -eq 4 ] && [ -d "$R/.build/dist/v$X" ]; then pass "notarized all four and wrote .build/dist/v$X"; else fail "$n submissions; dist: $(ls "$R/.build/dist" 2>&1)"; fi
 run_make "$R" -- check-sha256
 # The wrappers hold HEAD's pins, which are not this fake build's.
 if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qE 'SHA256_PIN (is not set|does not match)'; then pass "check-sha256 refuses pins that are not the build's"; else fail "check-sha256 before the pins: exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
