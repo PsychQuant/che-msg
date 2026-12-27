@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- README and the `archive-telegram` skill describe binary 0.11.0: audio links in blocks from the local cache ([#126](https://github.com/PsychQuant/che-msg/issues/126)), the labels of messages without one before, `format: "lines"`, the name search, and what is refused or renamed because agents would read it as instructions; and what 0.10.0 and earlier do instead ([#163](https://github.com/PsychQuant/che-msg/issues/163)).
 - The `telegram-messaging` skill describes `remember_as` of `search_chats` and `since_last_read` and `allow_gap` of `get_chat_history` ([#100](https://github.com/PsychQuant/che-msg/issues/100)). They need a binary newer than 0.11.0, the one this version downloads; an older binary ignores them.
 - `telegram-messaging` says what an answer of `create_group` with a `note` means, which comes with the binary release after 0.11.0: the group exists, so the call is not repeated ([#172](https://github.com/PsychQuant/che-msg/issues/172)).
 - `telegram-messaging` says how people that Telegram did not add to a group are reported, which comes with the binary release after 0.11.0: an error of `add_chat_member`, and `not_added` in the answer of `create_group` ([#185](https://github.com/PsychQuant/che-msg/issues/185)). Binaries up to 0.11.0 do not report them.
