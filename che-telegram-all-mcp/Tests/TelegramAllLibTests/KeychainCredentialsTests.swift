@@ -306,33 +306,33 @@ final class KeychainCredentialsTests: XCTestCase {
     func testReadsASyntheticItemFromAScratchKeychainFile() async throws {
         let security = URL(fileURLWithPath: "/usr/bin/security")
         try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: security.path), "no /usr/bin/security")
-        let searchListBefore = try run(security, ["list-keychains", "-d", "user"])
+        let searchListBefore = try Self.run(security, ["list-keychains", "-d", "user"])
         let keychain = dir.appendingPathComponent("scratch.keychain-db").path
         let password = "scratch-\(UUID().uuidString)"
-        _ = try run(security, ["create-keychain", "-p", password, keychain])
-        addTeardownBlock { [self] in _ = try? self.run(security, ["delete-keychain", keychain]) }
-        _ = try run(security, ["unlock-keychain", "-p", password, keychain])
-        _ = try run(security, ["add-generic-password", "-a", SecurityCLICredentialSource.account,
+        _ = try Self.run(security, ["create-keychain", "-p", password, keychain])
+        addTeardownBlock { _ = try? Self.run(security, ["delete-keychain", keychain]) }
+        _ = try Self.run(security, ["unlock-keychain", "-p", password, keychain])
+        _ = try Self.run(security, ["add-generic-password", "-a", SecurityCLICredentialSource.account,
                                "-s", KeychainCredential.phone.rawValue, "-w", "+10000000000", keychain])
 
         let source = SecurityCLICredentialSource(keychainPath: keychain, diagnostics: { _ in })
         let phone = await source.lookup(.phone)
         let missing = await source.lookup(.password)
         // A non-ASCII 2FA password: `security -w` would print it as bare hex.
-        _ = try run(security, ["add-generic-password", "-a", SecurityCLICredentialSource.account,
+        _ = try Self.run(security, ["add-generic-password", "-a", SecurityCLICredentialSource.account,
                                "-s", KeychainCredential.password.rawValue, "-w", "密碼pässwörd", keychain])
         let password2FA = await source.lookup(.password)
 
         XCTAssertEqual(phone, .found("+10000000000"))
         XCTAssertEqual(missing, .absent)
         XCTAssertEqual(password2FA, .found("密碼pässwörd"))
-        XCTAssertEqual(try run(security, ["list-keychains", "-d", "user"]), searchListBefore,
+        XCTAssertEqual(try Self.run(security, ["list-keychains", "-d", "user"]), searchListBefore,
                        "the test must not change the user's keychain search list")
     }
 
     /// Runs a tool to completion and returns its stdout; throws on a non-zero exit.
     @discardableResult
-    private func run(_ tool: URL, _ arguments: [String]) throws -> String {
+    private static func run(_ tool: URL, _ arguments: [String]) throws -> String {
         let process = Process()
         process.executableURL = tool
         process.arguments = arguments

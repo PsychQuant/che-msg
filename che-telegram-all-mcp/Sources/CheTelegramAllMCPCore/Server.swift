@@ -64,7 +64,7 @@ public final class CheTelegramAllMCPServer: Sendable {
 
     /// `chatCache` has no default: a test that forgets it does not compile, instead of writing to the real
     /// home directory.
-    init(lock: TDLibProcessLock, idleTimeout: TimeInterval?,
+    init(lock: sending TDLibProcessLock, idleTimeout: TimeInterval?,
          reader: LocalCacheReading = LocalTDLibReader(directory: TDLibClient.databaseDirectory),
          chatCache: ChatCacheStore,
          syncState: TDLibSyncState = TDLibSyncState(), exportRoot: String? = nil,

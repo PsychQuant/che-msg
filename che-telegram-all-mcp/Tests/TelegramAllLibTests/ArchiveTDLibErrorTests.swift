@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// TDLibKit errors on the archive path (PsychQuant/che-msg#69). The end-to-end run showed

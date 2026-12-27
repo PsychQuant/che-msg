@@ -6,8 +6,8 @@ import XCTest
 /// 1792497600 is 2026-10-20 14:00 at +02:00; 1793658600 is 2026-11-03 00:30 at +02:00 and
 /// 2026-11-02 23:30 at +01:00. Synthetic messages only.
 final class ArchiveOffsetTests: XCTestCase {
-    private static let october = message(100, at: 1_792_497_600)
-    private static let november = message(200, at: 1_793_658_600)
+    private nonisolated(unsafe) static let october = message(100, at: 1_792_497_600)
+    private nonisolated(unsafe) static let november = message(200, at: 1_793_658_600)
 
     private static func message(_ id: Int64, at unix: Int) -> [String: Any] {
         ["id": NSNumber(value: id), "chat_id": NSNumber(value: 777), "date": NSNumber(value: unix),

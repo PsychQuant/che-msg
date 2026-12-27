@@ -48,8 +48,8 @@ struct ChatNameMatch {
 }
 
 /// What `findChats` asks TDLib.
-protocol ChatSearchSource {
-    associatedtype Found
+protocol ChatSearchSource: Sendable {
+    associatedtype Found: Sendable
     /// TDLib's own `searchChats`.
     func tdlibSearch(query: String, limit: Int) async throws -> [Int64]
     /// The first `limit` chats of the main chat list or of the archive.

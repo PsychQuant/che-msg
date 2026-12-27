@@ -27,7 +27,8 @@ final class TelegramE2ETests: XCTestCase {
 
     /// Shared client — TDLib only allows one receive thread,
     /// so all tests share a single TDLibClient instance.
-    private static var sharedClient: TDLibClient?
+    /// Unsafe: set once by `setUp`, which waits for it, before the first test reads it.
+    private nonisolated(unsafe) static var sharedClient: TDLibClient?
 
     private var client: TDLibClient { Self.sharedClient! }
 

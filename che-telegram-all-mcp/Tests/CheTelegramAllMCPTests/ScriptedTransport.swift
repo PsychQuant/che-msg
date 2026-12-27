@@ -37,7 +37,7 @@ actor ScriptedTransport: Transport {
     }
 
     /// The sent JSON-RPC objects, batches flattened.
-    var sentObjects: [[String: Any]] {
+    func sentObjects() -> sending [[String: Any]] {
         sent.flatMap { data -> [[String: Any]] in
             let json = try? JSONSerialization.jsonObject(with: data)
             return (json as? [[String: Any]]) ?? [json as? [String: Any]].compactMap { $0 }
@@ -46,7 +46,7 @@ actor ScriptedTransport: Transport {
 
     /// The integer ids of the sent responses (objects with an id and no method).
     var respondedIDs: [Int] {
-        sentObjects.compactMap { $0["method"] == nil ? $0["id"] as? Int : nil }
+        sentObjects().compactMap { $0["method"] == nil ? $0["id"] as? Int : nil }
     }
 }
 

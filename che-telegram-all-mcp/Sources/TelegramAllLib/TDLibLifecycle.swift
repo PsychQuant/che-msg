@@ -1,7 +1,7 @@
 import Foundation
 
 /// A TDLib instance that can be asked to close.
-public protocol TDLibClosable: AnyObject {
+public protocol TDLibClosable: AnyObject, Sendable {
     /// Asks TDLib to close and waits for `authorizationStateClosed`; returns
     /// false if TDLib has not reported it within `timeout` seconds.
     func close(timeout: TimeInterval) async -> Bool
@@ -46,7 +46,7 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
     ///   - clock: monotonic seconds.
     ///   - log: receives the line written when a close does not finish.
     ///   - open: creates the TDLib client.
-    public init(lock: TDLibProcessLock, idleTimeout: TimeInterval?,
+    public init(lock: sending TDLibProcessLock, idleTimeout: TimeInterval?,
                 clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                 log: @escaping @Sendable (String) -> Void = { fputs($0 + "\n", stderr) },
                 open: @escaping @Sendable () async throws -> Client) {

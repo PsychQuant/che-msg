@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// TDLib reports a user it could not add to a group in a successful answer. Both tools dropped

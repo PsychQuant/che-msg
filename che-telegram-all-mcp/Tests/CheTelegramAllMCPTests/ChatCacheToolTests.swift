@@ -16,7 +16,7 @@ final class ChatCacheToolTests: XCTestCase {
     }
 
     /// Finds `found` for every query, and has the chats `byId` and the messages 105 to 102, 105 a location.
-    private final class CacheReader: LocalCacheReading {
+    private final class CacheReader: LocalCacheReading, @unchecked Sendable {
         var account: Int64? = 1_234_567
         var found: [Chat] = []
         var byId: [Chat] = []
@@ -24,7 +24,7 @@ final class ChatCacheToolTests: XCTestCase {
         var accountByThen: Int64?
         var undecodable = 0
         var calls: [String] = []
-        static let messages: [[String: Any]] = [
+        nonisolated(unsafe) static let messages: [[String: Any]] = [
             ["id": 105, "chat_id": 777, "date": 1_760_000_300, "is_outgoing": false, "type": "location",
              "latitude": 25.0423, "longitude": 121.6142],
             ["id": 104, "chat_id": 777, "date": 1_760_000_200, "is_outgoing": true, "type": "text", "text": "see you"],

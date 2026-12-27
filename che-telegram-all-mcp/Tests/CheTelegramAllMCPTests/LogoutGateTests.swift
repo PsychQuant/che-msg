@@ -57,7 +57,8 @@ final class LogoutGateTests: XCTestCase {
     func testASecondLogoutWhileOneRunsFailsAtOnceWithoutRunning() async {
         let gate = LogoutGate()
         let entered = Signal(), release = Signal()
-        let first = Task { await gate.run { entered.fire(); await release.wait(); return self.ok("first") } }
+        let answer = ok("first")
+        let first = Task { await gate.run { entered.fire(); await release.wait(); return answer } }
         await entered.wait()
 
         var secondRan = false

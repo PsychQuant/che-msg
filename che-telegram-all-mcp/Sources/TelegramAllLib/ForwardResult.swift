@@ -1,5 +1,5 @@
 import Foundation
-import TDLibKit
+@preconcurrency import TDLibKit
 
 /// TDLib's answer to `forwardMessages`, read per message (PsychQuant/che-msg#130).
 ///
