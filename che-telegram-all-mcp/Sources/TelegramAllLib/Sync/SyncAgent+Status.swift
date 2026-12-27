@@ -16,7 +16,7 @@ extension SyncAgent {
             let line = "not installed; telegram-all sync install did not write \(file.path) as it is"
             switch isLoaded {
             case .success(true): return line + ", and launchd has the job loaded"
-            case .success(false): return line
+            case .success(false): return line + ", and launchd does not have the job loaded"
             case .failure(let error): return line + "; \(error.localizedDescription)"
             }
         case (_, .failure(let error)): return "unknown: \(error.localizedDescription)"
@@ -35,18 +35,26 @@ extension SyncAgent {
     /// another one: the lock and launchd do, which keeps a loaded agent running. A record whose process does not hold
     /// TDLib says what that process did last, and not that it still runs.
     private func processLine(_ state: SyncProcessState?, _ holder: Int32?, isLoaded: Bool, now: Date) -> String {
-        if isLoaded, let holder, holder != state?.pid { return "waiting until process \(holder) has released TDLib" }
+        if isLoaded, let holder, holder != state?.pid {
+            return "waiting until process \(holder) has released TDLib"
+                + (state.map { "; " + lastRecorded + recorded($0, now: now) } ?? "")
+        }
         guard let state else { return "no state file, so it has not held TDLib yet" }
-        let holds = holder == state.pid, age = state.heartbeatAge(now: now)
+        let holds = holder == state.pid
         // While it waits for a login it writes nothing until it opens TDLib again.
-        let isFresh = state.status == .stopped || age <= (state.status == .needsLogin ? Self.longestLoginWait
+        let isFresh = state.status == .stopped || state.heartbeatAge(now: now) <= (state.status == .needsLogin ? Self.longestLoginWait
             : SyncProcessState.staleAfterSeconds)
-        let record = holds ? "" : "last recorded state: "
-        let line = (isFresh ? "" : "does not seem to run; ") + record + did(state) + " (PID \(state.pid)), last heartbeat \(age) s ago"
+        let line = (isFresh ? "" : "does not seem to run; ") + (holds ? "" : lastRecorded) + recorded(state, now: now)
         // Only a process that runs, or that launchd starts again, tries again.
         guard state.status == .needsLogin, isFresh else { return line }
         return line + ". \(log.path) says which. \(SyncLogin.howTo)"
             + (holds || isLoaded ? " The sync process tries again 5 minutes after it released TDLib." : "")
+    }
+
+    private var lastRecorded: String { "last recorded state: " }
+
+    private func recorded(_ state: SyncProcessState, now: Date) -> String {
+        did(state) + " (PID \(state.pid)), last heartbeat \(state.heartbeatAge(now: now)) s ago"
     }
 
     private func did(_ state: SyncProcessState) -> String {

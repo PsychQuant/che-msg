@@ -35,6 +35,7 @@ final class SyncAgentStatusTests: SyncAgentTestCase {
             let waiting = status(last, holder: 5151)
             XCTAssertTrue(waiting.contains("sync process: waiting until process 5151 has released TDLib"), waiting)
             XCTAssertTrue(waiting.contains("held by process 5151"), waiting)
+            XCTAssertEqual(waiting.contains("last recorded state: "), last != nil, waiting)
         }
         // The login wait has no heartbeats.
         XCTAssertTrue(status(state(.needsLogin, age: 299)).contains("a login is needed"))
@@ -75,6 +76,7 @@ final class SyncAgentStatusTests: SyncAgentTestCase {
         try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
         try Data("x".utf8).write(to: file)
         XCTAssertFalse(status(nil).contains("launchd has"), status(nil))
+        XCTAssertTrue(status(nil).contains("launchd does not have the job loaded"), status(nil))
         launchd.isLoaded = true
         XCTAssertTrue(status(nil).contains("did not write \(file.path)"), status(nil))
         XCTAssertTrue(status(nil).contains("launchd has the job loaded"), status(nil))
