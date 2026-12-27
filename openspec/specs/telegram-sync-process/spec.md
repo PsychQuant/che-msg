@@ -9,7 +9,7 @@ One resident process, `telegram-all sync run`, is the only long-lived holder of 
 - The sync process: a process that runs `telegram-all sync run`.
 - The state file: `che-telegram-all-mcp.tdlib.sync.json`, in the directory of the TDLib lock's owner file (`~/.cache`).
 - The sync process holds TDLib when the TDLib lock is held by the process whose PID the state file names. In every other case, including when there is no state file, nothing in this capability changes how other processes behave.
-- The sync process does not seem to run when it holds TDLib and its last heartbeat is more than 60 seconds old. An age is never negative: a heartbeat dated later than now counts as 0 seconds old.
+- The sync process does not seem to run when it holds TDLib and its last heartbeat is more than 60 seconds old. An age is never negative: a heartbeat dated up to 60 seconds later than now counts as 0 seconds old. One dated later than that, or with a value that is no point in time, counts as too old.
 
 ## Requirements
 

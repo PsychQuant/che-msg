@@ -138,6 +138,7 @@ public struct SyncAgent {
 
     /// Undoes an install that failed, and says what is there now.
     private func takeBack(to previous: Data?) -> String {
+        guard installed() != .foreign else { return "\(file.path) was changed meanwhile, so it was left as it is." }
         guard let previous else {
             try? FileManager.default.removeItem(at: file)
             return FileManager.default.fileExists(atPath: file.path)

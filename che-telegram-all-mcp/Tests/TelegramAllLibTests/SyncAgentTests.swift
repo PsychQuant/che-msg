@@ -13,6 +13,8 @@ final class SyncAgentTests: XCTestCase {
         /// How many bootstraps are refused.
         var refusals = Int.max
         var bootstrapCannotStart = false
+        /// Called when a bootstrap is refused.
+        var onRefusal: () -> Void = {}
         /// What `print` answers instead of whether the job is there.
         var printStatus: Int32?
         /// Called when the job ends.
@@ -35,7 +37,7 @@ final class SyncAgentTests: XCTestCase {
             case "bootstrap":
                 note(arguments.joined(separator: " "))
                 if bootstrapCannotStart { throw POSIXError(.ENOENT) }
-                if let refusal, refusals > 0 { refusals -= 1; return (5, refusal) }
+                if let refusal, refusals > 0 { refusals -= 1; onRefusal(); return (5, refusal) }
                 isLoaded = true
                 return (0, "")
             default:
@@ -188,6 +190,13 @@ final class SyncAgentTests: XCTestCase {
             XCTAssertEqual(launchd.isLoaded, isLoadedAgain)
             XCTAssertEqual(acts.suffix(3).filter { $0.hasPrefix("bootstrap") }.count, 2)
         }
+
+        let foreign = Data("not a property list".utf8)
+        launchd.isLoaded = true
+        launchd.refusals = 1
+        launchd.onRefusal = { [file] in try? foreign.write(to: file) }
+        await assertFails(["changed meanwhile"]) { try await self.install() }
+        XCTAssertEqual(try Data(contentsOf: file), foreign)
     }
 
     // spectra-scenario: telegram-sync-process / launchd gives no clear answer / a status that is neither 0 nor 113

@@ -119,10 +119,10 @@ chats:
 
 工具回 `isError: true` 時，記下錯誤的 `type`（例如 `tdlib_in_use`）或訊息，這個聊天的索引除了 `utc_offset` 與 `last_run.error` 以外都不動，繼續下一個聊天。訊息寫著「another archive of chat … is running」時，表示另一個 session 正在歸檔同一個聊天到同一個目錄，等它結束再跑。每份 manifest 留到 Step 5 使用。
 
-下面兩種情形只在同步程序持有 TDLib 時出現（0.11.0 之後的 binary），遇到時**不再歸檔剩下的聊天**，已經有 manifest 的聊天照 Step 5、Step 6 做完，並在 Step 7 回報：
+遇到下面兩種情形時**不再歸檔剩下的聊天**，已經有 manifest 的聊天照 Step 5、Step 6 做完，並在 Step 7 回報：
 
-- manifest 的 `source` 是 `local-cache`，而使用者沒有要求從快取歸檔：同步程序沒有接手，工具改從本機快取寫了暫時區塊。結果的第二段文字有一行「The sync process did not run this: …」，寫出原因。
-- 錯誤的 `type` 是 `sync_process_unavailable`：同步程序收到請求，但在回答之前連線就斷了，可能已經寫了一部分日檔。
+- manifest 的 `source` 是 `local-cache`，而使用者沒有要求從快取歸檔：這次歸檔時有另一個 process 持有 TDLib，工具改從本機快取寫了暫時區塊，也沒有嘗試下載媒體。持有的是同步程序而它沒有接手時，結果的第二段文字有一行「The sync process did not run this: …」，寫出原因；**沒有這一行也一樣要停**，例如 Step 3 之後 TDLib 被另一個 session 拿走。
+- 錯誤的 `type` 是 `sync_process_unavailable`（0.11.0 之後的 binary 才有）：同步程序收到請求，但在回答之前連線就斷了，可能已經寫了一部分日檔。
 
 manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary 才有），看它寫的工作樹路徑：Step 2 做過探測、而且這個路徑和 `TOPLEVEL` 完全相同時，Step 2 已經確認 git 會忽略這些檔案，不必處理或回報；其他情形（Step 2 略過了探測，或路徑不同）都在 Step 7 回報。Step 2 只看 `output_dir` 所在的 repo，看不到 `<chat_id>/` 是連到別的 repo 的 symlink，或 `output_dir` 底下另有 `.git`。檔案已經寫好，核對與書籤照 Step 5、Step 6 進行。
 
@@ -140,7 +140,7 @@ manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary �
 
 每個有 manifest 的聊天：
 
-- `pending_media` 設成 manifest 的 `media_failed_ids`（書籤有沒有前進都一樣）。重試時 TDLib 說訊息已經不存在的 id 列在 `media_gone_ids`、不在 `media_failed_ids` 裡，所以會離開 `pending_media`，不再重試。
+- `pending_media`：manifest 的 `source` 是 `local-cache` 時**保持原值**，不要換成空的清單，因為這次沒有嘗試下載任何媒體；其他時候設成 manifest 的 `media_failed_ids`（書籤有沒有前進都一樣）。重試時 TDLib 說訊息已經不存在的 id 列在 `media_gone_ids`、不在 `media_failed_ids` 裡，所以會離開 `pending_media`，不再重試。
 - 書籤：**只有** `bookmark_safe` 是 true、Step 5 通過、而且 `newest_message_id` 不是 null，才把 `last_message_id` 設成 `newest_message_id`。其餘情況保持原值（原本沒有就繼續沒有）。
 - 記下 `utc_offset` 與 `last_run`（欄位見 Step 2；`media_skipped`、`media_failed` 與 `media_gone` 記數量，manifest 沒有 `media_gone_ids` 時 `media_gone` 記 0；`undated_messages_skipped`、`unsent_messages_skipped` 與 `upgraded_messages` 照抄，沒有這個欄位時記 0；`reason` 是 `bookmark_unsafe_reason`，核對失敗時寫 `check-failed`；`at` 用 `date +%Y-%m-%dT%H:%M:%S%z`）。
 
@@ -164,7 +164,7 @@ manifest 的 `warning` 說歸檔在 git 工作樹裡時（0.11.0 起的 binary �
 | `stopped_reason: no-progress` | 歷史翻頁沒有進展，歸檔可能不完整。書籤沒前進；再跑一次，仍發生就回報 issue |
 | `not-synced` | TDLib 還沒和 Telegram 同步完成，可能缺少最新訊息。書籤沒前進；稍後再跑 |
 | `pending-message` | 範圍裡有訊息還在傳送（0.11.0 之後的 binary）。它送出後會換一個 id，可能比這次最新的訊息小，書籤現在前進就會漏掉它。書籤沒前進；等它送出或失敗後再跑，已寫入的訊息不會重複 |
-| `local-cache` | 使用者要求從本機快取歸檔，或同步程序沒有接手（寫出工具說的原因，以及哪些聊天這次沒有歸檔；請使用者確認同步程序還在跑，再跑一次）。沒有下載媒體，寄件人寫成 `User <id>`、沒有說明文字；這次寫入的區塊是暫時的，之後透過 TDLib 再跑同一段範圍時會換成完整版本（報告寫出升級的數量）並補上媒體檔（#72）。manifest 沒有 `upgraded_messages` 欄位時，binary 是 0.9.0 或更早：這次寫入的區塊沒有暫時標記，之後不會被換成完整版本，報告要照這樣寫 |
+| `local-cache` | 使用者要求從本機快取歸檔，或使用者沒有要求、但歸檔時 TDLib 在別的 process 手上：同步程序沒有接手時寫出工具說的原因，並請使用者確認同步程序還在跑；沒有寫原因時，說 TDLib 被另一個 process 拿走，等它放開。兩種都寫出哪些聊天這次沒有歸檔，並請使用者再跑一次。沒有下載媒體，寄件人寫成 `User <id>`、沒有說明文字；這次寫入的區塊是暫時的，之後透過 TDLib 再跑同一段範圍時會換成完整版本（報告寫出升級的數量）並補上媒體檔（#72）。manifest 沒有 `upgraded_messages` 欄位時，binary 是 0.9.0 或更早：這次寫入的區塊沒有暫時標記，之後不會被換成完整版本，報告要照這樣寫 |
 | `check-failed` | Step 5 的哪一項失敗、是哪個檔案 |
 | `sync_process_unavailable` | 同步程序在回答之前斷線，歸檔可能只寫了一部分。書籤沒前進，再跑一次是安全的；請使用者先確認同步程序還在跑 |
 | 其他工具錯誤 | 錯誤的 `type` 或訊息 |

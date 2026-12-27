@@ -178,9 +178,9 @@ telegram-all sync uninstall   # ends it and removes the agent
 - **It takes turns.** While a session or a `telegram-all` command holds TDLib, it opens nothing and tries again every 10 seconds.
 - **It never logs in.** It sends no phone number, code or 2FA password, also when the environment or the Keychain has one. When TDLib is not logged in, it closes TDLib and releases the lock for 300 seconds, so that you can log in with `auth_run` in a session or with `telegram-all auth-phone`, and then tries again.
 - **API credentials** come from `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` when both are set, otherwise both from the Keychain items of the same names (account `che-telegram-all-mcp`). An installed one has no environment variables, so it needs the Keychain items. They are looked up each time TDLib is opened and are never written anywhere.
-- **It ends with TDLib closed.** An archive it is running gets 5 seconds to finish first; one that is cut off leaves complete day files, and its bookmark does not move. The exit status is 0, or 1 when TDLib did not close within 30 seconds.
+- **It ends with TDLib closed.** An archive it is running gets 5 seconds to finish first; one that is cut off leaves complete day files, and its bookmark does not move. The exit status is 0, or 1 when TDLib did not close within 30 seconds or the archive could not be stopped. The process also ends with 1 when either happens while it releases TDLib for a login: only the end of the process then frees the lock, and launchd starts an installed one again.
 
-It writes how it is doing to `~/.cache/che-telegram-all-mcp.tdlib.sync.json` (readable by your user only) at least every 10 seconds: its PID and status (`syncing`, `waiting`, `needs_login` or `stopped`), its TDLib version, the authorization and connection state, and the time. The file holds no credentials, names or messages. While the sync process holds TDLib:
+It writes how it is doing to `~/.cache/che-telegram-all-mcp.tdlib.sync.json` (readable by your user only): its PID and status (`syncing`, `needs_login` or `stopped`), its TDLib version, the authorization and connection state, and the time. It writes the file only while it holds TDLib, at least every 10 seconds while TDLib is logged in, so while it waits for another process or for a login the file says what it did last; `telegram-all sync status` tells that it waits from the lock and launchd. The file holds no credentials, names or messages. While the sync process holds TDLib:
 
 - the `source: local-cache` item of a read has another line, for example `sync process: heartbeat 3 s ago, connectionStateReady`. It says so when TDLib is not synced, and when the last heartbeat is more than 60 seconds old, which means that the process does not seem to run;
 - `auth_status` answers from this file instead of `tdlib_in_use`, with a further field `sync_process`: `{pid, status, heartbeat_age_seconds, running}`.
@@ -194,7 +194,10 @@ It refuses, says why, and installs nothing when:
 - `telegram-all` lies in a build directory (`.build`, `DerivedData`) or a directory for temporary files, also through a symbolic link: the next build or cleanup would remove what the agent runs. Copy it to a directory that stays and run the command from there;
 - the API credentials are not in the Keychain;
 - TDLib is not logged in. To find out, it opens TDLib for a moment, without sending anything that logs in, or asks the state file when the sync process already runs. When a session holds TDLib it cannot tell, and refuses too: end that session or wait until it is idle;
-- there is a file of that name which it did not write.
+- there is a file of that name which is not exactly the one it writes, also when somebody has changed it since;
+- `launchctl` does not say clearly whether the agent is loaded.
+
+When launchd does not load the agent, a first install leaves nothing behind. A repeated one puts the earlier property list back and tries to load it again, and says whether that worked.
 
 After you have replaced `telegram-all` with another version, run `telegram-all sync install` again: it ends the old process, which can take up to 40 seconds because TDLib is closed first, and starts the new one. Use the `telegram-all` of the release your sessions run, so that both have the same TDLib.
 
