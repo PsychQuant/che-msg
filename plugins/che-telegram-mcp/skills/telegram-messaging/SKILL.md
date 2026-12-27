@@ -67,7 +67,7 @@ Answers from read tools may carry a second text item starting `sync: not-synced`
 | `get_chat_history` | Read history (`chat_id`, `limit`, `from_message_id`, optional `since_date` / `until_date` / `max_messages`). `since_last_read: true` returns only messages newer than the chat's stored mark, and without a mark the newest ones; its `cache: last-read` item says whether the mark moved. On `incomplete`, call again, with a larger `max_messages` when it says so. `allow_gap: true` moves the mark past messages that were not returned: only when the user agrees to leave them out |
 | `search_messages` | Search within a chat by keyword |
 | (both) | A message with `sending_state` (`pending` or `failed`) has not reached Telegram. While a `send_document` or `send_photo` call is still running, do not send its `failed` files again: the call may. Binaries up to 0.11.0 do not mark such messages, so a file that failed looks sent: go by the `status` the send tool reported |
-| `dump_chat_to_markdown` | One-shot export with date range / cap |
+| `dump_chat_to_markdown` | One-shot export with date range / cap. Binaries after 0.11.0 leave out messages that have not reached Telegram and say how many in `unsent_messages_skipped`; binaries up to 0.11.0 write them like sent ones |
 | `archive_chat_to_markdown` | Incremental per-day archive with media (writes files; the `/che-telegram-mcp:archive-telegram` skill drives it from a config) |
 | `download_message_media` | Save one message's media into `<output_dir>/<chat_id>/media/<message_id>/` (writes a file) |
 | (no tool) | Messages already archived: ask the user to run `/che-telegram-mcp:archive-telegram-search` (it runs only when typed; one-line snippets and `telegram:<chat_id>/<message_id>` citations). Do not Read or Grep the archive directory yourself — it bypasses the skill's caps and git check, and a workspace Grep skips the git-ignored archive anyway |
@@ -89,8 +89,8 @@ Answers from read tools may carry a second text item starting `sync: not-synced`
 | Tool | Purpose |
 |------|---------|
 | `get_chat_members` | List group members |
-| `create_group` | Create a new group. An answer with a `note` means that the group exists but could not be read back: do not call it again. Binaries up to 0.11.0 answer with an error in that case, so look for the group with `get_chats` before trying again |
-| `add_chat_member` | Add member to group |
+| `create_group` | Create a new group. An answer with a `note` means that the group exists but could not be read back: do not call it again. Binaries up to 0.11.0 answer with an error in that case, so look for the group with `get_chats` before trying again. Binaries after 0.11.0 list the people Telegram did not add, for example because of their privacy settings, in `not_added`: tell the user who is missing, and do not create the group again |
+| `add_chat_member` | Add member to group. Binaries after 0.11.0 answer with an error when Telegram did not add the person. Binaries up to 0.11.0 answer `{"ok": true}` in that case too, and their `create_group` does not say who is missing: check with `get_chat_members` before telling the user that someone was added |
 | `pin_message` / `unpin_message` | Pin/unpin |
 | `set_chat_title` / `set_chat_description` | Edit group info |
 
