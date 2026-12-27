@@ -383,5 +383,5 @@ The sync process has PID 4242 and holds TDLib.
 | 3 s ago | `syncing` | `ready` | `connectionStateUpdating` | 60 | false | true | null |
 | 3 s ago | `syncing` | `ready` | `connectionStateUpdating` | 130 | true | true | `logout` |
 | 3 s ago | `needs_login` | `waitingForPhoneNumber` | none | 0 | false | true | `auth_run` |
-| 3 s ago | `waiting` | none in the file | none | 0 | false | true | `auth_status` |
+| 3 s ago | `stopped` | none in the file | none | 0 | false | true | `auth_status` |
 | 400 s ago | `syncing` | `ready` | `connectionStateReady` | 0 | false | false | `auth_status` |
