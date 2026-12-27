@@ -18,12 +18,14 @@ final class FileSendsTests: XCTestCase {
     /// TDLib's side: what it was asked to send again and when, and its scripted answers.
     private final class Telegram: @unchecked Sendable {
         let time = Time()
-        private(set) lazy var waiter = SendResultWaiter(sleep: { [time] in time.pass($0) })
+        private(set) lazy var waiter = SendResultWaiter(sleep: { [time] in time.pass($0) }, clock: { [time] in time.now })
         var requests: [(ids: [Int64], at: Int)] = []
         /// What happens at each request, in order: updates to deliver, and the answer (nil: refused).
         var script: [(updates: [String], answer: String?)] = []
         /// How long TDLib takes to answer a request, after its updates.
         var requestTime: Duration = .zero
+        /// Updates that come at the end of the first request.
+        var lateUpdates: [String] = []
 
         func deliver(_ update: String) { TDLibClient.recordSendResults(in: Data(update.utf8), to: waiter) }
 
@@ -34,6 +36,8 @@ final class FileSendsTests: XCTestCase {
                 let step = script.isEmpty ? (updates: [], answer: nil) : script.removeFirst()   // refuses what no test expects
                 step.updates.forEach(deliver)
                 time.pass(requestTime)
+                lateUpdates.forEach(deliver)
+                lateUpdates = []
                 guard let answer = step.answer else { throw TDLibClient.TDError.tdlibError(code: 400, message: "Message not found") }
                 return Data(answer.utf8)
             }
@@ -226,6 +230,71 @@ final class FileSendsTests: XCTestCase {
         XCTAssertEqual(got, [0: .init(outcome: .failed(code: 429, message: tooMany(32))), 1: .init(outcome: .unconfirmed)])
         XCTAssertEqual(telegram.time.seconds, 300)
         XCTAssertEqual(telegram.requests.count, 0)
+    }
+
+    /// The limited file alone would leave the album, and TDLib can still fail the rest of it.
+    // spectra-scenario: telegram-file-sending / An album is sent again whole or not at all / the other file has no result yet
+    func testAnAlbumWaitsForTheResultsOfItsOtherFiles() async {
+        let telegram = Telegram()
+        telegram.deliver(limited(202, as: 302, after: 10))
+        // A later group with its own wait does not go ahead of the album.
+        telegram.deliver(limited(203, as: 303, after: 10))
+        let got = await telegram.settle([pending(0, 201), pending(1, 202), pending(2, 203, group: 1)], timeout: 60)
+        XCTAssertEqual(got, [0: .init(outcome: .unconfirmed), 1: .init(outcome: .failed(code: 429, message: tooMany(10))),
+                             2: .init(outcome: .failed(code: 429, message: tooMany(10)))])
+        XCTAssertEqual(telegram.requests.count, 0)
+    }
+
+    /// Sending the other groups can take longer than the wait of the first one.
+    // spectra-scenario: telegram-file-sending / The wait counts from the failure / the wait is over before the results are read
+    func testTheWaitCountsFromTheFailure() async {
+        let telegram = Telegram()
+        telegram.deliver(limited(201, as: 301, after: 32))
+        telegram.time.pass(.seconds(40))
+        telegram.script = [([sent(401, as: 5001)], answer(401))]
+        let got = await telegram.settle([pending(0, 201)], timeout: 10)
+        XCTAssertEqual(got, [0: .init(outcome: .sent(messageId: 5001), waitedSeconds: 40)])
+        XCTAssertEqual(telegram.requests.map(\.at), [40])
+    }
+
+    // spectra-scenario: telegram-file-sending / Waiting groups keep their order / the first group has to wait again
+    func testALaterGroupWaitsWhenTheFirstHasToWaitAgain() async {
+        let telegram = Telegram()
+        telegram.deliver(limited(201, as: 301, after: 32))
+        telegram.deliver(limited(202, as: 302, after: 32))
+        telegram.script = [([limited(401, as: 303, after: 20)], answer(401)), ([sent(402, as: 5001)], answer(402)),
+                           ([sent(403, as: 5002)], answer(403))]
+        let got = await telegram.settle([pending(0, 201), pending(1, 202, group: 1)])
+        XCTAssertEqual(telegram.requests.map(\.ids), [[301], [303], [302]])
+        XCTAssertEqual(telegram.requests.map(\.at), [33, 54, 54])
+        XCTAssertEqual(got, [0: .init(outcome: .sent(messageId: 5001), waitedSeconds: 54),
+                             1: .init(outcome: .sent(messageId: 5002), waitedSeconds: 54)])
+    }
+
+    // spectra-scenario: telegram-file-sending / A result that came in time is reported / one result comes after the timeout
+    func testAResultAfterTheTimeoutChangesNothing() async {
+        let telegram = Telegram()
+        telegram.deliver(limited(202, as: 302, after: 58))
+        telegram.requestTime = .seconds(2)
+        telegram.lateUpdates = [sent(201, as: 5001)]   // at 61 seconds
+        telegram.script = [([sent(401, as: 5002)], answer(401))]
+        let got = await telegram.settle([pending(0, 201), pending(1, 202, group: 1)], timeout: 60)
+        XCTAssertEqual(got, [0: .init(outcome: .unconfirmed), 1: .init(outcome: .sent(messageId: 5002), waitedSeconds: 59)])
+    }
+
+    /// Nothing is under way, so there is nothing to wait for.
+    func testACancelledCallThatOnlyWaitsEndsAtOnce() async {
+        let telegram = Telegram()
+        telegram.deliver(limited(201, as: 301, after: 32))
+        let files = [pending(0, 201)]
+        let call = Task {
+            while !Task.isCancelled { await Task.yield() }
+            return await telegram.settle(files)
+        }
+        call.cancel()
+        let got = await call.value
+        XCTAssertEqual(got, [0: .init(outcome: .failed(code: 429, message: tooMany(32)))])
+        XCTAssertEqual(telegram.time.seconds, 0)
     }
 
     func testAWaitNoClockCanHoldIsNotWaitedFor() async {

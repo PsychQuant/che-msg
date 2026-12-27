@@ -16,6 +16,8 @@ struct FileSends {
         let key: SendKey
         let state: SendState
         let resendable: ResendableMessage?
+        /// When TDLib returned the message, for one it returned already failed.
+        var createdAt: ContinuousClock.Instant?
     }
 
     struct Result: Equatable {
@@ -28,8 +30,7 @@ struct FileSends {
 
     let waiter: SendResultWaiter
     var now: () -> ContinuousClock.Instant = { .now }
-    /// In a task of its own, so that a cancelled call does not turn the loop into a busy one.
-    var sleep: (Duration) async -> Void = { time in await Task { try? await Task.sleep(for: time) }.value }
+    var sleep: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     /// TDLib's raw answer to `resendMessages`: a chat id, and failed messages in increasing order.
     let resend: (Int64, [Int64]) async throws -> Data
 
@@ -60,12 +61,14 @@ struct FileSends {
             case .sent: entry.stage = .done(.sent(messageId: file.key.messageId))
             case .failed(let code, let text):
                 entry.stage = stage(after: .failure(code: code, message: text), file.resendable, chatId: file.key.chatId,
-                                    resends: 0, deadline: deadline)
+                                    resends: 0, since: file.createdAt ?? now(), deadline: deadline)
             case .pending: break
             }
             return entry
         }
         while true {
+            // Before the wait below, which ends at once in a cancelled call.
+            if Task.isCancelled { giveUpAll(in: &entries) }
             keepAlbumsWhole(&entries)
             let keys = entries.compactMap(\.pendingKey)
             let due = dueTimes(entries)
@@ -74,36 +77,35 @@ struct FileSends {
             if keys.isEmpty {
                 if left > .zero { await sleep(left) }
             } else {
-                await takeResults(of: keys, within: max(left, .zero), into: &entries, deadline: deadline)
+                _ = await waiter.results(for: keys, timeout: max(left, .zero), untilFirst: true)
             }
-            keepAlbumsWhole(&entries)
-            // Looked up again: a result that has just come can make its group wait longer.
-            for (group, time) in dueTimes(entries).sorted(by: { $0.key < $1.key }) where time <= now() {
-                guard now() < deadline else { break }
-                if Task.isCancelled {
-                    giveUp(group, in: &entries)
-                } else {
-                    await sendAgain(group, in: &entries, deadline: deadline)
-                }
+            // Looked up again for each request: a result that came during the last one can make a
+            // group wait longer, and the later groups with it.
+            takeResults(into: &entries, deadline: deadline)
+            while !Task.isCancelled, now() < deadline,
+                  let next = dueTimes(entries).filter({ $0.value <= now() }).keys.min() {
+                await sendAgain(next, in: &entries, deadline: deadline)
+                takeResults(into: &entries, deadline: deadline)
             }
             guard now() < deadline else { break }
         }
-        // A result that came while a request was under way, or together with the last one read.
-        let keys = entries.compactMap(\.pendingKey)
-        if !keys.isEmpty { await takeResults(of: keys, within: .zero, into: &entries, deadline: deadline) }
         return Dictionary(uniqueKeysWithValues: entries.map { ($0.index, result(of: $0)) })
     }
 
     /// When each group with held files can be sent again: TDLib refuses the whole request while
     /// the wait of one message is not over, and a group does not overtake an earlier one that waits.
+    /// An album in which a file has no result yet cannot be sent again: TDLib can still fail that
+    /// file for good. Neither it nor a later group has a time then.
     private func dueTimes(_ entries: [Entry]) -> [Int: ContinuousClock.Instant] {
-        let own: [Int: ContinuousClock.Instant] = entries.reduce(into: [:]) { due, entry in
-            guard let until = entry.heldUntil else { return }
-            due[entry.group] = max(due[entry.group] ?? until, until)
+        var due: [Int: ContinuousClock.Instant] = [:]
+        var latest: ContinuousClock.Instant?
+        for (group, files) in Dictionary(grouping: entries, by: \.group).sorted(by: { $0.key < $1.key }) {
+            guard let own = files.compactMap(\.heldUntil).max() else { continue }
+            guard files.allSatisfy({ $0.pendingKey == nil }) else { break }
+            latest = max(latest ?? own, own)
+            due[group] = latest
         }
-        return own.reduce(into: [:]) { due, group in
-            due[group.key] = own.filter { $0.key <= group.key }.values.max()
-        }
+        return due
     }
 
     /// Sends nothing of an album again once one of its files has failed for good. When the upload of
@@ -113,22 +115,21 @@ struct FileSends {
         for group in Set(entries.filter(\.hasFailed).map(\.group)) { giveUp(group, in: &entries) }
     }
 
-    private func takeResults(of keys: [SendKey], within time: Duration, into entries: inout [Entry],
-                             deadline: ContinuousClock.Instant) async {
-        let results = await waiter.results(for: keys, timeout: time, untilFirst: true)
+    /// Takes the results recorded by the deadline; a later one changes nothing (#142).
+    private func takeResults(into entries: inout [Entry], deadline: ContinuousClock.Instant) {
         for position in entries.indices {
-            guard let key = entries[position].pendingKey, let outcome = results[key], outcome != .unconfirmed else { continue }
-            entries[position].stage = stage(after: outcome, waiter.resendable(for: key), chatId: key.chatId,
-                                            resends: entries[position].resends, deadline: deadline)
+            guard let key = entries[position].pendingKey, let result = waiter.recorded(for: key), result.at <= deadline else { continue }
+            entries[position].stage = stage(after: result.outcome, result.resendable, chatId: key.chatId,
+                                            resends: entries[position].resends, since: result.at, deadline: deadline)
         }
+        keepAlbumsWhole(&entries)
     }
 
-    /// What follows a result: a failure TDLib lets us send again is held until then, if that is
-    /// before the deadline; anything else is final.
+    /// What follows a result that came at `start`: a failure TDLib lets us send again is held until
+    /// its wait is over, if that is before the deadline; anything else is final.
     private func stage(after outcome: SendOutcome, _ message: ResendableMessage?, chatId: Int64, resends: Int,
-                       deadline: ContinuousClock.Instant) -> Stage {
+                       since start: ContinuousClock.Instant, deadline: ContinuousClock.Instant) -> Stage {
         guard case .failed = outcome, let message, resends < Self.maxResends else { return .done(outcome) }
-        let start = now()
         // The next full second, because TDLib refuses a request that comes a moment early. Compared
         // as a number first: a `Duration` cannot hold every value TDLib's JSON can.
         let seconds = message.retryAfter.rounded(.down) + 1
@@ -141,6 +142,10 @@ struct FileSends {
         for position in entries.indices where entries[position].group == group {
             if case .held(_, _, _, _, let failure) = entries[position].stage { entries[position].stage = .done(failure) }
         }
+    }
+
+    private func giveUpAll(in entries: inout [Entry]) {
+        for group in Set(entries.map(\.group)) { giveUp(group, in: &entries) }
     }
 
     private func sendAgain(_ group: Int, in entries: inout [Entry], deadline: ContinuousClock.Instant) async {
@@ -165,7 +170,7 @@ struct FileSends {
             case .forwarded(let key, .failed(let code, let text), let message):
                 entries[file.position].stage = stage(
                     after: .failure(code: code, message: text), message.flatMap(ResendableMessage.init),
-                    chatId: key.chatId, resends: resends, deadline: deadline)
+                    chatId: key.chatId, resends: resends, since: now(), deadline: deadline)
             }
         }
     }

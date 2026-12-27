@@ -62,7 +62,8 @@ extension TDLibClient {
                 let message = messages[offset]
                 created.append(FileSends.File(
                     index: file.index, group: position, key: SendKey(chatId: message.chatId, messageId: message.id),
-                    state: SendState(message.sendingState), resendable: ResendableMessage(message)))
+                    state: SendState(message.sendingState), resendable: ResendableMessage(message),
+                    createdAt: .now))
             }
         }
         // Read raw: TDLib answers `null` for a message it cannot send again (see `forwardMessages`).

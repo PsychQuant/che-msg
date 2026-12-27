@@ -168,12 +168,14 @@ public final class SendResultWaiter: @unchecked Sendable {
 
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async -> Void
+    /// Tells how long ago a result came, also when the date is set back.
+    private let clock: @Sendable () -> ContinuousClock.Instant
     /// Protects everything below.
     private let lock = NSLock()
     /// How many results have been stored: what is newer than a send is told by
     /// this and not by the clock, which can be set back.
     private var storedCount = 0
-    private var stored: [SendKey: (outcome: SendOutcome, resendable: ResendableMessage?, at: Date, number: Int)] = [:]
+    private var stored: [SendKey: (outcome: SendOutcome, resendable: ResendableMessage?, at: Date, moment: ContinuousClock.Instant, number: Int)] = [:]
     private var waits: [UUID: Wait] = [:]
     /// The sends in progress, each with `storedCount` when it began.
     private var sends: [SendInProgress: Int] = [:]
@@ -183,9 +185,11 @@ public final class SendResultWaiter: @unchecked Sendable {
     }
 
     /// `sleep` waits for a call's deadline; tests decide when it passes.
-    init(now: @escaping @Sendable () -> Date = { Date() }, sleep: @escaping @Sendable (Duration) async -> Void) {
+    init(now: @escaping @Sendable () -> Date = { Date() }, sleep: @escaping @Sendable (Duration) async -> Void,
+         clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
         self.now = now
         self.sleep = sleep
+        self.clock = clock
     }
 
     /// Records `outcome` for `key`, unless `key` already has a result, and
@@ -216,7 +220,7 @@ public final class SendResultWaiter: @unchecked Sendable {
         let key = item.key
         guard stored[key] == nil else { return [] }
         storedCount += 1
-        stored[key] = (item.outcome, item.resendable, time, storedCount)
+        stored[key] = (item.outcome, item.resendable, time, clock(), storedCount)
         var completed: [Wait] = []
         for (id, var wait) in waits where wait.missing.remove(key) != nil {
             wait.results[key] = item.outcome
@@ -227,9 +231,10 @@ public final class SendResultWaiter: @unchecked Sendable {
         return completed
     }
 
-    /// The failed message behind a recorded failure, when TDLib can send it again.
-    func resendable(for key: SendKey) -> ResendableMessage? {
-        lock.withLock { stored[key]?.resendable }
+    /// The recorded result of `key`, when it was recorded, and the failed message when TDLib can
+    /// send it again.
+    func recorded(for key: SendKey) -> (outcome: SendOutcome, resendable: ResendableMessage?, at: ContinuousClock.Instant)? {
+        lock.withLock { stored[key].map { ($0.outcome, $0.resendable, $0.moment) } }
     }
 
     /// The outcome of every key in `keys`, waiting at most `timeout` in all. With `untilFirst` it
