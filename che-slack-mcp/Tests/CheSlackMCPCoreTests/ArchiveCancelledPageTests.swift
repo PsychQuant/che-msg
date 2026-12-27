@@ -7,7 +7,8 @@ import SlackWebLib
 /// spec: slack-chat-archive, "Archive concurrency and partial progress" and
 /// "Thread replies and lookback": a call cancelled part way through a page
 /// keeps what it read, so calls that are always cancelled at the same
-/// request still end, when that is past the names of the next message.
+/// request still end, when that is past the names of the next message (or,
+/// in one server process, past one more of them: `ArchiveRememberedNamesTests`).
 /// Nothing is sent after a cancellation, so what is kept
 /// must not need a request. Runs are at 2026-11-01 11:05 (`1793502300`).
 @Suite("archive_conversation_to_markdown cancelled inside a page")
@@ -94,11 +95,13 @@ struct ArchiveCancelledPageTests {
         #expect(try !output.read("T01/C01/2026-11-01.md").contains(" User U"))
     }
 
-    /// A message is written only with every name in it, and the names one
-    /// call found are gone with it, so calls that all end inside the lookups
+    /// A message is written only with every name in it, and the names a
+    /// stopped call found are gone with its server process (`BudgetedArchive`
+    /// starts one per call), so such calls that all end inside the lookups
     /// of one message do not get past it. The tool description says so.
-    // spectra-scenario: slack-chat-archive / Calls always cancelled while one message's names are looked up / a message that mentions 30 users
-    @Test("spec: calls always cancelled inside the lookups of a message with 30 mentions keep nothing more; one that gets through them goes on")
+    /// `ArchiveRememberedNamesTests` has the calls to one process.
+    // spectra-scenario: slack-chat-archive / The server restarts between cancelled calls / a message that mentions 30 users, each call to a new process
+    @Test("spec: calls to a new server each, always cancelled inside the lookups of a message with 30 mentions, keep nothing more; one that gets through them goes on")
     func insideOneMessagesNames() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
@@ -118,9 +121,9 @@ struct ArchiveCancelledPageTests {
         let archived = try BudgetedArchive.archived(output)
         #expect(archived.count == 5 && Set(archived) == conversation.allTS)
         let tool = try #require(SlackToolHandler.tools.first { $0.name == ArchiveToolTests.tool })
-        #expect(tool.description?.contains("calls always cancelled before the names of the next message or reply are "
-                                           + "looked up, its sender's and every mentioned user's, a request each, "
-                                           + "keep nothing more") == true)
+        #expect(tool.description?.contains("Calls always cancelled among the lookups of one message get no further "
+                                           + "when none of them finds another name, or when each goes to a server just "
+                                           + "started.") == true)
     }
 
     enum Shape: String, CaseIterable, CustomTestStringConvertible {

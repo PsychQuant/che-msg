@@ -36,6 +36,9 @@ struct WorkspaceResolver: Sendable {
     static let argumentName = "workspace"
 
     let store: SlackCredentialStore
+    /// Told which workspaces are imported whenever the index is read, so it
+    /// forgets those that are not any more.
+    let archiveMemory: ArchiveMemory
 
     /// The selected workspace and its credential, or the failure to return
     /// instead. Reads the Keychain on every call.
@@ -52,7 +55,9 @@ struct WorkspaceResolver: Sendable {
     /// The imported workspaces; a broken or unreadable index is a failure.
     func workspaces() async throws(ToolFailure) -> [SlackWorkspace] {
         do {
-            return try await store.workspaces()
+            let imported = try await store.workspaces()
+            archiveMemory.keepOnly(teamIDs: imported.map(\.teamID))
+            return imported
         } catch {
             throw ToolFailure(Self.describe(error))
         }
