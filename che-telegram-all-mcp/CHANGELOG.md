@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A Keychain diagnostic (a lookup that timed out, failed or could not be read) written to a standard error that cannot be written, such as `2</dev/null` or a closed descriptor, is lost instead of ending the MCP server with an exception Swift cannot catch; the credential counts as not stored, as before ([#176](https://github.com/PsychQuant/che-msg/issues/176)).
+
 ## [0.11.0] - 2026-12-26
 
 ### Added

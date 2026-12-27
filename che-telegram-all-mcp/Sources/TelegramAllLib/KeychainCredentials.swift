@@ -101,8 +101,11 @@ public struct SecurityCLICredentialSource: KeychainCredentialSource {
         self.diagnostics = diagnostics
     }
 
+    /// A standard error that cannot be written loses the line, and the lookup
+    /// still counts as not stored: `write(_:)` would raise an exception Swift
+    /// cannot catch and end the server (#176).
     public static let writeToStandardError: @Sendable (String) -> Void = { line in
-        FileHandle.standardError.write(Data((line + "\n").utf8))
+        try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
     }
 
     func arguments(for credential: KeychainCredential) -> [String] {
