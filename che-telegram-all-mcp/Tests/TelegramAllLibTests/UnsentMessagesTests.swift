@@ -76,6 +76,18 @@ final class UnsentMessagesTests: XCTestCase {
         XCTAssertEqual(archivedIds(in: dir), [9100, 9250, 9300])
     }
 
+    /// It can get a date in the range when Telegram accepts it.
+    func testAPendingMessageJustBeforeTheStartDateHoldsTheBookmark() async throws {
+        let since = try XCTUnwrap(ChatArchiverTests.msg(9200, 20)["date"] as? NSNumber).doubleValue
+        for (state, reason) in [("pending", "pending-message"), ("failed", nil)] as [(String, String?)] {
+            let result = try await ChatArchiver(source: ChatArchiverTests.FakeSource([message(9200), message(9100, state)]),
+                                                sourceKind: .tdlib, isSynced: { true })
+                .archive(.init(chatId: 777, outputDir: try directory(), since: Date(timeIntervalSince1970: since), utcOffset: "+08:00"))
+            XCTAssertEqual(result.bookmarkUnsafeReason, reason, state)
+            XCTAssertEqual(result.unsentMessagesSkipped, 0, state)
+        }
+    }
+
     // spectra-scenario: telegram-chat-archive / TDLib not synced / bookmark safety table
     func testBookmarkSafetyTable() async throws {
         final class Stuck: ArchiveHistorySource {   // repeats its page, so paging never reaches the bound

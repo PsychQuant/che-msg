@@ -153,9 +153,10 @@ public struct LocalTDLibReader {
         let chat = try cache.chat(id: chatId)
         let messages = try history(in: cache, chatId: chatId, limit: 100, fromMessageId: 0,
                                    maxMessages: maxMessages, sinceDate: sinceDate, untilDate: untilDate)
-        let dictionaries = messages.filter { !$0.isFailedToSend }.map(\.dictionary)   // as MarkdownExporter (#189)
+        let sent = messages.filter { !$0.isFailedToSend }   // as MarkdownExporter (#189)
+        let dictionaries = sent.map(\.dictionary)
         var users: [Int64: String] = [:]
-        for case .user(let userId) in messages.compactMap(\.sender) where users[userId] == nil {
+        for case .user(let userId) in sent.compactMap(\.sender) where users[userId] == nil {
             if let name = try cache.userName(id: userId) {
                 users[userId] = try Self.json(["first_name": name.first, "last_name": name.last])
             }

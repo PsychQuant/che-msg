@@ -202,6 +202,8 @@ public struct ChatArchiver {
                 fresh += 1
                 if isBelowBound(message, id: id, request) {
                     reachedBound = true
+                    // Telegram can still give it a date after `since`.
+                    if request.afterMessageId == nil, message["sending_state"] as? String == SendState.pendingLabel { leftOutPending = true }
                 } else if let state = message["sending_state"] as? String {
                     result.unsentMessagesSkipped += 1
                     if state == SendState.pendingLabel { leftOutPending = true }
@@ -377,6 +379,8 @@ public struct ChatArchiver {
                 if Self.messageIsGone(error) { gone.append(id) } else { result.mediaFailedIds.append(id) }
                 continue
             }
+            // Never sent (#189): this id is gone once it is sent, and a failed one is not in the archive.
+            if message["sending_state"] != nil { gone.append(id); continue }
             switch await ArchiveMedia.ensure(message, chatDir: chatDir, downloader: media, maxBytes: request.maxMediaBytes) {
             case .downloaded:
                 result.mediaDownloaded += 1
