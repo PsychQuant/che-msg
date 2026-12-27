@@ -61,8 +61,10 @@ extension SlackPacingConfig {
         return config
     }
 
+    /// A standard error that cannot be written loses the warning and nothing
+    /// else; see `DiagnosticLine` (#176).
     public static func writeToStandardError(_ line: String) {
-        FileHandle.standardError.write(Data((line + "\n").utf8))
+        DiagnosticLine.write(line)
     }
 
     private static func override(_ name: String, in environment: [String: String], range: ClosedRange<Int>,
