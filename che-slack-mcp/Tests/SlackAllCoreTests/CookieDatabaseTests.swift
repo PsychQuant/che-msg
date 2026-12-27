@@ -58,9 +58,9 @@ struct CookieDatabaseTests {
 
     static let value = Array("v10".utf8) + [0x01, 0x02, 0x03]
 
-    @Test("the d cookie of .slack.com and the meta version are read; other hosts and names are not", arguments: ["24", 24] as [Any])
-    func reads(version: Any) throws {
-        let url = try Self.database(version: version, rows: [
+    @Test("the d cookie of .slack.com and the meta version are read; other hosts and names are not", arguments: [true, false])
+    func reads(versionIsText: Bool) throws {
+        let url = try Self.database(version: versionIsText ? "24" : 24, rows: [
             Row(host: ".other.com", encrypted: [9]),
             Row(name: "d-s", encrypted: [8]),
             Row(encrypted: Self.value),
