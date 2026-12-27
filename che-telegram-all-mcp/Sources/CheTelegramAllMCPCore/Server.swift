@@ -302,7 +302,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                     + "as albums of up to 10, in order; the caption goes on the first file. Waits for each file's "
                     + "result and reports it per file. A file held back by Telegram's rate limit is sent again after the "
                     + "wait Telegram asks for, when that ends within timeout_seconds, and can arrive after later files; "
-                    + "an album is sent again whole or not at all. A file reported failed is not sent after the "
+                    + "those of one album go together or not at all. A file reported failed is not sent after the "
                     + "answer. Sent files cannot be recalled.",
                  properties: sendFilesProperties(photo: false),
                  required: ["chat_id", "paths"]),

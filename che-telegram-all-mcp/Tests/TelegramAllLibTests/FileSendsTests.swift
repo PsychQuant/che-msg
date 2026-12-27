@@ -245,6 +245,19 @@ final class FileSendsTests: XCTestCase {
         XCTAssertEqual(telegram.requests.count, 0)
     }
 
+    // spectra-scenario: telegram-file-sending / An album is sent again whole or not at all / the answer for one file cannot be read
+    func testAnUnknownResultKeepsTheAlbumBack() async {
+        let telegram = Telegram()
+        telegram.deliver(limited(201, as: 301, after: 32))
+        telegram.deliver(limited(202, as: 302, after: 32))
+        telegram.script = [([limited(402, as: 303, after: 20)], #"{"@type":"messages","total_count":2,"messages":["#
+            + #"{"@type":"message"},{"@type":"message","id":402,"chat_id":42,"sending_state":{"@type":"messageSendingStatePending"}}]}"#)]
+        let got = await telegram.settle([pending(0, 201), pending(1, 202)])
+        XCTAssertEqual(got, [0: .init(outcome: .unconfirmed, waitedSeconds: 33),
+                             1: .init(outcome: .failed(code: 429, message: tooMany(20)), waitedSeconds: 33)])
+        XCTAssertEqual(telegram.requests.map(\.ids), [[301, 302]])
+    }
+
     /// Sending the other groups can take longer than the wait of the first one.
     // spectra-scenario: telegram-file-sending / The wait counts from the failure / the wait is over before the results are read
     func testTheWaitCountsFromTheFailure() async {

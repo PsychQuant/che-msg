@@ -48,7 +48,13 @@ struct FileSends {
         var resends = 0
 
         var pendingKey: SendKey? { if case .waiting(let key) = stage { return key } else { return nil } }
-        var hasFailed: Bool { if case .done(.failed) = stage { return true } else { return false } }
+        /// Failed for good, or accepted by TDLib with an answer that could not be read.
+        var keepsAlbumBack: Bool {
+            switch stage {
+            case .done(.failed), .done(.unconfirmed): return true
+            default: return false
+            }
+        }
         var heldUntil: ContinuousClock.Instant? { if case .held(_, _, _, let until, _) = stage { return until } else { return nil } }
     }
 
@@ -89,6 +95,8 @@ struct FileSends {
             }
             guard now() < deadline else { break }
         }
+        // One that was recorded in time while the others were read.
+        takeResults(into: &entries, deadline: deadline)
         return Dictionary(uniqueKeysWithValues: entries.map { ($0.index, result(of: $0)) })
     }
 
@@ -108,11 +116,12 @@ struct FileSends {
         return due
     }
 
-    /// Sends nothing of an album again once one of its files has failed for good. When the upload of
+    /// Sends nothing of an album again once one of its files has failed for good or has an unknown
+    /// result. When the upload of
     /// one file is limited, TDLib fails the others with "Group send failed", which it does not send
     /// again: the limited file alone would leave the album, and the caption, behind.
     private func keepAlbumsWhole(_ entries: inout [Entry]) {
-        for group in Set(entries.filter(\.hasFailed).map(\.group)) { giveUp(group, in: &entries) }
+        for group in Set(entries.filter(\.keepsAlbumBack).map(\.group)) { giveUp(group, in: &entries) }
     }
 
     /// Takes the results recorded by the deadline; a later one changes nothing (#142).
@@ -156,6 +165,7 @@ struct FileSends {
         }.sorted { $0.id < $1.id }
         guard let chatId = held.first?.chatId else { return }
         let start = now()
+        guard start < deadline, !Task.isCancelled else { return }   // the files keep their failure
         // Nil when TDLib refused the request: nothing was sent.
         let items = (try? await resend(chatId, held.map(\.id))).map { ForwardResult.read($0, count: held.count) }
         for (offset, file) in held.enumerated() {
