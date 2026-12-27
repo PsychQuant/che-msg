@@ -4,6 +4,7 @@
 
 ### Fixed
 - `archive_conversation_to_markdown` calls that are always cancelled at the same request get further in two cases where they made the same requests every time ([#167](https://github.com/PsychQuant/che-msg/issues/167)). A call cancelled, rate limited or failed while it looks up the names of a message that mentions many users leaves the names it found to the next call, which looks up only the others. And a thread of the lookback window whose replies come back empty although its `latest_reply` names one is not asked for again while `latest_reply` stays the same, so the threads behind it are reached. Both are kept in the memory of the running server only, never in the manifest or on disk, and dropped by the first call that ends without an error or a rate limit, so a renamed user keeps the old name in at most the one message the call was stopped at. If Slack returns such a reply only later and no call asks for its thread again before the parent leaves the lookback window, a larger `thread_lookback_days` is needed to read it.
+- A pacing warning (a `SLACK_MCP_MIN_INTERVAL_MS` or `SLACK_MCP_MAX_CONCURRENCY` value that is ignored) or a `slack-all` error message written to a standard error that cannot be written, such as `2</dev/null`, a closed descriptor or a pipe whose reader has gone, is lost instead of ending the process with an exception Swift cannot catch or a signal: the server goes on with the default, and `slack-all` still exits 1 ([#176](https://github.com/PsychQuant/che-msg/issues/176)).
 
 ## [0.11.0] - 2026-12-26
 
