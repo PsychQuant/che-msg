@@ -100,7 +100,7 @@ final class SendPlanTests: XCTestCase {
 
     // MARK: - Files are sent in groups of at most ten
 
-    // spec-example: telegram-file-sending / Twelve documents make groups of ten and two
+    // spectra-scenario: telegram-file-sending / Twelve documents are sent as two albums / Twelve documents make groups of ten and two
     func testTwelveDocumentsMakeGroupsOfTenAndTwo() throws {
         let names = (1...12).map { "d\($0)" }
         let groups = try SendPlan.build(names.map { file($0) }, kind: .document, caption: "報告", replyTo: 77)
@@ -110,7 +110,7 @@ final class SendPlanTests: XCTestCase {
         XCTAssertEqual(groups.map(\.replyToMessageId), [77, nil])
     }
 
-    // spec-example: telegram-file-sending / A fallback photo splits the photo run
+    // spectra-scenario: telegram-file-sending / Twelve documents are sent as two albums / A fallback photo splits the photo run
     func testAFallbackPhotoSplitsThePhotoRun() throws {
         let sizes: [String: Int64] = ["p1": 1_000, "p2": 1_000, "big": 11 * 1_048_576, "p4": 1_000]
         let files = ["p1", "p2", "big", "p4"].map { file($0, bytes: sizes[$0]!) }

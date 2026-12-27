@@ -15,12 +15,14 @@ public struct SendReport: Encodable, Equatable, Sendable {
         public let sentAs: String
         public let messageId: Int64?
         public let fallbackReason: String?
+        /// How long the file waited for the rate limit before it was sent again (#181).
+        public let waitedSeconds: Int?
         public let error: ErrorEntry?
         public let note: String?
 
         enum CodingKeys: String, CodingKey {
             case path, status, sentAs = "sent_as", messageId = "message_id"
-            case fallbackReason = "fallback_reason", error, note
+            case fallbackReason = "fallback_reason", waitedSeconds = "waited_seconds", error, note
         }
     }
 
@@ -43,8 +45,10 @@ public struct SendReport: Encodable, Equatable, Sendable {
     public static let unconfirmedNote = "still uploading or already sent; check the chat before sending again"
 
     /// The report for `files` from `outcomes`, keyed by each file's input
-    /// index; a file without an outcome is `unconfirmed`.
-    public static func make(chatId: Int64, files: [PlannedFile], outcomes: [Int: SendOutcome]) -> SendReport {
+    /// index; a file without an outcome is `unconfirmed`. `waited` has the
+    /// seconds of the files that were sent again.
+    public static func make(chatId: Int64, files: [PlannedFile], outcomes: [Int: SendOutcome],
+                            waited: [Int: Int] = [:]) -> SendReport {
         let entries = files.sorted { $0.index < $1.index }.map { file -> FileEntry in
             let outcome = outcomes[file.index] ?? .unconfirmed
             var status = "unconfirmed", messageId: Int64?, error: ErrorEntry?, note: String?
@@ -55,7 +59,8 @@ public struct SendReport: Encodable, Equatable, Sendable {
             case .unconfirmed: note = unconfirmedNote
             }
             return FileEntry(path: file.path, status: status, sentAs: file.form.rawValue, messageId: messageId,
-                             fallbackReason: file.fallbackReason?.rawValue, error: error, note: note)
+                             fallbackReason: file.fallbackReason?.rawValue, waitedSeconds: waited[file.index],
+                             error: error, note: note)
         }
         func count(_ status: String) -> Int { entries.filter { $0.status == status }.count }
         return SendReport(chatId: chatId, files: entries,

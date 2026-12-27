@@ -92,6 +92,23 @@ final class HistoryLinesTests: XCTestCase {
         XCTAssertEqual(source.chatLookups + source.userLookups, [])
     }
 
+    // spectra-scenario: telegram-history-export / A failed file in the history / sending states
+    func testLinesTellWhatWasNotSent() async throws {
+        func message(_ state: String?, out: Bool = true) -> [String: Any] {
+            self.message(5_242_880, user: 1000, out: out, text("a")).merging(state.map { ["sending_state": $0] } ?? [:]) { $1 }
+        }
+        // In a group, where a received message names its sender: an unsent one does not.
+        let source = source(chat: -42, type: "basic_group")
+        for (state, direction) in [(nil, "out"), ("pending", "out-pending"), ("failed", "out-failed")] {
+            let answer = try await answer([message(state)], chat: -42, from: source)
+            XCTAssertEqual(answer, "5242880 2025-10-09T16:53:20+08:00 \(direction) a")
+        }
+        // The local cache stores what you send to yourself as not outgoing.
+        let own = try await answer([message("failed", out: false)], chat: -42, from: source)
+        XCTAssertEqual(own, "5242880 2025-10-09T16:53:20+08:00 out-failed a")
+        XCTAssertEqual(source.userLookups, [])
+    }
+
     // spectra-scenario: telegram-history-export / Private chat as lines / three messages in private chat 777
     func testPrivateChatLines() async throws {
         let answer = try await answer([

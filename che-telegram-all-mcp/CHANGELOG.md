@@ -2,8 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- Message objects of `get_chat_history` and `search_messages`, and the last message of a chat, carry `sending_state` when the message has not reached Telegram: `pending` or `failed` ([#181](https://github.com/PsychQuant/che-msg/issues/181)). Before, a file that could not be sent looked like a sent one. With `format: "lines"` the direction is `out-pending` or `out-failed`. Answers from the local cache mark failed messages too.
+
+### Changed
+
+- **Behavior change:** `send_document` and `send_photo` send a file again when Telegram's rate limit held it back (`Too Many Requests: retry after N`): they wait as long as Telegram asks, within `timeout_seconds`, and send the waiting files of an album in one request, at most five times; an album in which another file cannot be sent again is not sent again at all ([#181](https://github.com/PsychQuant/che-msg/issues/181)). The result of such a file has `waited_seconds`. A file whose wait does not fit in the timeout is reported `failed` as before, and no file is sent again after the answer.
+- **Behavior change:** `delete_messages`, `mark_as_read` and `create_group` refuse an id list that holds an item which is not an integer, and name the item; nothing is deleted, marked or created ([#177](https://github.com/PsychQuant/che-msg/issues/177)). Before, such an item was dropped without a word and the rest was carried out. `create_group` without a title answers `title is required`.
+
 ### Fixed
 
+- `create_group` says that the group exists when it was created but could not be read back, for example because the session is closing ([#172](https://github.com/PsychQuant/che-msg/issues/172)). The answer is then a success with the chat `id` and a `note` with the reason. Before, it was the error of the second request, and calling again created a second group.
 - A Keychain diagnostic (a lookup that timed out, failed or could not be read) written to a standard error that cannot be written, such as `2</dev/null` or a closed descriptor, is lost instead of ending the MCP server with an exception Swift cannot catch; the credential counts as not stored, as before ([#176](https://github.com/PsychQuant/che-msg/issues/176)).
 
 ## [0.11.0] - 2026-12-26

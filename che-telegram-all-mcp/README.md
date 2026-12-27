@@ -234,10 +234,10 @@ A chat matches when its title, or an active username of the chat or of the perso
 | `get_chat_history` | Read message history, as JSON or, with `format: "lines"`, as [one short line per message](#history-as-lines) |
 | `dump_chat_to_markdown` | Export full chat history to a `.md` file (auto-paginates + date filter + sender resolve + Markdown format). Writes to `output_path` — absolute, ending in `.md`, no `..` component, inside `CHE_TELEGRAM_ALL_EXPORT_ROOT` when that is set, not inside a `.claude` directory, not named `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` — replacing an existing file, and returns summary metadata. |
 | `send_message` | Send a text message and wait for its result (`timeout_seconds`, default 60): the message with `status` `sent` and its final `id`; an error when the send failed or the message was deleted before it was sent; `status` `unconfirmed` with the temporary `id` and a `note` when no result arrived in time — check the chat before sending again or editing it. `telegram-all send` waits the same way (`--timeout`, default 60 for text, 300 with `--file`) |
-| `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result |
+| `send_document` | Send local files as documents (original files), with one caption, in albums of up to 10; waits for and reports each file's result. A file Telegram's rate limit held back is sent again after the wait Telegram asks for, when that ends within `timeout_seconds` (default 300, 1 to 1800); its result then has `waited_seconds`, and it can arrive after files that follow it. The files of an album that were held back are sent again together or not at all: when one of its files cannot be sent again, for example the rest of an album in which the upload of one file was limited (`Group send failed`), all its files that were not sent are reported `failed`. A file reported `failed` is not sent again after the answer, so you can send it yourself |
 | `send_photo` | Send local images as photos (compressed unless `compress` is false; oversized images go as files); same rules as `send_document` |
 | `edit_message` | Edit your message |
-| `delete_messages` | Delete messages |
+| `delete_messages` | Delete messages. An item of `message_ids` that is not an integer is an error, and nothing is deleted |
 | `forward_messages` | Forward messages and wait for each one's result (`timeout_seconds`, default 60): one entry per `message_ids` item, in order, with `source_message_id` and `status` (`sent` with the final `id` and, when they can be read, the forwarded message's fields, `failed` with `error` — also for a message that cannot be forwarded —, `deleted`, or `unconfirmed` with the temporary `id` and a `note`; an entry has a `note` but no `id` when TDLib accepted the forward but its answer for that message could not be read). For `unconfirmed`, check the chat before forwarding again. Some entries failing does not make the call an error |
 | `search_messages` | Search within a chat |
 
@@ -254,7 +254,7 @@ senders: {"Ada Lovelace":1001,"Bob Chen":1002}
 1048576 2025-10-09T16:53:20+08:00 in Ada Lovelace: first line\nsecond line
 ```
 
-- A line is `<id> <time> <direction> <body>`. The direction is `out` for your own messages and `in` for others; the time is `-` and the direction `?` where the local cache could not read them.
+- A line is `<id> <time> <direction> <body>`. The direction is `out` for your own messages (`out-pending` while one is still being sent, `out-failed` when sending it failed) and `in` for others; the time is `-` and the direction `?` where the local cache could not read them.
 - `utc_offset` (`+HH:MM` or `-HH:MM`, at most 18:00) is the offset the times are written in; without it, the server's current one. It is refused without `format: "lines"`, and it does not change what `since_date` and `until_date` mean.
 - In a group or supergroup, or a chat whose type is not known, received messages name their sender, and the first line, `senders:`, maps each name to its id. The name ends at the first `:` after the direction that no backslash escapes: people choose their own names, so a colon in one is written `\:`. The id follows a name, `Bob Chen (1002)`, in three cases: two senders have the same name, the name holds a parenthesis, or it holds a character with the Unicode property Default_Ignorable_Code_Point, such as the zero-width space. Other names that only look the same get no id: letters that look alike, and blanks outside that property, such as a no-break space, U+2800 or a control character. They are still different keys in the `senders:` line, so look a name up there exactly as the line writes it, not by how it looks. Private chats, secret chats and channels name nobody.
 - A message that is not text is its label and details, as in an archive's day files but without a media link: `[photo] <caption>`, `[sticker] <emoji>`, `[contact] <name>`, `[other: messageScreenshotTaken]`.
@@ -265,7 +265,7 @@ The fields below that a line leaves out, such as a file's name and id, are in th
 
 #### Message objects
 
-In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing` and a `type`. `file` (`id`, `size`, and `name` when there is one) is there when the message has a downloadable file.
+In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing` and a `type`. `file` (`id`, `size`, and `name` when there is one) is there when the message has a downloadable file. `sending_state` is there only for a message that has not reached Telegram: `pending` while it is still being sent, `failed` when sending it failed; a `send_document` or `send_photo` call that is still running may send such a file again. The local cache has only failed ones.
 
 | `type` | Also carries |
 |--------|--------------|
@@ -301,14 +301,14 @@ In TDLib mode every message has `id`, `chat_id`, `date`, `sender`, `is_outgoing`
 | `unpin_message` | Unpin a message |
 | `set_chat_title` | Change chat title |
 | `set_chat_description` | Change chat description |
-| `create_group` | Create a new basic group |
+| `create_group` | Create a new basic group and answer with the new chat. An item of `user_ids` that is not an integer is an error, and no group is created. If the group was created but could not be read back, the answer is still a success, with the chat `id` and a `note`: do not call it again |
 | `add_chat_member` | Add a member to a group |
 
 ### Read State (1)
 
 | Tool | Description |
 |------|-------------|
-| `mark_as_read` | Mark messages as read |
+| `mark_as_read` | Mark messages as read. An item of `message_ids` that is not an integer is an error, and nothing is marked |
 
 ### Archive (2)
 
