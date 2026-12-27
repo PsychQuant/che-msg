@@ -5,7 +5,8 @@ import Foundation
 public enum CacheUnavailable: String, CaseIterable, Error {
     /// The account that answers the call is not known, so neither is its directory.
     case accountUnknown = "account_unknown"
-    /// A symbolic link, or something another user owns, lies in the cache path.
+    /// A symbolic link, something another user owns, a file with a second name, or an access list that
+    /// cannot be removed lies in the cache path.
     case unsafePath = "unsafe_path"
     /// A directory or file cannot be created, read or replaced.
     case unwritable
@@ -17,7 +18,8 @@ public enum CacheUnavailable: String, CaseIterable, Error {
     case busy
 }
 
-/// What was read from the cache: with `unavailable`, `value` is what an empty cache holds.
+/// What was read from the cache, or what a change did: with `unavailable`, `value` is what an empty cache
+/// holds, and nothing was changed.
 public struct CacheRead<Value: Equatable & Sendable>: Equatable, Sendable {
     public let value: Value
     public let unavailable: CacheUnavailable?
@@ -37,12 +39,26 @@ public struct AliasRecord: Equatable, Sendable {
     public let text: String
     /// UTC, `yyyy-MM-dd'T'HH:mm:ssZ`.
     public let recordedAt: String
+    /// Whether the caller asked for it (`remember_as`); otherwise a search recorded it in passing.
+    public let remembered: Bool
 
-    public init(chatId: Int64, title: String?, text: String, recordedAt: String) {
+    public init(chatId: Int64, title: String?, text: String, recordedAt: String, remembered: Bool = false) {
         self.chatId = chatId
         self.title = title
         self.text = text
         self.recordedAt = recordedAt
+        self.remembered = remembered
+    }
+}
+
+/// A chat's last-read mark before and after a change; nil: it has none.
+public struct MarkMove: Equatable, Sendable {
+    public let before: Int64?
+    public let now: Int64?
+
+    public init(before: Int64?, now: Int64?) {
+        self.before = before
+        self.now = now
     }
 }
 
@@ -93,29 +109,45 @@ public struct AccountCache: Sendable {
         read(AliasFile.self).map { $0.aliases[key]?.record }
     }
 
-    /// Records each of `texts` as an alias of the chat, in one change. An alias that already names this chat
-    /// with this title stays as it is, its time included, and a blank text is left out. Nil when done.
-    public func recordAliases(_ texts: [String], chatId: Int64, title: String?) -> CacheUnavailable? {
-        let named = texts.map { (key: AliasKey.of($0), text: $0) }.filter { !$0.key.isEmpty }
-        if named.isEmpty { return nil }
+    /// Records each of `texts`, in passing, and `rememberAs`, which the caller asked for, as aliases of the
+    /// chat, in one change. An alias of another chat is replaced only by `rememberAs`, and is then the value.
+    /// An alias that already names this chat with this title stays as it is, its time included, and a blank
+    /// text is left out.
+    public func recordAliases(_ texts: [String], rememberAs: String? = nil, chatId: Int64, title: String?) -> CacheRead<AliasRecord?> {
+        let named = (texts.map { ($0, false) } + [rememberAs].compactMap { $0 }.map { ($0, true) })
+            .map { (key: AliasKey.of($0.0), text: $0.0, asked: $0.1) }.filter { !$0.key.isEmpty }
+        if named.isEmpty { return CacheRead(nil) }
         return change(AliasFile.self) { file, time in
-            for (key, text) in named {
-                if let known = file.aliases[key], known.chatId == chatId, known.title == title { continue }
-                file.aliases[key] = .init(chatId: chatId, title: title, text: text, recordedAt: time)
+            var replaced: AliasRecord?
+            for (key, text, asked) in named {
+                let known = file.aliases[key], isOfThisChat = known?.chatId == chatId
+                if let known, !isOfThisChat {
+                    if !asked { continue }
+                    replaced = known.record
+                }
+                // Only ever true: the field is absent from an alias recorded in passing.
+                let remembered = asked || (isOfThisChat && known?.remembered == true) ? true : nil
+                if isOfThisChat, known?.title == title, known?.remembered == remembered { continue }
+                file.aliases[key] = .init(chatId: chatId, title: title, text: text, recordedAt: time, remembered: remembered)
             }
+            return replaced
         }
     }
 
-    /// The id up to which this chat's messages have been returned to a caller that asked for new ones.
+    /// The id up to which the server has returned this chat's messages in answers to `since_last_read`.
     public func lastReadMark(chatId: Int64) -> CacheRead<Int64?> {
         read(LastReadFile.self).map { $0.chats["\(chatId)"]?.messageId }
     }
 
-    /// Moves the chat's mark up to `messageId`; a mark that is already there or further stays. Nil when done.
-    public func advanceLastReadMark(chatId: Int64, to messageId: Int64) -> CacheUnavailable? {
+    /// Moves the chat's mark up to `messageId` for an answer that holds every message newer than `covered`.
+    /// The mark as it is now decides, not the one the call read before: one that is already there or
+    /// further stays, and so does one below `covered`, since messages after it are not in the answer.
+    public func advanceLastReadMark(chatId: Int64, to messageId: Int64, after covered: Int64) -> CacheRead<MarkMove?> {
         change(LastReadFile.self) { file, time in
-            if let known = file.chats["\(chatId)"], known.messageId >= messageId { return }
+            let known = file.chats["\(chatId)"]?.messageId
+            if let known, known >= messageId || known < covered { return MarkMove(before: known, now: known) }
             file.chats["\(chatId)"] = .init(messageId: messageId, updatedAt: time)
+            return MarkMove(before: known, now: messageId)
         }
     }
 
@@ -141,25 +173,25 @@ public struct AccountCache: Sendable {
 
     /// Reads, changes and replaces the file under the account's lock, so that changes made at the same time
     /// by several processes, or by several calls of this one, are all kept.
-    private func change<File: CacheFile>(_ type: File.Type,
-                                         _ body: (_ file: inout File, _ time: String) -> Void) -> CacheUnavailable? {
+    private func change<File: CacheFile, Value>(_ type: File.Type,
+                                                _ body: (_ file: inout File, _ time: String) -> Value?) -> CacheRead<Value?> {
         do {
-            guard let folder = try directory.open(creating: true) else { return .unwritable }
+            guard let folder = try directory.open(creating: true) else { return CacheRead(nil, .unwritable) }
             let lock = try folder.lock(timeout: lockTimeout)
             defer { lock.release() }
             let before = try contents(of: type, in: folder)
-            if before.unavailable == .unsupportedVersion { return .unsupportedVersion }
+            if before.unavailable == .unsupportedVersion { return CacheRead(nil, .unsupportedVersion) }
             let moment = now()
             var file = before.value
-            body(&file, Self.format(moment, "yyyy-MM-dd'T'HH:mm:ss'Z'"))
-            if file == before.value, before.unavailable == nil { return nil }
+            let value = body(&file, Self.format(moment, "yyyy-MM-dd'T'HH:mm:ss'Z'"))
+            if file == before.value, before.unavailable == nil { return CacheRead(value) }
             if before.unavailable == .corrupt {
                 try folder.setAside(File.name, as: "\(File.name).corrupt-\(Self.format(moment, "yyyyMMdd-HHmmss"))")
             }
             try folder.write(file.data(), to: File.name)
-            return nil
+            return CacheRead(value)
         } catch {
-            return error
+            return CacheRead(nil, error)
         }
     }
 
@@ -188,12 +220,16 @@ private protocol CacheFile: Codable, Equatable, Sendable {
 private extension CacheFile {
     static var version: Int { 1 }
 
-    /// The version decides first: the content of a newer file can have any shape.
+    /// The version decides first: the content of a newer file can have any shape. It is compared as a whole
+    /// number of any size, since a `Double` or an `Int` cannot hold every one.
     static func parse(_ data: Data) -> CacheRead<Self> {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let number = object["version"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-              let version = Int(exactly: number.doubleValue), version >= 1 else { return CacheRead(Self(), .corrupt) }
-        if version > Self.version { return CacheRead(Self(), .unsupportedVersion) }
+              let number = object["version"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID()
+        else { return CacheRead(Self(), .corrupt) }
+        var version = number.decimalValue, whole = Decimal()
+        NSDecimalRound(&whole, &version, 0, .down)
+        guard whole == version, version >= 1 else { return CacheRead(Self(), .corrupt) }
+        if version > Decimal(Self.version) { return CacheRead(Self(), .unsupportedVersion) }
         guard let file = try? JSONDecoder().decode(Self.self, from: data) else { return CacheRead(Self(), .corrupt) }
         return CacheRead(file)
     }
@@ -211,12 +247,15 @@ private struct AliasFile: CacheFile {
         var title: String?
         var text: String
         var recordedAt: String
+        var remembered: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case chatId = "chat_id", title, text, recordedAt = "recorded_at"
+            case chatId = "chat_id", title, text, recordedAt = "recorded_at", remembered
         }
 
-        var record: AliasRecord { AliasRecord(chatId: chatId, title: title, text: text, recordedAt: recordedAt) }
+        var record: AliasRecord {
+            AliasRecord(chatId: chatId, title: title, text: text, recordedAt: recordedAt, remembered: remembered == true)
+        }
     }
 
     static let name = "aliases.json"

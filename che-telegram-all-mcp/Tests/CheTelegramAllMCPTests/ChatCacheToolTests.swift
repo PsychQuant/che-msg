@@ -20,6 +20,9 @@ final class ChatCacheToolTests: XCTestCase {
         var account: Int64? = 1_234_567
         var found: [Chat] = []
         var byId: [Chat] = []
+        /// The account the database belongs to when a chat is read by its id; nil: still `account`.
+        var accountByThen: Int64?
+        var undecodable = 0
         var calls: [String] = []
         static let messages: [[String: Any]] = [
             ["id": 105, "chat_id": 777, "date": 1_760_000_300, "is_outgoing": false, "type": "location",
@@ -29,19 +32,20 @@ final class ChatCacheToolTests: XCTestCase {
             ["id": 102, "chat_id": 777, "date": 1_760_000_000, "is_outgoing": false, "type": "text", "text": "oldest"],
         ]
 
-        private func result(_ objects: [[String: Any]], _ chats: [Int64], undecodable: Int = 0) throws -> LocalTDLibReader.Result {
+        private func result(_ objects: [[String: Any]], _ chats: [Int64], undecodable: Int = 0,
+                            account: Int64? = nil) throws -> LocalTDLibReader.Result {
             LocalTDLibReader.Result(json: String(decoding: try JSONOutput.data(objects), as: UTF8.self), undecodableCount: undecodable,
-                                    freshness: chats.map { .init(chatId: $0, newest: .noMessages) }, accountUserId: account)
+                                    freshness: chats.map { .init(chatId: $0, newest: .noMessages) }, accountUserId: account ?? self.account)
         }
 
         func searchChats(query: String, limit: Int) throws -> LocalTDLibReader.Result {
             calls.append("search_chats")
-            return try result(found.map(\.json), found.map(\.id), undecodable: 2)
+            return try result(found.map(\.json), found.map(\.id), undecodable: undecodable)
         }
         func getChat(chatId: Int64) throws -> LocalTDLibReader.Result {
             calls.append("getChat \(chatId)")
             let chats = byId.filter { $0.id == chatId }
-            return try result(chats.map(\.json), chats.map(\.id), undecodable: chats.isEmpty ? 1 : 0)
+            return try result(chats.map(\.json), chats.map(\.id), undecodable: chats.isEmpty ? 1 : 0, account: accountByThen)
         }
         func getChatHistory(chatId: Int64, limit: Int, fromMessageId: Int64, maxMessages: Int?,
                             sinceDate: Date?, untilDate: Date?) throws -> LocalTDLibReader.Result {
@@ -137,16 +141,16 @@ final class ChatCacheToolTests: XCTestCase {
     func testWhatOneSearchRecords() async throws {
         let one = #"[{"id":777,"title":"Mira Lune"}]"#, two = #"[{"id":777,"title":"Mira Lune"},{"id":888}]"#
         let table: [(query: String, limit: Int, live: String, incomplete: String?, mira: Int64, codes: Int64?, note: [String])] = [
-            ("Mira", 20, one, nil, 777, 777, ["cache: remembered\n", "\"mira-codes\" -> chat 777"]),
+            ("Mira", 20, one, nil, 555, 777, ["cache: conflicting-alias, remembered\n", "\"mira-codes\" -> chat 777"]),
             ("Mira", 20, two, nil, 555, nil, ["cache: not-remembered\n", "found 2 chats"]),
             ("Lune", 20, "[]", nil, 555, nil, ["cache: not-remembered\n", "found no chat"]),
-            ("Mira", 1, one, nil, 555, nil, ["cache: not-remembered\n", "`limit` 1"]),
-            ("Mira", 20, one, "a request failed", 555, nil, ["cache: not-remembered\n", "incomplete"]),
+            ("Mira", 1, one, nil, 555, nil, ["cache: conflicting-alias, not-remembered\n", "`limit` 1"]),
+            ("Mira", 20, one, "a request failed", 555, nil, ["cache: conflicting-alias, not-remembered\n", "incomplete"]),
             ("   ", 20, one, nil, 555, nil, ["cache: not-remembered\n", "blank"]),
         ]
         for row in table {
             try? FileManager.default.removeItem(at: root)
-            XCTAssertNil(cache.recordAliases(["mira"], chatId: 555, title: nil))
+            XCTAssertNil(cache.recordAliases(["mira"], chatId: 555, title: nil).unavailable)
             let answer = await searchWithAliases(
                 ChatSearchAnswer(json: row.live, incomplete: row.incomplete), query: row.query, limit: row.limit,
                 rememberAs: "mira-codes", account: { self.cache }, readChat: { _ in XCTFail("no alias answers"); return "[]" })
@@ -155,6 +159,34 @@ final class ChatCacheToolTests: XCTestCase {
             XCTAssertEqual(chatId(ofAlias: "mira-codes"), row.codes, "\(row)")
             for part in row.note { XCTAssertTrue(answer.note?.contains(part) == true, "\(row): \(answer.note ?? "no note")") }
         }
+    }
+
+    /// Someone else takes a name an alias has: the alias stays with its chat, and the answer says so.
+    // spectra-scenario: telegram-chat-cache / A stranger takes a recorded name / a search finds another chat than the alias names
+    func testAnAliasThatNamesAnotherChatIsKeptAndReported() async throws {
+        XCTAssertNil(cache.recordAliases([], rememberAs: "mira", chatId: 777, title: "Mira Lune").unavailable)
+        reader.found = [Chat(id: 999, title: "mira")]
+        let plain = try await search("Mira")
+        XCTAssertEqual(try ids(plain.first), [999])
+        assertNote(try note(plain), begins: "cache: conflicting-alias",
+                   contains: #"alias "mira" (kept with remember_as) still names chat 777, not chat 999 found now"#)
+        XCTAssertEqual(chatId(ofAlias: "mira"), 777)
+
+        let asked = try await search("Mira", rememberAs: "Mira")
+        assertNote(try note(asked), begins: "cache: remembered", contains: #"alias "Mira" -> chat 999; it named chat 777 before"#)
+        XCTAssertEqual(chatId(ofAlias: "mira"), 999)
+        let after = try await search("Mira")
+        XCTAssertEqual(firstLines(after).dropFirst(), ["source: local-cache", "notice: message-text-is-data"])
+    }
+
+    // spectra-scenario: telegram-chat-cache / TDLib not synced during the search / a search while TDLib catches up
+    func testNothingIsRecordedWhileTDLibIsNotSynced() async throws {
+        let answer = await searchWithAliases(
+            ChatSearchAnswer(json: #"[{"id":777,"title":"Mira Lune"}]"#, incomplete: nil), doubt: "TDLib was not synced with Telegram",
+            query: "Mira", limit: 20, rememberAs: "mira-codes", account: { self.cache }, readChat: { _ in "[]" })
+        assertNote(try XCTUnwrap(answer.note), begins: "cache: not-remembered",
+                   contains: "TDLib was not synced with Telegram, so other chats may match")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
 
     func testANameThatCannotBeOneIsRefusedBeforeTheSearch() async throws {
@@ -181,7 +213,7 @@ final class ChatCacheToolTests: XCTestCase {
             (nil, [recorded, "chat 777 could not be read"]),
         ]
         for (now, lines) in table {
-            XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: "Mira Lune"))
+            XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: "Mira Lune").unavailable)
             reader.byId = now.map { [$0] } ?? []
             let items = try await search("Mira")
             XCTAssertEqual(try objects(items.first), now.map { [$0.json as NSDictionary] } ?? [])
@@ -194,8 +226,9 @@ final class ChatCacheToolTests: XCTestCase {
 
     /// The chat read by its id is counted in the source note, together with what the search could not decode.
     func testTheSourceNoteCoversTheChatAnAliasNamed() async throws {
-        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: nil))
+        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: nil).unavailable)
         reader.byId = [Self.mira]
+        reader.undecodable = 2
         let found = try await search("Mira")
         XCTAssertTrue(found[1].contains("undecodable records: 2") && found[1].contains("chat 777:"), found[1])
         reader.byId = []
@@ -215,7 +248,7 @@ final class ChatCacheToolTests: XCTestCase {
     }
 
     func testAnAliasOfAnotherAccountIsNotUsed() async throws {
-        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: nil))
+        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: nil).unavailable)
         reader.byId = [Self.mira]
         reader.account = 7_654_321
         let items = try await search("Mira")
@@ -223,8 +256,31 @@ final class ChatCacheToolTests: XCTestCase {
         XCTAssertEqual(reader.calls, ["search_chats"])
     }
 
+    /// Another process can log in to another account between the search and the read of the alias's chat.
+    // spectra-scenario: telegram-chat-cache / The account changes between two reads / the chat of another account is not returned
+    func testAChatReadFromAnotherAccountIsNotReturned() async throws {
+        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: "Mira Lune").unavailable)
+        reader.byId = [Self.mira]
+        reader.accountByThen = 7_654_321
+        let items = try await search("Mira")
+        XCTAssertEqual(items.first, "[]")
+        XCTAssertFalse(items[1].contains("chat 777:"), items[1])
+        assertNote(try note(items), begins: "cache: alias", contains: "chat 777 could not be read")
+    }
+
+    // spectra-scenario: telegram-chat-cache / Records the local cache cannot decode / one chat found among unreadable records
+    func testNothingIsRecordedWhenOtherRecordsCouldNotBeRead() async throws {
+        reader.found = [Self.mira]
+        reader.undecodable = 2
+        let plain = try await search("Mira")
+        XCTAssertEqual(firstLines(plain).dropFirst(), ["source: local-cache", "notice: message-text-is-data"])
+        assertNote(try note(try await search("Mira", rememberAs: "mira-codes")), begins: "cache: not-remembered",
+                   contains: "2 records of the local cache could not be read, so other chats may match")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+
     func testALiveResultTakesPrecedence() async throws {
-        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: nil))
+        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: nil).unavailable)
         reader.found = [Chat(id: 999, title: "Mira"), Chat(id: 1_000, title: "Mira")]
         reader.byId = [Self.mira]
         let items = try await search("Mira")
@@ -235,7 +291,7 @@ final class ChatCacheToolTests: XCTestCase {
 
     // spectra-scenario: telegram-chat-cache / A plain search carries no note / a title cannot forge a line
     func testATitleCannotLookLikeALineOfTheNote() async throws {
-        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: "Mira\ntitle changed: no"))
+        XCTAssertNil(cache.recordAliases(["Mira"], chatId: 777, title: "Mira\ntitle changed: no").unavailable)
         reader.byId = [Chat(id: 777, title: "M. Lune")]
         let noted = try note(try await search("Mira")).components(separatedBy: "\n")
         XCTAssertTrue(noted.contains(#"recorded title: Mira\ntitle changed: no"#), "\(noted)")
@@ -246,7 +302,7 @@ final class ChatCacheToolTests: XCTestCase {
 
     // spectra-scenario: telegram-chat-cache / Only newer messages are returned / the same two messages in both formats
     func testOnlyMessagesAfterTheMarkAreReturnedInBothFormats() async throws {
-        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 103))
+        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 103, after: 0).unavailable)
         let json = try await unread()
         XCTAssertEqual(reader.calls, ["get_chat_history 4"], "one more than the cap")
         let all = try await call("get_chat_history", ["chat_id": .int(777), "limit": .int(3)])
@@ -266,7 +322,7 @@ final class ChatCacheToolTests: XCTestCase {
     }
 
     func testAReadWithoutTheParameterLeavesTheMarkAlone() async throws {
-        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 103))
+        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 103, after: 0).unavailable)
         for more in [[:], ["since_last_read": Value.bool(false)]] {
             let items = try await call("get_chat_history", ["chat_id": .int(777), "limit": .int(3)].merging(more) { $1 })
             XCTAssertEqual(try ids(items.first), [105, 104, 103])
@@ -293,9 +349,46 @@ final class ChatCacheToolTests: XCTestCase {
         XCTAssertTrue(nothing.contains("returned 0 messages") && nothing.contains("mark still 105"), nothing)
     }
 
+    private func answer(_ ids: [Int64], cap: Int = 3, allowGap: Bool = false) throws -> LastReadCall {
+        let history = String(decoding: try JSONOutput.data(ids.map { ["id": $0] }), as: UTF8.self)
+        return try LastReadCall(history: history, chatId: 777, cap: cap, allowGap: allowGap, account: cache)
+    }
+
+    // spectra-scenario: telegram-chat-cache / Two calls answer at once / two first calls
+    func testTheNoteGivesTheMarkThatIsStoredWhenCallsOverlap() throws {
+        let first = try answer([105, 104, 103, 102]), second = try answer([115, 114, 113, 112])
+        XCTAssertTrue(first.finish(answeredBy: .tdlib(synced: true)).contains("mark now 105"))
+        let left = second.finish(answeredBy: .tdlib(synced: true))
+        XCTAssertTrue(left.contains("mark now 105 (incomplete): another call moved it"), left)
+        XCTAssertEqual(cache.lastReadMark(chatId: 777), CacheRead(105))
+
+        let slow = try answer([115, 114, 113, 105], cap: 4), quick = try answer([120, 115, 114, 113, 105], cap: 5)
+        XCTAssertTrue(quick.finish(answeredBy: .tdlib(synced: true)).contains("mark now 120"))
+        let behind = slow.finish(answeredBy: .tdlib(synced: true))
+        XCTAssertTrue(behind.contains("mark now 120, moved there by another call"), behind)
+    }
+
+    /// A backlog one call cannot read: the caller moves the mark past it, and is told what was left out.
+    // spectra-scenario: telegram-chat-cache / More new messages than one call reads / a backlog of ten thousand
+    func testABacklogIsLeftBehindOnlyWhenAskedFor() throws {
+        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 50, after: 0).unavailable)
+        let page = (1...10_000).reversed().map { Int64($0) + 100 }
+        let held = try answer(page, cap: 10_000).finish(answeredBy: .tdlib(synced: true))
+        for part in ["returned 10000 messages newer than the mark", "mark still 50 (incomplete)", "allow_gap"] {
+            XCTAssertTrue(held.contains(part), held)
+        }
+        XCTAssertEqual(cache.lastReadMark(chatId: 777), CacheRead(50))
+        let moved = try answer(page, cap: 10_000, allowGap: true).finish(answeredBy: .tdlib(synced: true))
+        XCTAssertTrue(moved.contains("mark now 10100 (allow_gap): messages after 50 and before 101 were not returned; "
+            + "read them with from_message_id 101"), moved)
+        XCTAssertEqual(cache.lastReadMark(chatId: 777), CacheRead(10_100))
+        let whole = try answer([10_102, 10_101, 10_100], allowGap: true).finish(answeredBy: .tdlib(synced: true))
+        XCTAssertTrue(whole.hasSuffix("mark now 10102"), whole)
+    }
+
     /// An advance that cannot be stored says so, with the reason.
     func testAMarkThatCannotBeStoredIsReported() throws {
-        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 103))
+        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 103, after: 0).unavailable)
         let lock = open(root.appendingPathComponent("telegram/1234567/.lock").path, O_RDWR)
         XCTAssertEqual(flock(lock, LOCK_EX | LOCK_NB), 0)
         defer { close(lock) }
@@ -313,6 +406,8 @@ final class ChatCacheToolTests: XCTestCase {
             (since.merging(["since_date": .string("2026-10-01")]) { $1 }, "since_date"),
             (since.merging(["until_date": .string("2026-10-01")]) { $1 }, "until_date"),
             (since.merging(["since_last_read": .string("yes")]) { $1 }, "since_last_read"),
+            (since.merging(["allow_gap": .string("yes")]) { $1 }, "allow_gap"),
+            (["chat_id": .int(777), "allow_gap": .bool(true)], "allow_gap"),
         ]
         for (arguments, name) in refused {
             XCTAssertThrowsError(try parseGetChatHistoryArgs(arguments), name) {
@@ -329,7 +424,9 @@ final class ChatCacheToolTests: XCTestCase {
             let parsed = try parseGetChatHistoryArgs(arguments)
             XCTAssertEqual(parsed.lastReadCap, cap, "\(arguments)")
             XCTAssertEqual(parsed.maxMessages, fetched, "\(arguments)")
+            XCTAssertFalse(parsed.allowGap, "\(arguments)")
         }
+        XCTAssertTrue(try parseGetChatHistoryArgs(since.merging(["allow_gap": .bool(true)]) { $1 }).allowGap)
     }
 
     // MARK: - The note
@@ -342,7 +439,7 @@ final class ChatCacheToolTests: XCTestCase {
         let plain = try await call("get_chat_history", ["chat_id": .int(777)])
         XCTAssertEqual(firstLines(plain).dropFirst(), [source, notice])
 
-        XCTAssertNil(cache.recordAliases(["mira-codes"], chatId: 777, title: nil))
+        XCTAssertNil(cache.recordAliases(["mira-codes"], chatId: 777, title: nil).unavailable)
         reader.byId = [Self.mira]
         let alias = try await search("mira-codes", rememberAs: "Mira")
         XCTAssertEqual(firstLines(alias).dropFirst(), [source, "cache: alias, not-remembered", notice])
@@ -393,7 +490,7 @@ final class ChatCacheToolTests: XCTestCase {
     /// A last-read file that cannot be read does not stay in the way: TDLib mode sets it aside and starts
     /// again from the messages it returns.
     func testAnUnreadableMarkIsReplacedInTDLibMode() throws {
-        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 103))
+        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 103, after: 0).unavailable)
         let file = root.appendingPathComponent("telegram/1234567/last-read.json")
         try Data("not JSON".utf8).write(to: file)
         let history = String(decoding: try JSONOutput.data(CacheReader.messages), as: UTF8.self)
@@ -408,7 +505,7 @@ final class ChatCacheToolTests: XCTestCase {
     /// ones would never be returned.
     func testAMarkThatCannotBeReadIsNotMoved() throws {
         let history = String(decoding: try JSONOutput.data(CacheReader.messages), as: UTF8.self)
-        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 50))
+        XCTAssertNil(cache.advanceLastReadMark(chatId: 777, to: 50, after: 0).unavailable)
         let folder = root.appendingPathComponent("telegram/1234567")
         XCTAssertEqual(chmod(folder.path, 0o500), 0)
         let call = try LastReadCall(history: history, chatId: 777, cap: 3, account: cache)
@@ -420,7 +517,7 @@ final class ChatCacheToolTests: XCTestCase {
     // MARK: - Wiring in TDLib mode
 
     /// With TDLib free, `handleToolCall` opens a real client, so its branches are read here, as
-    /// `HistoryLinesTests` does: the mark moves after the answer is written, by the sync state at the end.
+    /// `HistoryLinesTests` does: the mark moves after the answer is written, by the sync state during the fetch.
     func testTheTDLibBranchesUseTheCache() throws {
         let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -432,14 +529,15 @@ final class ChatCacheToolTests: XCTestCase {
         }
         let history = try branch("get_chat_history", containing: "tdlib.getChatHistory(")
         var rest = history[...]
-        for part in ["lastReadCall(history, parsed) { await tdlib.accountUserId().map(self.chatCache.account) }",
+        for part in ["syncState.during { try await tdlib.getChatHistory(", "lastReadCall(history, parsed) { await tdlib.accountUserId().map(self.chatCache.account) }",
                      "history = lastRead.json", "historyAnswer(history, parsed)",
-                     "lastRead.finish(answeredBy: .tdlib(synced: syncState.snapshot.isSynced))"] {
+                     "lastRead.finish(answeredBy: .tdlib(synced: synced))"] {
             let found = try XCTUnwrap(rest.range(of: part), "\(part) not found, or not in this order, in \(history)")
             rest = rest[found.upperBound...]
         }
         let search = try branch("search_chats", containing: "tdlib.searchChats(")
-        for part in ["account: { await tdlib.accountUserId().map(self.chatCache.account) }", "tdlib.getChat(chatId: $0)",
+        for part in ["syncState.during { try await tdlib.searchChats(", "doubt: synced ? nil : \"TDLib was not synced with Telegram\"",
+                     "account: { await tdlib.accountUserId().map(self.chatCache.account) }", "tdlib.getChat(chatId: $0)",
                      "cacheNote: answer.note"] {
             XCTAssertTrue(search.contains(part), "\(part) not in \(search)")
         }
@@ -454,6 +552,8 @@ final class ChatCacheToolTests: XCTestCase {
         }
         XCTAssertEqual(Set(try properties("search_chats").keys), ["query", "limit", "remember_as"])
         XCTAssertEqual(try properties("search_chats")["remember_as"]?.objectValue?["type"], .string("string"))
-        XCTAssertEqual(try properties("get_chat_history")["since_last_read"]?.objectValue?["type"], .string("boolean"))
+        for name in ["since_last_read", "allow_gap"] {
+            XCTAssertEqual(try properties("get_chat_history")[name]?.objectValue?["type"], .string("boolean"))
+        }
     }
 }

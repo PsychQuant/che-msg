@@ -67,6 +67,8 @@ public final class TDLibSyncState: @unchecked Sendable {
     private var isOpen = false
     private var unsynced = Counter()
     private var updating = Counter()
+    /// How often TDLib was reported not synced, so that an interruption that is over is still noticed.
+    private var interruptions = 0
 
     public init(clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.clock = clock
@@ -77,6 +79,7 @@ public final class TDLibSyncState: @unchecked Sendable {
         lock.withLock {
             isOpen = true
             connectionState = nil
+            interruptions += 1
             unsynced.begin(clock())
         }
     }
@@ -104,6 +107,7 @@ public final class TDLibSyncState: @unchecked Sendable {
                 updating.clear()
                 return
             }
+            interruptions += 1
             unsynced.begin(now)
             if state == Self.updatingState { updating.begin(now) } else { updating.end(now) }
         }
@@ -130,6 +134,14 @@ public final class TDLibSyncState: @unchecked Sendable {
                             unsyncedSeconds: unsynced.seconds(now),
                             updatingSeconds: updating.seconds(now))
         }
+    }
+
+    /// Runs `read`, and says whether TDLib was synced from its beginning to its end: an answer read before
+    /// the sync completed can lack messages, whatever the state is afterwards (#100).
+    public func during<T>(_ read: () async throws -> T) async rethrows -> (answer: T, synced: Bool) {
+        let before = (snapshot.isSynced, lock.withLock { interruptions })
+        let answer = try await read()
+        return (answer, before.0 && snapshot.isSynced && before.1 == lock.withLock { interruptions })
     }
 
     public func isStalled(threshold: Int = TDLibSyncState.stallThreshold) -> Bool {

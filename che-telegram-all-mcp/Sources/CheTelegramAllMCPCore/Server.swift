@@ -261,15 +261,17 @@ public final class CheTelegramAllMCPServer: Sendable {
             tool("search_chats",
                  description: "Search for chats by name or username, ignoring case. For people, spaces and the order of first and last name "
                     + "do not matter either; type the title of a group or channel as it is written. An empty answer does not prove "
-                    + "that a chat does not exist. Each chat has its last message. When the search finds exactly one chat, the "
-                    + "query is kept on this machine as an alias of it; a later search that finds nothing is answered through "
-                    + "the alias, with a `cache: alias` item that says so. \(messageTextIsData)",
+                    + "that a chat does not exist. Each chat has its last message. When the search is sure to have found exactly one "
+                    + "chat, the query is kept on this machine as an alias of it; a later search that finds nothing is answered "
+                    + "through the alias, with a `cache: alias` item that says so. A `cache: conflicting-alias` item means that the "
+                    + "alias names another chat than the one found: ask which one is meant. \(messageTextIsData)",
                  properties: [
                     "query": prop("string", "Search query"),
                     "limit": prop("integer", "Max results (default 20)"),
                     "remember_as": prop("string", "Another name to keep as an alias when the search finds exactly one chat, for a name "
-                        + "Telegram cannot match, such as a nickname or a handle elsewhere (max 128 characters). A `cache:` item says "
-                        + "whether it was kept; nothing is kept with limit 1"),
+                        + "Telegram cannot match, such as a nickname or a handle elsewhere (max 128 characters). It replaces an alias that "
+                        + "names another chat. A `cache:` item says whether it was kept; nothing is kept with limit 1, while TDLib is not "
+                        + "synced, or when records of the local cache could not be read"),
                  ],
                  required: ["query"]),
 
@@ -292,8 +294,12 @@ public final class CheTelegramAllMCPServer: Sendable {
                     "since_last_read": prop("boolean", "Return only messages newer than the chat's last-read mark, at most max_messages "
                         + "or limit of them, and move the mark up to the newest one returned (default false). A `cache: last-read` item "
                         + "gives the mark and whether it moved: it stays when more new messages exist than were asked for, when another "
-                        + "process holds TDLib, and while TDLib is not synced. All sessions of the account on this machine share the mark; "
+                        + "process holds TDLib, and while TDLib is not synced. Without a mark, the newest messages are returned and set the "
+                        + "first one; older ones are not reported. All sessions of the account on this machine share the mark; "
                         + "edits and deletions of older messages are not reported. Not with from_message_id, since_date or until_date"),
+                    "allow_gap": prop("boolean", "Only with since_last_read: move the mark to the newest message returned even when older new "
+                        + "messages were not returned (default false). For more than one call reads (10000), or to start again from now; the "
+                        + "`cache: last-read` item says which messages were left out and how to read them"),
                  ],
                  required: ["chat_id"]),
 
@@ -685,9 +691,9 @@ public final class CheTelegramAllMCPServer: Sendable {
                 }
                 let limit = try parseLimit(args, default: 20)
                 let rememberAs = try parseRememberAs(args)
-                let found = try await tdlib.searchChats(query: query, limit: limit)
+                let (found, synced) = try await syncState.during { try await tdlib.searchChats(query: query, limit: limit) }
                 let answer = await searchWithAliases(
-                    found, query: query, limit: limit, rememberAs: rememberAs,
+                    found, doubt: synced ? nil : "TDLib was not synced with Telegram", query: query, limit: limit, rememberAs: rememberAs,
                     account: { await tdlib.accountUserId().map(self.chatCache.account) },
                     readChat: { "[\(try await tdlib.getChat(chatId: $0))]" })
                 return chatSearchResult(ChatSearchAnswer(json: answer.json, incomplete: found.incomplete), cacheNote: answer.note)
@@ -695,21 +701,21 @@ public final class CheTelegramAllMCPServer: Sendable {
             // Message Operations
             case "get_chat_history":
                 let parsed = try parseGetChatHistoryArgs(args)
-                var history = try await tdlib.getChatHistory(
+                var (history, synced) = try await syncState.during { try await tdlib.getChatHistory(
                     chatId: parsed.chatId,
                     limit: parsed.limit,
                     fromMessageId: parsed.fromMessageId,
                     maxMessages: parsed.maxMessages,
                     sinceDate: parsed.sinceDate,
                     untilDate: parsed.untilDate
-                )
+                ) }
                 let lastRead = try await lastReadCall(history, parsed) { await tdlib.accountUserId().map(self.chatCache.account) }
                 if let lastRead { history = lastRead.json }
                 result = try await historyAnswer(history, parsed) {
                     try await tdlib.senderContext(chatId: parsed.chatId, userIds: $0, chatIds: $1)
                 }
                 if let lastRead {
-                    let note = lastRead.finish(answeredBy: .tdlib(synced: syncState.snapshot.isSynced))
+                    let note = lastRead.finish(answeredBy: .tdlib(synced: synced))
                     return CallTool.Result(content: [.text(result), .text(note)], isError: false)
                 }
 
@@ -876,10 +882,14 @@ public final class CheTelegramAllMCPServer: Sendable {
                 let found = try reader.searchChats(query: query, limit: limit)
                 var named: LocalTDLibReader.Result?
                 let searched = await searchWithAliases(
-                    ChatSearchAnswer(json: found.json, incomplete: nil), query: query, limit: limit, rememberAs: rememberAs,
+                    ChatSearchAnswer(json: found.json, incomplete: nil),
+                    doubt: found.undecodableCount == 0 ? nil : "\(found.undecodableCount) records of the local cache could not be read",
+                    query: query, limit: limit, rememberAs: rememberAs,
                     account: { found.accountUserId.map(chatCache.account) },
                     readChat: {
                         let chat = try reader.getChat(chatId: $0)
+                        // The database is opened again: by now it can be another account's.
+                        guard chat.accountUserId == found.accountUserId else { return "[]" }
                         named = chat
                         return chat.json
                     })

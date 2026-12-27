@@ -231,7 +231,7 @@ A chat matches when its title, or an active username of the chat or of the perso
 
 The server keeps a small cache on this Mac, so that a name Telegram cannot match and "what is new since last time" do not need repeated searches ([#100](https://github.com/PsychQuant/che-msg/issues/100)). It holds names, chat ids, chat titles and message ids, never the text of messages.
 
-**Aliases.** When `search_chats` finds exactly one chat, it records the query as an alias of that chat. With `remember_as` it records that name too, for one that no search can find, such as a nickname or a handle on another site:
+**Aliases.** When `search_chats` is sure to have found exactly one chat, it records the query as an alias of that chat. With `remember_as` it records that name too, for one that no search can find, such as a nickname or a handle on another site:
 
 ```
 search_chats(query: "Mira Lune", remember_as: "mira-codes")   → chat 777, and an item "cache: remembered"
@@ -239,18 +239,23 @@ search_chats(query: "mira-codes")                             → chat 777, and 
 ```
 
 - An alias is used only when the search itself finds nothing. The answer then has the chat with its current title, and an item starting `cache: alias` with the title at the time it was recorded and whether it has changed since: check that it is the person you mean.
-- Nothing is recorded when the search finds no chat or several (two people with the same name, for example), with `limit: 1`, for a blank query, or when the search was incomplete; with `remember_as` an item starting `cache: not-remembered` gives the reason. A later search that finds one other chat for the same name replaces the alias.
+- Nothing is recorded when the search finds no chat or several (two people with the same name, for example), with `limit: 1`, for a blank query, or when other chats may have been missed: the search was incomplete, TDLib was not synced with Telegram, or records of the local cache could not be read. With `remember_as` an item starting `cache: not-remembered` gives the reason.
+- An alias moves to another chat only when you ask for it with `remember_as`, since anyone can take a name on Telegram. When a search finds one chat and the alias names another, the answer has the chat it found and an item starting `cache: conflicting-alias` with both ids, which says whether the alias was kept with `remember_as` or recorded by an earlier search.
 - Letter case, spaces and full-width letters do not matter in an alias; the order of the words does.
 
-**The last-read mark.** `get_chat_history` with `since_last_read: true` returns only the messages newer than the chat's mark, at most `max_messages` or `limit` of them (without a mark, the newest ones), and moves the mark up to the newest message returned. An item starting `cache: last-read` gives the mark before the call and whether it moved. It stays where it is, so that no message is skipped, when
+**The last-read mark.** `get_chat_history` with `since_last_read: true` returns only the messages newer than the chat's mark, at most `max_messages` or `limit` of them, and moves the mark up to the newest message returned. An item starting `cache: last-read` gives the mark before the call and whether it moved. Without a mark, the call returns the newest messages and sets the first mark, the point you start from; it does not say that older messages exist. It stays where it is, so that no message is skipped, when
 
-- more new messages exist than the call asked for (`incomplete`): call again with a larger `max_messages`;
+- more new messages exist than the call asked for, or another call moved the mark in the meantime (`incomplete`): call again, with a larger `max_messages` in the first case;
 - another process holds TDLib and the answer comes from its local cache (`local-cache`);
-- TDLib is not synced with Telegram (`not-synced`).
+- TDLib was not synced with Telegram while the messages were fetched (`not-synced`).
+
+One call reads at most 10,000 messages. To get past a larger backlog, or to start again from now, call with `allow_gap: true` as well: the mark moves to the newest message returned, and the item says which messages were left out and how to read them with `from_message_id`.
+
+The mark records what the server returned, not what arrived: when the connection ends just after the mark moved, those messages count as read. Read them with `from_message_id` or `since_date`.
 
 The mark is separate from Telegram's own read state, and every session of the account on this Mac shares it: what one session has read this way is not new for another. Edits and deletions of messages before the mark are not reported. `since_last_read` cannot be combined with `from_message_id`, `since_date` or `until_date`; without it `get_chat_history` neither reads nor moves the mark.
 
-**Where it is.** `~/.che-msg/telegram/<user id>/`, with `aliases.json` and `last-read.json`, one directory for each account. Directories have mode 0700 and files 0600, and a `.gitignore` in `~/.che-msg` keeps them out of a repository around your home directory. The files are not encrypted: they hold the names and titles of your chats in plain text. If the cache cannot be used (an unknown account, a symbolic link in its path, a directory that cannot be written, an unreadable file, one written by a newer version, or a lock another process holds for more than 2 seconds), the tools answer as they would without it, and a call that asked for it says why.
+**Where it is.** `~/.che-msg/telegram/<user id>/`, with `aliases.json` and `last-read.json`, one directory for each account. Directories have mode 0700 and files 0600, and access control entries (`ls -le`) are removed from them, also those they inherit. A `.gitignore` that ignores everything is written to `~/.che-msg` when there is none, which keeps the cache out of a repository around your home directory. One that is already there is left as it is, and the server runs no git command: if you wrote your own, or have added files in `~/.che-msg` to a repository, check that yourself. The files are not encrypted: they hold the names and titles of your chats in plain text. If the cache cannot be used (an unknown account, a symbolic link in its path, a file with a second hard link, access entries that cannot be removed, a directory that cannot be written, an unreadable file, one written by a newer version, or a lock another process holds for more than 2 seconds), the tools answer as they would without it, and a call that asked for it says why.
 
 **Deleting it.** Delete `~/.che-msg/telegram/`, or one account's directory or one file in it; the server starts a new one when it next has something to record. `logout` does not delete it.
 

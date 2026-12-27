@@ -24,6 +24,8 @@ internal struct GetChatHistoryArgs {
     /// The most messages to return with `since_last_read` (#100); `maxMessages` is then what to read. Nil
     /// without it.
     let lastReadCap: Int?
+    /// With `since_last_read`: the mark may move past new messages that were not returned (#100).
+    let allowGap: Bool
 }
 
 /// Thrown when an MCP tool argument fails validation (required field missing,
@@ -125,6 +127,8 @@ internal func parseGetChatHistoryArgs(_ args: [String: Value], timeZone: TimeZon
     // so we enter the bulk pagination path and avoid TDLib's partial first page.
     let maxMessages = explicit ?? (fromMessageId == 0 ? limit : nil)
     let lastReadCap = try parseSinceLastRead(args, fromMessageId: fromMessageId, sinceDate, untilDate) ? explicit ?? limit : nil
+    let allowGap = try optionalFlag(args, "allow_gap")
+    if allowGap, lastReadCap == nil { throw HandlerArgError(message: "allow_gap needs since_last_read") }
 
     return GetChatHistoryArgs(
         chatId: chatId,
@@ -134,7 +138,8 @@ internal func parseGetChatHistoryArgs(_ args: [String: Value], timeZone: TimeZon
         sinceDate: sinceDate,
         untilDate: untilDate,
         format: try parseHistoryFormat(args, timeZone: timeZone),
-        lastReadCap: lastReadCap
+        lastReadCap: lastReadCap,
+        allowGap: allowGap
     )
 }
 
@@ -142,14 +147,19 @@ internal func parseGetChatHistoryArgs(_ args: [String: Value], timeZone: TimeZon
 /// range begins, so another beginning or end is refused rather than combined with it.
 private func parseSinceLastRead(_ args: [String: Value], fromMessageId: Int64, _ sinceDate: Date?,
                                 _ untilDate: Date?) throws -> Bool {
-    guard let value = args["since_last_read"], value != .null else { return false }
-    guard let flag = value.boolValue else { throw HandlerArgError(message: "since_last_read must be a boolean") }
-    guard flag else { return false }
+    guard try optionalFlag(args, "since_last_read") else { return false }
     let others = [("from_message_id", fromMessageId != 0), ("since_date", sinceDate != nil), ("until_date", untilDate != nil)]
     if let other = others.first(where: \.1) {
         throw HandlerArgError(message: "since_last_read cannot be combined with \(other.0)")
     }
     return true
+}
+
+/// A boolean argument that is false when absent.
+private func optionalFlag(_ args: [String: Value], _ name: String) throws -> Bool {
+    guard let value = args[name], value != .null else { return false }
+    guard let flag = value.boolValue else { throw HandlerArgError(message: "\(name) must be a boolean") }
+    return flag
 }
 
 /// `remember_as` of `search_chats` (#100): a further name for the one chat the search finds.

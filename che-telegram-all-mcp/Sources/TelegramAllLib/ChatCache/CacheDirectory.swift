@@ -95,7 +95,7 @@ final class CacheFolder {
         let file = openat(descriptor, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard file >= 0 else { throw .unwritable }
         let handle = FileHandle(fileDescriptor: file, closeOnDealloc: false)
-        let written = (try? handle.write(contentsOf: data)) != nil
+        let written = (try? removeAccessList(file)) != nil && (try? handle.write(contentsOf: data)) != nil
         guard close(file) == 0, written,
               renameatx_np(descriptor, temporary, descriptor, name, flags) == 0 || (flags != 0 && errno == EEXIST) else {
             unlinkat(descriptor, temporary, 0)
@@ -111,8 +111,8 @@ final class CacheFolder {
         }
     }
 
-    /// Takes the exclusive lock on `.lock`, waiting at most `timeout` seconds. Each caller opens the file
-    /// itself, so calls in one process exclude each other too.
+    /// Takes the exclusive lock on `.lock`, waiting at most `timeout` seconds: a lock that is free only after
+    /// that is not used. Each caller opens the file itself, so calls in one process exclude each other too.
     func lock(timeout: TimeInterval) throws(CacheUnavailable) -> CacheLock {
         // macOS reports ENOENT to some of the callers that create the same file at the same moment; the file
         // is there when they ask again.
@@ -125,23 +125,39 @@ final class CacheFolder {
         let lock = CacheLock(descriptor: file)
         guard try secure(file, keeping: 0o600) == S_IFREG else { throw .unwritable }
         let start = DispatchTime.now().uptimeNanoseconds
-        while flock(file, LOCK_EX | LOCK_NB) != 0 {
-            guard errno == EWOULDBLOCK || errno == EINTR else { throw .unwritable }
+        while true {
+            let taken = flock(file, LOCK_EX | LOCK_NB) == 0
+            guard taken || errno == EWOULDBLOCK || errno == EINTR else { throw .unwritable }
             guard TimeInterval(DispatchTime.now().uptimeNanoseconds - start) < timeout * 1_000_000_000 else { throw .busy }
+            if taken { return lock }
             usleep(10_000)
         }
-        return lock
     }
 
-    /// Checks that what is open belongs to the user and takes away the permissions beyond `mode`; returns
-    /// its file type.
+    /// Checks that what is open belongs to the user, and that a file has no second name outside the cache,
+    /// and takes away the permissions beyond `mode` and every access list entry; returns its file type.
     private func secure(_ file: Int32, keeping mode: mode_t) throws(CacheUnavailable) -> mode_t {
         var info = stat()
         guard fstat(file, &info) == 0 else { throw .unwritable }
-        guard info.st_uid == owner else { throw .unsafePath }
+        guard info.st_uid == owner, info.st_mode & S_IFMT == S_IFDIR || info.st_nlink <= 1 else { throw .unsafePath }
+        try removeAccessList(file)
         let permissions = info.st_mode & 0o7777
         if permissions & ~mode != 0, fchmod(file, permissions & mode) != 0 { throw .unwritable }
         return info.st_mode & S_IFMT
+    }
+
+    /// Removes the macOS access list, which can let others in although the mode bits do not: a new file or
+    /// directory inherits the entries its parent passes down.
+    private func removeAccessList(_ file: Int32) throws(CacheUnavailable) {
+        guard let list = acl_get_fd_np(file, ACL_TYPE_EXTENDED) else {
+            // ENOENT: it has none. ENOTSUP: the volume has no access lists.
+            if errno == ENOENT || errno == ENOTSUP { return }
+            throw .unsafePath
+        }
+        acl_free(UnsafeMutableRawPointer(list))
+        guard let empty = acl_init(0) else { throw .unsafePath }
+        defer { acl_free(UnsafeMutableRawPointer(empty)) }
+        guard acl_set_fd_np(file, empty, ACL_TYPE_EXTENDED) == 0 else { throw .unsafePath }
     }
 
     /// Why `name` could not be opened.

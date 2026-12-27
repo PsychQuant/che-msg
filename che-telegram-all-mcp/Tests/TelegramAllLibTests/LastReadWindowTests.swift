@@ -50,6 +50,24 @@ final class LastReadWindowTests: XCTestCase {
         XCTAssertEqual(reached.outcome(answeredBy: .tdlib(synced: true)).mark, 10_100)
     }
 
+    /// What every message after it is among the returned ones: the next older message fetched, or the one
+    /// just before the oldest returned when there is none.
+    func testWhereTheReturnedMessagesBegin() {
+        XCTAssertEqual(LastReadWindow(fetched: [105, 104, 103, 102], mark: nil, cap: 3).coveredAfter, 102)
+        XCTAssertEqual(LastReadWindow(fetched: [105, 104, 103, 102], mark: 103, cap: 3).coveredAfter, 103)
+        XCTAssertEqual(LastReadWindow(fetched: [105, 104], mark: 101, cap: 3).coveredAfter, .min, "the whole chat")
+        let page = (1...10_000).reversed().map { Int64($0) + 100 }
+        XCTAssertEqual(LastReadWindow(fetched: page, mark: 50, cap: 10_000).coveredAfter, 100)
+    }
+
+    /// The caller's own choice to leave a gap behind; every other reason still holds the mark.
+    func testAGapIsAcceptedOnlyWhenAskedFor() {
+        let window = LastReadWindow(fetched: [105, 104, 103, 102], mark: 101, cap: 3)
+        XCTAssertEqual(window.outcome(answeredBy: .tdlib(synced: true), allowGap: true).mark, 105)
+        XCTAssertEqual(window.outcome(answeredBy: .tdlib(synced: false), allowGap: true).held, .notSynced)
+        XCTAssertEqual(window.outcome(answeredBy: .localCache, allowGap: true).held, .localCache)
+    }
+
     func testTheReasonsAreThoseOfTheArchiveBookmark() {
         XCTAssertEqual([LastReadWindow.Held.incomplete, .localCache, .notSynced].map(\.rawValue),
                        ["incomplete", "local-cache", "not-synced"])

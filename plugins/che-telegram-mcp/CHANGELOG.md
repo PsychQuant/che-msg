@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- The `telegram-messaging` skill describes `remember_as` of `search_chats` and `since_last_read` of `get_chat_history` ([#100](https://github.com/PsychQuant/che-msg/issues/100)). They need a binary newer than 0.11.0, the one this version downloads; an older binary ignores them.
+- The `telegram-messaging` skill describes `remember_as` of `search_chats` and `since_last_read` and `allow_gap` of `get_chat_history` ([#100](https://github.com/PsychQuant/che-msg/issues/100)). They need a binary newer than 0.11.0, the one this version downloads; an older binary ignores them.
 
 ## [1.11.0] - 2026-12-26
 
