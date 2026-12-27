@@ -1,0 +1,66 @@
+# Builds the four Swift packages on a Mac and runs every test that needs no account.
+# Not here: E2ETests of che-telegram-all-mcp (a real Telegram account) and
+# tests/frontmatter-subset-fuzz (needs bun; see its header).
+name: tests
+on:
+  push:
+    branches: [main]
+    # Files that no build and no test reads. The Macs of GitHub are scarce.
+    paths-ignore: &unread
+      - docs/**
+      - openspec/changes/**
+      - openspec/specs/**
+      - AGENTS.md
+      - LICENSE
+  pull_request:
+    paths-ignore: *unread
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # A newer push to a pull request replaces its run; every run on main ends.
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  swift:
+    name: ${{ matrix.package }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false   # the other packages still finish
+      matrix:
+        package: [che-telegram-bot-mcp, che-telegram-all-mcp, che-slack-mcp, che-line-mcp]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        run: swift --version && swift build --build-tests --package-path ${{ matrix.package }}
+      - name: Test
+        # Only the target of this name needs an account; the other packages have none.
+        run: swift test --skip-build --skip E2ETests --package-path ${{ matrix.package }}
+  scripts:
+    name: plugin and release scripts
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: PyYAML
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet pyyaml
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+      - name: Test
+        run: |
+          failed=0
+          for t in tests/*/test-*.sh tests/*/test_*.py; do
+            case "$t" in *.py) run=python3 ;; *) run=bash ;; esac
+            echo "::group::$t"
+            if "$run" "$t"; then echo "::endgroup::"; echo "pass $t"
+            else echo "::endgroup::"; echo "::error::$t failed"; failed=1; fi
+          done
+          exit "$failed"
+      - name: Versions and pins agree
+        run: make check-pins
