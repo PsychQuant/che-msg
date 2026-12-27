@@ -19,3 +19,6 @@ openspec/.vector-search.db*
 # Python bytecode from tests/lib (imported by the plugin layout tests)
 __pycache__/
 *.pyc
+
+# Chats exported from LINE: the words of other people (#207)
+\[LINE\]*.txt
