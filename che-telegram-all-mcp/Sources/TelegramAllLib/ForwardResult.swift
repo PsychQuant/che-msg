@@ -14,8 +14,9 @@ import TDLibKit
 /// others, which TDLib is not known to give, it promises only one entry per message, in
 /// order, so no check is added for them here (decided 2026-12-24, after four review rounds).
 public enum ForwardResult {
-    /// What TDLib's answer says about one message.
-    private enum Item {
+    /// What TDLib's answer says about one message. `FileSends` reads the answer to
+    /// `resendMessages`, which has the same form, with it too (#181).
+    enum Item {
         /// TDLib answered `null`: the message could not be forwarded.
         case notForwarded
         /// The answer does not tell; the message may have been forwarded.
@@ -97,7 +98,7 @@ public enum ForwardResult {
     /// one (an item or error without a type counts as a message or an error). Items are
     /// matched to messages by position, so a missing list, or one of another length, tells
     /// nothing about any of them.
-    private static func read(_ answer: Data, count: Int) -> [Item] {
+    static func read(_ answer: Data, count: Int) -> [Item] {
         guard let object = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
               object["@type"] as? String == "messages",
               let list = object["messages"] as? [Any], list.count == count else {
@@ -115,10 +116,12 @@ public enum ForwardResult {
         }
     }
 
-    private static func entry(_ outcome: SendOutcome, temporaryId: Int64, fields: [String: Any]) -> [String: Any] {
+    static func entry(_ outcome: SendOutcome, temporaryId: Int64, fields: [String: Any]) -> [String: Any] {
         switch outcome {
         case .sent(let id):
-            return fields.merging(["id": id, "status": "sent"]) { $1 }
+            var entry = fields.merging(["id": id, "status": "sent"]) { $1 }
+            entry["sending_state"] = nil   // as TDLib created it; `status` tells the result
+            return entry
         case .failed(let code, let message):
             return ["status": "failed", "error": ["code": code, "message": message] as [String: Any]]
         case .deleted:

@@ -176,7 +176,7 @@ final class LocalReaderToolTests: XCTestCase {
                        [forwarded, helloThere, hello], "a cursor above the newest starts at the newest")
     }
 
-    // spec-example: telegram-local-reader / paging with the lowest id returned
+    // spectra-scenario: telegram-local-reader / History pages strictly below from_message_id, like TDLib / paging with the lowest id returned
     func testPagingWithTheLowestIdReturnsEachMessageOnce() throws {
         let reader = try reader()
         var pages: [[Int64]] = [], cursor: Int64 = 0
