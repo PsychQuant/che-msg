@@ -1,0 +1,76 @@
+# Builds the four Swift packages on a Mac and runs every test that needs no account.
+# Not here: E2ETests of che-telegram-all-mcp (a real Telegram account) and
+# tests/frontmatter-subset-fuzz (needs bun; see its header).
+name: tests
+on:
+  push:
+    branches: [main]
+    # Files that no build and no test reads. The Macs of GitHub are scarce.
+    paths-ignore: &unread
+      - docs/**
+      - openspec/changes/**
+      - openspec/specs/**
+      - AGENTS.md
+      - LICENSE
+  pull_request:
+    paths-ignore: *unread
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  # che-line-mcp needs the SDK of macOS 27.3, which is not in the default Xcode of this image.
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+concurrency:
+  # A newer push to a pull request replaces its run; every run on main ends.
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  swift:
+    name: ${{ matrix.package }}
+    runs-on: xcode-27   # a machine of GitHub (actions/runner-images), not one of ours
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false   # the other packages still finish
+      matrix:
+        package: [che-telegram-bot-mcp, che-telegram-all-mcp, che-slack-mcp, che-line-mcp]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        run: swift --version && swift build --build-tests --package-path ${{ matrix.package }}
+      - name: Test
+        # The target E2ETests of this one package needs an account.
+        run: >-
+          swift test --skip-build --package-path ${{ matrix.package }}
+          ${{ matrix.package == 'che-telegram-all-mcp' && '--skip "^E2ETests\."' || '' }}
+      - name: The built LINE server as a plugin
+        if: matrix.package == 'che-line-mcp'
+        run: |
+          swift build -c release --product CheLineMCP --package-path che-line-mcp
+          python3 tests/che-line-mcp/test_plugin.py
+  scripts:
+    name: plugin and release scripts
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: PyYAML
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet pyyaml
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+      - name: Test
+        run: |
+          failed=0   # /bin/bash: 3.2, the one every Mac has
+          for t in tests/*/test-*.sh; do
+            echo "::group::$t"
+            if /bin/bash "$t"; then echo "::endgroup::"; echo "pass $t"
+            else echo "::endgroup::"; echo "::error::$t failed"; failed=1; fi
+          done
+          exit "$failed"
+      - name: Versions and pins agree
+        if: ${{ !cancelled() }}
+        run: make check-pins
