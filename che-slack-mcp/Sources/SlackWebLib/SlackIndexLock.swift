@@ -34,7 +34,10 @@ public enum SlackIndexLockError: Error, Equatable, Sendable, CustomStringConvert
 /// between processes and between tasks of one process, and the kernel drops
 /// it when the process ends, however it ends. The file is empty and is left
 /// in place: a file removed on release could be locked by one waiter and
-/// made anew by the next. Child processes do not inherit it (`O_CLOEXEC`).
+/// made anew by the next. Child processes do not inherit it (`O_CLOEXEC`),
+/// but have a copy of the descriptor until their `exec`. Closing alone drops
+/// the lock only with the last copy, so releasing is an explicit `LOCK_UN`,
+/// then `close` (#198).
 ///
 /// Only commands that take this lock are kept apart; a program that writes
 /// the items with `security` itself is not stopped.
@@ -65,7 +68,7 @@ public struct SlackIndexLock: Sendable {
     ///   was not taken, with `body` not run; otherwise what `body` throws.
     public func holding<T>(_ body: () async throws -> T) async throws -> T {
         let descriptor = try openFile()
-        defer { close(descriptor) }   // drops the lock
+        defer { unlockAndClose(descriptor) }
         try await acquire(descriptor)
         return try await body()
     }
@@ -94,6 +97,13 @@ public struct SlackIndexLock: Sendable {
             guard DispatchTime.now().uptimeNanoseconds < deadline else { throw SlackIndexLockError.busy(after: timeout) }
             try await Task.sleep(nanoseconds: UInt64(Self.retryInterval * 1_000_000_000))
         }
+    }
+
+    /// `LOCK_UN` drops the lock whatever other copies of `descriptor` exist;
+    /// it does nothing when `acquire` did not get the lock.
+    private func unlockAndClose(_ descriptor: Int32) {
+        flock(descriptor, LOCK_UN)
+        close(descriptor)
     }
 
     private func unusable(_ code: Int32) -> SlackIndexLockError {

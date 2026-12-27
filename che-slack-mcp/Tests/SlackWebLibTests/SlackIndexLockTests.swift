@@ -54,6 +54,41 @@ final class SlackIndexLockTests {
         try await lock.holding {}
     }
 
+    /// A child process has a copy of every descriptor until its `exec`. A
+    /// copy made in this process keeps the lock the same way, and stays for
+    /// as long as the test runs, so nothing depends on hitting that moment.
+    @Test("the lock is free after the body returns or throws, although a copy of its descriptor is still open",
+          arguments: [false, true])
+    func releasesWithCopyOpen(bodyThrows: Bool) async throws {
+        struct Failure: Error {}
+        let lock = lock(timeout: 0)
+        var copy: Int32 = -1
+        defer { close(copy) }
+
+        do {
+            try await lock.holding {
+                copy = try copyOfDescriptor()
+                if bodyThrows { throw Failure() }
+            }
+        } catch is Failure {}
+
+        #expect(fcntl(copy, F_GETFD) != -1, "the copy is not open, so it kept nothing")
+        try await lock.holding {}
+    }
+
+    /// A copy of the descriptor this process has `file` open with.
+    func copyOfDescriptor() throws -> Int32 {
+        var wanted = stat()
+        try #require(stat(file.path, &wanted) == 0)
+        let held = try #require((0..<getdtablesize()).first { descriptor in
+            var found = stat()
+            return fstat(descriptor, &found) == 0 && found.st_dev == wanted.st_dev && found.st_ino == wanted.st_ino
+        }, "no descriptor of this process has the lock file open")
+        let copy = fcntl(held, F_DUPFD_CLOEXEC, 0)
+        try #require(copy >= 0)
+        return copy
+    }
+
     @Test("a second holder waits until the first is done")
     func waits() async throws {
         let order = Order()
