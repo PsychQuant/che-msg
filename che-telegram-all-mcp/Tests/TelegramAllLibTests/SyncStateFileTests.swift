@@ -101,6 +101,15 @@ enum SyncFixture {
         return url
     }
 
+    /// The same with a short path, for a test with a socket: its path holds 103 bytes at most, and the usual
+    /// temporary directory uses up half of them.
+    static func shortDirectory(for test: XCTestCase) throws -> URL {
+        var template = Array("/tmp/sync.XXXXXX".utf8CString)
+        let path = try XCTUnwrap(mkdtemp(&template).map { String(cString: $0) })
+        test.addTeardownBlock { try? FileManager.default.removeItem(atPath: path) }
+        return URL(fileURLWithPath: path)
+    }
+
     static func state(pid: Int32 = 4242, status: SyncProcessState.Status = .syncing,
                       version: String = "1.8.60", commit: String = "cb863c16",
                       authorizationState: String? = "ready", connectionState: String? = "connectionStateReady",

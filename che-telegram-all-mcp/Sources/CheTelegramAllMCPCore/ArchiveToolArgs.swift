@@ -21,9 +21,7 @@ internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
     let chatId = try requiredInt64(args, "chat_id")
     let outputDir = try archiveDirectoryArg(args, chatId: chatId)
     let afterMessageId = try int64ArgValueStrict(args, "after_message_id")
-    if let afterMessageId, afterMessageId < 0 {
-        throw HandlerArgError(message: "after_message_id must not be negative; got \(afterMessageId)")
-    }
+    try argumentRule { try ArchiveParameters.notNegative(afterMessageId, "after_message_id") }
     let utcOffset: String
     let givenOffset = try utcOffsetArg(args)?.text
     if let given = givenOffset {
@@ -33,9 +31,7 @@ internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
     }
     let since = try optionalStringArg(args, "since_date").map { try archiveDay($0, utcOffset: utcOffset) }
     let maxMediaBytes = try int64ArgValueStrict(args, "max_media_bytes")
-    if let maxMediaBytes, maxMediaBytes < 0 {
-        throw HandlerArgError(message: "max_media_bytes must not be negative; got \(maxMediaBytes)")
-    }
+    try argumentRule { try ArchiveParameters.notNegative(maxMediaBytes, "max_media_bytes") }
     return ChatArchiver.Request(chatId: chatId, outputDir: outputDir, afterMessageId: afterMessageId, since: since,
                                 utcOffset: utcOffset, maxMediaBytes: maxMediaBytes,
                                 retryMediaMessageIds: try messageIdListArg(args, "retry_media_message_ids"),
@@ -45,7 +41,7 @@ internal func parseArchiveChatArgs(_ args: [String: Value], now: Date = Date(),
 internal func parseDownloadMediaArgs(_ args: [String: Value]) throws -> DownloadMediaArgs {
     let chatId = try requiredInt64(args, "chat_id")
     let messageId = try requiredInt64(args, "message_id")
-    guard messageId > 0 else { throw HandlerArgError(message: "message_id must be positive; got \(messageId)") }
+    try argumentRule { try ArchiveParameters.positive(messageId, "message_id") }
     return DownloadMediaArgs(chatId: chatId, messageId: messageId, outputDir: try archiveDirectoryArg(args, chatId: chatId))
 }
 
@@ -58,10 +54,7 @@ internal func formatUTCOffset(_ seconds: Int) -> String {
 /// The argument `utc_offset`, as given and in seconds east of UTC; nil when absent or null.
 internal func utcOffsetArg(_ args: [String: Value]) throws -> (text: String, seconds: Int)? {
     guard let given = try optionalStringArg(args, "utc_offset") else { return nil }
-    guard let seconds = ArchiveDayFile.offsetSeconds(given) else {
-        throw HandlerArgError(message: "utc_offset must be +HH:MM or -HH:MM, at most 18:00 either way; got \"\(given)\"")
-    }
-    return (given, seconds)
+    return (given, try argumentRule { try ArchiveParameters.offsetSeconds(given) })
 }
 
 /// A string argument, nil when absent or null, refused when it is another type.
@@ -72,27 +65,15 @@ internal func optionalStringArg(_ args: [String: Value], _ key: String) throws -
     return text
 }
 
-/// A required absolute directory path. Relative paths are refused rather than resolved
-/// against the server's working directory, which the caller cannot see.
-private func absoluteDirectoryArg(_ args: [String: Value], _ key: String) throws -> URL {
-    guard let path = try optionalStringArg(args, key) else { throw HandlerArgError(message: "\(key) is required") }
-    guard path.hasPrefix("/") else {
-        throw HandlerArgError(message: "\(key) must be an absolute path; got \"\(path)\"")
-    }
-    return URL(fileURLWithPath: path).standardizedFileURL
+/// The archive root `output_dir`, checked for the chat it will hold (`ArchiveParameters.outputDirectory`).
+private func archiveDirectoryArg(_ args: [String: Value], chatId: Int64) throws -> URL {
+    guard let path = try optionalStringArg(args, "output_dir") else { throw HandlerArgError(message: "output_dir is required") }
+    return try argumentRule { try ArchiveParameters.outputDirectory(path, chatId: chatId) }
 }
 
-/// The archive root `output_dir`, refused when the chat's directory in it is inside a `.claude` directory
-/// (#151). The reason comes first and the path last: a long error is cut off at its end.
-private func archiveDirectoryArg(_ args: [String: Value], chatId: Int64) throws -> URL {
-    let outputDir = try absoluteDirectoryArg(args, "output_dir")
-    guard let inside = ArchiveLocation.insideClaudeDirectory(outputDir.appendingPathComponent(String(chatId))) else {
-        return outputDir
-    }
-    let leads = inside == .asGiven ? "is inside" : "leads into"
-    throw HandlerArgError(message: "output_dir \(leads) a .claude directory, where Claude Code loads .md files as "
-                          + "instructions; an archive is text other people wrote; choose a directory outside .claude; "
-                          + "got \"\(outputDir.path)\"")
+/// A rule the sync process checks too (#62), its error as that of a tool argument.
+private func argumentRule<T>(_ check: () throws -> T) throws -> T {
+    do { return try check() } catch let error as ArchiveParameterError { throw HandlerArgError(message: error.message) }
 }
 
 /// Midnight of `text` (`YYYY-MM-DD`, a real calendar date) at `utcOffset`.
@@ -116,7 +97,7 @@ private func messageIdListArg(_ args: [String: Value], _ key: String) throws -> 
     guard let items = raw.arrayValue else { throw HandlerArgError(message: "\(key) must be a list of message ids") }
     return try items.enumerated().map { index, item in
         guard let id = wholeNumber(item), id > 0 else {
-            throw HandlerArgError(message: "\(key) must hold positive integer message ids; item \(index) is not one")
+            throw HandlerArgError(message: ArchiveParameters.notAMessageId(key, item: index).message)
         }
         return Int64(id)
     }

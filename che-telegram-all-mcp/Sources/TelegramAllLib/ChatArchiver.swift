@@ -24,7 +24,7 @@ public struct ChatArchiver {
         }
     }
 
-    public struct Request {
+    public struct Request: Equatable, Sendable {
         public var chatId: Int64
         public var outputDir: URL
         public var afterMessageId: Int64?
