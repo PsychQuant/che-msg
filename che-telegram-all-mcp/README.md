@@ -107,7 +107,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 |----------|----------|-------------|
 | `TELEGRAM_API_ID` | Yes | Telegram API ID (numeric). Auto-fired when state is `waitingForParameters`. |
 | `TELEGRAM_API_HASH` | Yes | Telegram API hash (string). Auto-fired alongside `TELEGRAM_API_ID`. |
-| `TELEGRAM_PHONE` | No | Phone number in international format (e.g., `+886912345678`). Auto-fired when state is `waitingForPhoneNumber`. Useful for SSH / remote setup. When unset, the server reads the Keychain item of the same name (account `che-telegram-all-mcp`) at that moment (0.9.0 and later); the `telegram-all` CLI never reads the Keychain. |
+| `TELEGRAM_PHONE` | No | Phone number in international format (e.g., `+886912345678`). Auto-fired when state is `waitingForPhoneNumber`. Useful for SSH / remote setup. When unset, the server reads the Keychain item of the same name (account `che-telegram-all-mcp`) at that moment (0.9.0 and later); the `telegram-all` CLI never reads this item. |
 | `TELEGRAM_2FA_PASSWORD` | No | 2FA password. Auto-fired when state is `waitingForPassword`. When unset, the server reads the Keychain item of the same name (account `che-telegram-all-mcp`) at that moment (0.9.0 and later). |
 | `CHE_TELEGRAM_ALL_IDLE_TIMEOUT` | No | Seconds TDLib may stay idle before the server closes it and releases the lock (default `600`; `0` keeps it open). A non-numeric or negative value falls back to 600 with a warning on stderr. |
 | `CHE_TELEGRAM_ALL_EXPORT_ROOT` | No | Directory `dump_chat_to_markdown` may write into ([#21](https://github.com/PsychQuant/che-msg/issues/21)). When set, `output_path` must lie inside it once symbolic links are resolved, or the dump is refused before any message is read. A value that is not an absolute path to an existing directory refuses every dump (it is never ignored); `~` is not expanded, and the value is not trimmed, so one made only of spaces refuses every dump. Unset or set to the empty string: no root restriction; a path inside a `.claude` directory, or naming a file agents load as instructions such as `CLAUDE.md`, is refused either way ([#151](https://github.com/PsychQuant/che-msg/issues/151)). Read once at startup. It does not restrict `archive_chat_to_markdown`, `download_message_media` or the CLI's `--dump-markdown`. |
@@ -154,11 +154,33 @@ Several Claude Code sessions can run this server at the same time ([#58](https:/
 
 - A server does not open TDLib at startup. It opens TDLib on the first call that needs it, taking the lock `~/.cache/che-telegram-all-mcp.tdlib.lock` (owner PID in `~/.cache/che-telegram-all-mcp.tdlib.owner`), and closes it after `CHE_TELEGRAM_ALL_IDLE_TIMEOUT` seconds without calls, never during a call. It also closes TDLib and releases the lock when the MCP connection ends.
 - While another process holds TDLib, five read tools — `get_chats`, `search_chats`, `get_chat_history`, `search_messages`, `dump_chat_to_markdown` — are answered from TDLib's local cache, read-only, and `archive_chat_to_markdown` archives from it (no media downloads, no sender names, `bookmark_safe: false`; see [Archive a chat](#archive-a-chat-incrementally)). `get_chat_history` takes `format: "lines"` there too, with the names the cache has and `User <id>` for the others. The answer carries a second text item starting `source: local-cache`, naming the holder, the number of records that could not be decoded, and per chat the date of the newest cached message; the cache holds only what TDLib has loaded, so newer messages can exist on Telegram. Audio the cache reader can decode is `type: "audio"`, as in TDLib mode. A cached message of `type: "other"` carries `content_type`, the TDLib constructor name of its content (`messageContact`, `messageStory`, `messageCall`, …; [#118](https://github.com/PsychQuant/che-msg/issues/118)). For the 12 internal content types where TDLib picks between constructors, such as a dice roll, a join by link or by request, or a video chat, the reader looks at the few stored fields that decide, or at the kind of chat for a paid message price ([#137](https://github.com/PsychQuant/che-msg/issues/137)). `content_type` is missing when the cache does not say which one it is: a forum topic that was hidden or shown, a shared secret chat, a paid message price in a channel or supergroup the cache has no readable record of, and a record that is cut short or has a flag TDLib 1.8.60 does not define. A message can still have a different `type` in the two modes. A forwarded message is `unknown` from the cache, because the reader stops at the forward information, before the content. Where it does reach the content, it goes by the stored content type while TDLib also looks at what is in it: for example, a text that is a single emoji (one with an animation, or a custom emoji) is `other` in TDLib mode and `text` from the cache ([#124](https://github.com/PsychQuant/che-msg/issues/124)); content that TDLib rejects as invalid when it loads the message, such as a photo message whose photo is empty, is `other` (`messageUnsupported`) in TDLib mode and keeps its stored type from the cache ([#125](https://github.com/PsychQuant/che-msg/issues/125)).
-- `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members` return `local_reader_unsupported`; write tools, `download_message_media`, `auth_*` and `logout` return `tdlib_in_use` with `lock_holder_pid`. Retry after the holder releases TDLib.
-- The reader accepts only the TDLib version it was verified against (1.8.60); otherwise it returns `local_reader_unavailable` with reason `unsupported_tdlib_version` rather than guess.
+- `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members` return `local_reader_unsupported`; write tools, `download_message_media`, `auth_*` and `logout` return `tdlib_in_use` with `lock_holder_pid` (`auth_status` answers when the holder is the [sync process](#a-resident-sync-process)). Retry after the holder releases TDLib.
+- The reader accepts only the TDLib version it was verified against (1.8.60): that of the resident sync process while it holds TDLib, and otherwise the one linked into the reading process. For any other version it returns `local_reader_unavailable` with reason `unsupported_tdlib_version` rather than guess.
 - A wrapper from plugin che-telegram-mcp 1.4.x or older still holds its own lock directory (`~/.cache/che-telegram-all-mcp.lock`); 0.6.0 servers treat it as a holder while that wrapper runs.
 
-The `telegram-all` CLI takes the same lock ([#61](https://github.com/PsychQuant/che-msg/issues/61)). While a session, or another `telegram-all` command, holds TDLib, a command opens nothing: it prints `TDLib is in use by process <PID>` (or `another process (unknown holder)` when the holder recorded no PID) on stderr and exits with status 1; try again once that session has gone idle. A command closes TDLib before it releases the lock; if TDLib does not close within 30 seconds, it keeps the lock until it exits and exits with status 1, even when the command itself succeeded. The CLI never reads the Keychain ([#96](https://github.com/PsychQuant/che-msg/issues/96)): give the phone number and the 2FA password with `auth-phone` and `auth-password`, or in the environment, which it still sends automatically.
+The `telegram-all` CLI takes the same lock ([#61](https://github.com/PsychQuant/che-msg/issues/61)). While a session, or another `telegram-all` command, holds TDLib, a command opens nothing: it prints `TDLib is in use by process <PID>` (or `another process (unknown holder)` when the holder recorded no PID) on stderr and exits with status 1; try again once that session has gone idle. A command closes TDLib before it releases the lock; if TDLib does not close within 30 seconds, it keeps the lock until it exits and exits with status 1, even when the command itself succeeded. Apart from the API credentials of [`telegram-all sync run`](#a-resident-sync-process), the CLI never reads the Keychain ([#96](https://github.com/PsychQuant/che-msg/issues/96)): give the phone number and the 2FA password with `auth-phone` and `auth-password`, or in the environment, which it still sends automatically.
+
+### A resident sync process
+
+The local cache is only as new as the last time some process had TDLib open. `telegram-all sync run` ([#62](https://github.com/PsychQuant/che-msg/issues/62)) is a process that keeps TDLib open all the time, so that every session reads a current cache and none has to open TDLib. It runs in the foreground until you end it with Control-C or SIGTERM. Nothing starts it for you.
+
+```bash
+telegram-all auth-status   # log in first: the sync process never does
+telegram-all sync run
+```
+
+- **It holds TDLib as long as it runs.** Sessions then answer the five read tools and `archive_chat_to_markdown` from the local cache, as described above. The tools that need TDLib (sending, `get_me`, `download_message_media`, `auth_run`, `logout`) answer with an error that names the sync process; end it to use them.
+- **It takes turns.** While a session or a `telegram-all` command holds TDLib, it opens nothing and tries again every 10 seconds.
+- **It never logs in.** It sends no phone number, code or 2FA password, also when the environment or the Keychain has one. When TDLib is not logged in, it closes TDLib and releases the lock for 300 seconds, so that you can log in with `auth_run` in a session or with `telegram-all auth-phone`, and then tries again.
+- **API credentials** come from `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` when both are set, otherwise both from the Keychain items of the same names (account `che-telegram-all-mcp`). They are looked up each time TDLib is opened and are never written anywhere.
+- **It ends with TDLib closed.** The exit status is 0, or 1 when TDLib did not close within 30 seconds.
+
+It writes how it is doing to `~/.cache/che-telegram-all-mcp.tdlib.sync.json` (readable by your user only) at least every 10 seconds: its PID and status (`syncing`, `waiting`, `needs_login` or `stopped`), its TDLib version, the authorization and connection state, and the time. The file holds no credentials, names or messages. While the sync process holds TDLib:
+
+- the `source: local-cache` item of a read has another line, for example `sync process: heartbeat 3 s ago, connectionStateReady`. It says so when TDLib is not synced, and when the last heartbeat is more than 60 seconds old, which means that the process does not seem to run;
+- `auth_status` answers from this file instead of `tdlib_in_use`, with a further field `sync_process`: `{pid, status, heartbeat_age_seconds, running}`.
+
+How soon a new message can be read was measured once, on one account with 12 messages: 0.3 to 3.7 seconds after it arrived, 2.5 in the median.
 
 ## When telegram-all stops syncing
 
@@ -200,7 +222,7 @@ Whether TDLib can create a chat with a user or group it has never seen, on a dat
 | `auth_send_phone` | Send phone number to start auth |
 | `auth_send_code` | Enter verification code |
 | `auth_send_password` | Enter 2FA password (if enabled) |
-| `auth_status` | Check current auth state |
+| `auth_status` | Check current auth state; answered from its state file while the [sync process](#a-resident-sync-process) holds TDLib |
 | `auth_run` | Run the whole login in one tool, repeated until ready |
 | `logout` | Local reset: close TDLib and rename its database directory aside (no request to Telegram, nothing deleted); ask the user first |
 
@@ -515,6 +537,7 @@ Sources/
 │   ├── Server.swift            # MCP Server (32 tools + dispatch)
 │   ├── HistoryLines.swift      # get_chat_history as one line per message
 │   ├── ChatCacheResponses.swift # aliases, since_last_read and the cache note
+│   ├── SyncProcessResponses.swift # answers while the sync process holds TDLib
 │   └── ArchiveToolArgs.swift   # archive / download_message_media argument checks
 ├── TelegramAllLib/
 │   ├── TDLibClient.swift       # TDLib wrapper (auth + all operations)
@@ -527,9 +550,11 @@ Sources/
 │   ├── ArchiveDayFile.swift    # per-day file format and idempotent merge
 │   ├── AgentInstructionFile.swift # file names agents load as instructions
 │   ├── ArchiveMedia.swift      # media download into media/<message_id>/
+│   ├── Sync/                   # telegram-all sync run: main loop, state file, API credentials
 │   └── ChatCache/              # ~/.che-msg/telegram: aliases and last-read marks per account
 └── telegram-all/
     ├── TelegramAllCLI.swift    # ArgumentParser subcommands
+    ├── SyncCommand.swift       # telegram-all sync run
     └── AuthHelper.swift
 ```
 
