@@ -124,6 +124,23 @@ final class SendPlanTests: XCTestCase {
         }
     }
 
+    /// A small file can hold a picture that takes gigabytes once decoded.
+    func testALargePictureWithoutAVisiblePixelIsNotDecodedInFull() throws {
+        func blank(_ name: String, _ width: Int, _ height: Int) throws -> String {
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            let path = dir + "/" + name
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(
+                URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+            return path
+        }
+        XCTAssertNotNil(ImageProbe.dimensions(atPath: try blank("small.png", 5_000, 4_000)))
+        XCTAssertNil(ImageProbe.dimensions(atPath: try blank("large.png", 8_000, 7_000)))
+    }
+
     func testSendDocumentDoesNotProbe() throws {
         let groups = try SendPlan.build([file("x.pdf")], kind: .document, caption: nil, replyTo: nil,
                                         probe: { _ in XCTFail("probed"); return nil })

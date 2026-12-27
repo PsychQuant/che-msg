@@ -27,7 +27,7 @@
   - A file is reported `failed` only when it was not sent. When TDLib may have accepted a file but its answer cannot be read or lacks the message, the file is `unconfirmed`, with the advice to check the chat; before, it was `failed`, and sending it again could deliver it twice. The same holds for a file that is sent again after a rate limit.
   - The files of later albums that were not sent say so: their error starts with `Not sent`. Before, they had the error of the earlier album.
   - After a cancellation no further album is sent.
-  - `send_photo` refuses an image of which nothing can be decoded, for example a file cut off after its header, with `not an image`, and sends nothing.
+  - `send_photo` refuses an image of which nothing can be decoded, for example a file cut off after its header, with `not an image`, and sends nothing. It also refuses an image above 50 megapixels that looks empty, such as a wholly transparent one: telling it from a damaged one can take gigabytes of memory.
   - A request that Telegram's rate limit refuses is made again after the wait, before the next album is sent, by the rules that already held for a single file; `timeout_seconds` now starts with the first request and covers these waits too.
   - For library users, `SendReport.failing` is replaced by `SendReport.stopped(at:_:)`.
 
