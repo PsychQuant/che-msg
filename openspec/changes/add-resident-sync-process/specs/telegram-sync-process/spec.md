@@ -197,7 +197,7 @@ The server's own Keychain source SHALL remain limited to the phone number and th
 
 ### Requirement: Messages name the sync process as the holder
 
-A message of the server or of `telegram-all` that says TDLib is in use SHALL say so when the holder is the sync process, and SHALL say that the sync process keeps TDLib until it is ended, instead of advising to wait for it.
+A message of the server or of `telegram-all` that says TDLib is in use SHALL say so when the holder is the sync process, and SHALL say that the sync process keeps TDLib until it is ended, instead of advising to wait for it. It SHALL name both ways to end it: `telegram-all sync uninstall` for an installed one, which launchd would start again after a signal, and a signal for one that was started by hand.
 
 #### Scenario: A command while the sync process holds TDLib
 
@@ -208,7 +208,7 @@ A message of the server or of `telegram-all` that says TDLib is in use SHALL say
 
 - **GIVEN** a sync process with PID 4242 that holds TDLib
 - **WHEN** `send_message` is called, and a `telegram-all` command is run
-- **THEN** both messages contain `the sync process (PID 4242)` and `telegram-all sync run`, and neither contains `idle timeout`
+- **THEN** both messages contain `the sync process (PID 4242)`, `telegram-all sync uninstall` and `telegram-all sync run`, and neither contains `idle timeout`
 
 ### Requirement: Two archive requests are handed to the sync process
 
@@ -314,7 +314,15 @@ Before the sync process closes TDLib, for whatever reason, it SHALL accept no ne
 
 ### Requirement: The sync process runs as a launchd user agent
 
-`telegram-all sync install` SHALL write a launchd user agent that runs `telegram-all sync run` at login and starts it again when it ends, and SHALL load it. The agent's property list SHALL name the `telegram-all` executable by its absolute path, SHALL give the process at least 40 seconds to end, and SHALL contain no credential and no environment variable. `telegram-all sync uninstall` SHALL unload the agent and remove its property list, and SHALL leave the TDLib database and the login unchanged. `telegram-all sync status` SHALL say whether the agent is installed and what the state file says, and SHALL open nothing.
+`telegram-all sync install` SHALL write a launchd user agent that runs `telegram-all sync run` at login and starts it again when it ends, and SHALL load it. The agent's property list SHALL name the `telegram-all` executable by its absolute path, SHALL give the process at least 40 seconds to end, SHALL send its standard error to a log file, because launchd drops it otherwise, and SHALL contain no credential and no environment variable.
+
+`telegram-all sync install` SHALL say which file it writes, what that file runs and that it loads it, before it does any of this. When an agent of its own is already loaded, it SHALL unload that one and wait until it has ended before it writes and loads the new one. When launchd does not load the agent, it SHALL remove the property list and fail with what launchd said.
+
+`telegram-all sync uninstall` SHALL say what it does, unload the agent, wait until it has ended, and only then remove its property list. It SHALL remove no other file, and SHALL leave the TDLib database and the login unchanged. When the agent does not end, it SHALL keep the property list and fail.
+
+Neither command SHALL touch a file at the place of the property list that `telegram-all sync install` did not write.
+
+`telegram-all sync status` SHALL say whether the agent is installed, whether launchd has it loaded, what the state file says, and which process holds TDLib. It SHALL open no database and SHALL change nothing.
 
 #### Scenario: Property list
 
@@ -327,6 +335,35 @@ Before the sync process closes TDLib, for whatever reason, it SHALL accept no ne
 - **WHEN** the property list is made
 - **THEN** its program arguments are `/opt/bin/telegram-all`, `sync`, `run`, it has no environment variables, its exit timeout is 40, and `env-hash` does not occur in it
 
+#### Scenario: Install
+
+- **WHEN** the user runs `telegram-all sync install` with a complete login
+- **THEN** the command says what it is about to do, writes the property list and loads it
+
+##### Example: what install does
+
+| Before | Steps, in this order |
+| --- | --- |
+| no agent | says the file and what it runs; writes the file; loads it |
+| an agent of an earlier install, loaded, that ends 3 seconds after it is told to | says so; unloads it; waits until launchd no longer has it; writes the file; loads it |
+| an agent of an earlier install that never ends | says so; unloads it; fails; the earlier file is unchanged |
+| no agent, and launchd refuses to load it with `Bootstrap failed: 5` | says so; writes the file; removes it again; fails with `Bootstrap failed: 5` |
+
+#### Scenario: Uninstall
+
+- **WHEN** the user runs `telegram-all sync uninstall`
+- **THEN** the agent is unloaded and its property list is removed, and nothing else
+
+##### Example: what uninstall does
+
+| Before | After |
+| --- | --- |
+| an installed and loaded agent | unloaded, then the file is removed; the other files of the directory are there |
+| a loaded agent whose file is gone | unloaded |
+| nothing installed | it says that nothing is installed, and succeeds |
+| a loaded agent that never ends | it fails, and the file is there |
+| a file of that name that runs another program | it fails, and the file and launchd are not touched |
+
 #### Scenario: Status
 
 - **WHEN** the user runs `telegram-all sync status`
@@ -337,6 +374,47 @@ Before the sync process closes TDLib, for whatever reason, it SHALL accept no ne
 | Agent | State file | Output says |
 | --- | --- | --- |
 | not installed | missing | not installed, no state file |
-| installed | `syncing`, heartbeat 3 s ago, `connectionStateReady` | installed, syncing, 3 s, connectionStateReady |
-| installed | `needs_login` | installed, a login is needed, and how to log in |
-| installed | `syncing`, heartbeat 400 s ago | installed, does not seem to run, 400 s |
+| installed, loaded | `syncing`, PID 4242, heartbeat 3 s ago, `connectionStateReady`; 4242 holds TDLib | installed, loaded, syncing, 3 s, connectionStateReady, and that the sync process (PID 4242) holds TDLib |
+| installed, not loaded | `needs_login` | installed, not loaded, a login is needed, and how to log in |
+| installed, loaded | `syncing`, heartbeat 400 s ago | installed, does not seem to run, 400 s |
+
+### Requirement: The agent is installed only when it can work
+
+`telegram-all sync install` SHALL refuse, SHALL say why, and SHALL write no property list and leave launchd as it is, when:
+
+- the path of its own executable, or the one it leads to through symbolic links, lies in a directory a build makes (`.build`, `DerivedData`) or in a directory for temporary files, because the file can disappear from there, or
+- the login is not complete.
+
+The login is complete when the API credentials are in the Keychain, which is where a process that launchd starts finds them, and TDLib is authorized. The command SHALL learn the latter from the state file while the sync process holds TDLib, and otherwise SHALL open TDLib itself, under the TDLib lock, without sending a phone number, a code or a password, and SHALL close it before it goes on. When another process holds TDLib, the command SHALL refuse and name it, because it cannot tell.
+
+#### Scenario: Install refuses
+
+- **WHEN** the user runs `telegram-all sync install` and the agent could not work
+- **THEN** the command fails with the reason, and no agent is written or loaded
+
+##### Example: when install refuses
+
+| Executable | Login | Result |
+| --- | --- | --- |
+| `/work/.build/release/telegram-all` | not looked at | refused: a build directory |
+| `/work/DerivedData/x/telegram-all` | not looked at | refused: a build directory |
+| `/work/bin/telegram-all`, a link into `/work/.build` | not looked at | refused: a build directory |
+| `/private/tmp/telegram-all` | not looked at | refused: a directory for temporary files |
+| `/opt/bin/telegram-all` | not complete | refused with the reason of the login check |
+| `/opt/bin/telegram-all` | complete | installed |
+
+#### Scenario: The login check
+
+- **WHEN** the login is checked
+- **THEN** TDLib is opened only when that is needed to tell, and nothing is sent that logs in
+
+##### Example: what the login check says
+
+| Keychain | TDLib | Result |
+| --- | --- | --- |
+| no `TELEGRAM_API_ID` | not opened | not complete: names `TELEGRAM_API_ID` |
+| both items | held by the sync process, whose state is `ready` | complete, and TDLib is not opened |
+| both items | held by another process, PID 4242 | cannot tell: names 4242 |
+| both items | free; authorized after the parameters | complete, and TDLib is closed |
+| both items | free; asks for a phone number | not complete: says `telegram-all auth-phone`; TDLib is closed |
+| both items | free; never answers | cannot tell; TDLib is closed |

@@ -128,8 +128,9 @@ public struct SyncStateFile: Sendable {
 /// stays after a crash. So it counts only while the TDLib lock is held by the process it names.
 public struct SyncHolder: Sendable {
     /// How the sync process releases TDLib, for messages that name it as the holder. It never does so on its own.
-    public static let releaseHint = "It keeps TDLib until it is ended. If the user wants to use this now, they can end "
-        + "telegram-all sync run (Control-C, or SIGTERM to its PID), try again, and start it again afterwards."
+    public static let releaseHint = "It keeps TDLib until it is ended. If the user wants to use this now, they can end it "
+        + "(telegram-all sync uninstall when it was installed with telegram-all sync install; Control-C or SIGTERM to its "
+        + "PID when telegram-all sync run was started by hand), try again, and start it again the same way afterwards."
 
     private let cacheDirectory: URL
 

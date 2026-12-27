@@ -187,6 +187,8 @@ final class SyncProcessRoutingTests: XCTestCase {
         for message in [try XCTUnwrap(sent["message"] as? String), command] {
             XCTAssertTrue(message.contains("the sync process (PID 4242)"), message)
             XCTAssertTrue(message.contains("telegram-all sync run"), message)
+            // launchd starts an installed one again after a signal.
+            XCTAssertTrue(message.contains("telegram-all sync uninstall"), message)
             XCTAssertFalse(message.contains("idle timeout"), message)
         }
 

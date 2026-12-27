@@ -4,8 +4,8 @@ import XCTest
 import TelegramAllLib
 @testable import telegram_all
 
-/// `telegram-all sync run` (PsychQuant/che-msg#62). No test runs the command itself, which would open the real
-/// TDLib: the parsing is looked at, and the end of the command with a fake TDLib in a private directory.
+/// `telegram-all sync` (PsychQuant/che-msg#62). No test runs one of its subcommands, which would open the real TDLib
+/// or ask launchd: the parsing is looked at, and the end of `sync run` with a fake TDLib in a private directory.
 final class SyncCommandTests: XCTestCase {
     private final class FakeTDLib: SyncClient {
         let closes: Bool
@@ -14,15 +14,29 @@ final class SyncCommandTests: XCTestCase {
         func close(timeout: TimeInterval) async -> Bool { closes }
     }
 
-    func testTheArgumentsOfSync() throws {
+    // spectra-scenario: telegram-all-cli / Help for sync / arguments of sync
+    func testTheArgumentsOfSync() async throws {
         XCTAssertTrue(try TelegramAll.parseAsRoot(["sync", "run"]) is TelegramAll.SyncRun)
+        XCTAssertTrue(try TelegramAll.parseAsRoot(["sync", "install"]) is TelegramAll.SyncInstall)
+        XCTAssertTrue(try TelegramAll.parseAsRoot(["sync", "uninstall"]) is TelegramAll.SyncUninstall)
+        XCTAssertTrue(try TelegramAll.parseAsRoot(["sync", "status"]) is TelegramAll.SyncStatus)
+        XCTAssertEqual(TelegramAll.Sync.configuration.subcommands.count, 4)
+        do {
+            var bare = try XCTUnwrap(TelegramAll.parseAsRoot(["sync"]) as? AsyncParsableCommand)
+            try await bare.run()
+            XCTFail("sync alone does nothing but print its help")
+        } catch {
+            XCTAssertEqual(TelegramAll.exitCode(for: error), .success)
+            let help = TelegramAll.fullMessage(for: error)
+            for name in ["run", "install", "uninstall", "status"] { XCTAssertTrue(help.contains("\n  \(name) "), help) }
+        }
         for (arguments, words) in [(["sync", "run", "--api-hash", "x"], "Unknown option '--api-hash'"),
+                                   (["sync", "install", "--api-hash", "x"], "Unknown option '--api-hash'"),
                                    (["sync", "start"], "Unexpected argument 'start'")] {
             XCTAssertThrowsError(try TelegramAll.parseAsRoot(arguments), "\(arguments)") {
                 XCTAssertTrue(TelegramAll.message(for: $0).contains(words), TelegramAll.message(for: $0))
             }
         }
-        XCTAssertTrue(TelegramAll.helpMessage(for: TelegramAll.Sync.self).contains("run"))
         XCTAssertTrue(TelegramAll.helpMessage().contains("sync"))
     }
 
