@@ -2,9 +2,11 @@
 
 ### Requirement: The sync process archives for the server
 
-While the sync process holds TDLib, as the `telegram-sync-process` capability defines, `archive_chat_to_markdown` and `download_message_media` SHALL check their arguments in the server as always and SHALL then be run by the sync process with its TDLib. The names, the parameters, the result and the errors SHALL be those the tools have when the server uses its own TDLib: the manifest has `source: "tdlib"`, media is downloaded, and `bookmark_safe` follows the same rules.
+While the sync process holds TDLib, as the `telegram-sync-process` capability defines, `archive_chat_to_markdown` and `download_message_media` SHALL check their arguments in the server as always and SHALL then be run by the sync process with its TDLib, through the socket the `telegram-sync-process` capability defines. The names, the parameters, the result and the errors SHALL be those the tools have when the server uses its own TDLib: the manifest has `source: "tdlib"`, media is downloaded, and `bookmark_safe` follows the same rules.
 
-When the sync process cannot be reached, or the connection ends without an answer, the tool SHALL return `isError: true` with a JSON object whose `type` is `sync_process_unavailable`, and SHALL NOT archive from the local cache instead: blocks from the cache are provisional, and the caller did not ask for them. The message SHALL say that a request that was already running can have written day files, and that running it again is safe.
+When the sync process did not take the request, the tool SHALL do what it does while any other process holds TDLib, and SHALL say why the sync process did not run it: `archive_chat_to_markdown` archives from the local cache and says it in the source note, and `download_message_media` returns the `tdlib_in_use` error and says it in the message. These are the cases, and only these: the last heartbeat is too old for the sync process to seem to run, in which case it is not asked; the socket is missing, does not accept a connection, belongs to a process of another user, or has a path that is too long; the request could not be sent; the sync process refused it.
+
+When the request was sent and the connection ends without an answer, the tool SHALL return `isError: true` with a JSON object whose `type` is `sync_process_unavailable`, and SHALL NOT archive from the local cache: the request can still be running or have written day files. The message SHALL say so, and that running it again is safe.
 
 #### Scenario: Archive through the sync process
 
@@ -18,13 +20,28 @@ When the sync process cannot be reached, or the connection ends without an answe
 | archive of chat 777 after 9000 | runs, 2 new messages | the manifest, `source: "tdlib"`, `new_messages: 2`, `bookmark_safe: true` |
 | media of message 5 in chat 777 | runs | the result with `path` and `size` |
 | archive with a relative `output_dir` | is not asked | the same refusal as without a sync process |
-| archive of chat 777 | holds the lock, does not answer | `sync_process_unavailable`, no day file written by the server |
+| archive of chat 777 | reports the TDLib error 429 | the same `tdlib_error` as without a sync process |
+| archive of chat 777 | takes the request and ends the connection | `sync_process_unavailable`, no day file written by the server |
+
+#### Scenario: The sync process does not take the request
+
+- **WHEN** one of the two tools is called while the sync process holds TDLib and does not take the request
+- **THEN** the tool does what it does while another process holds TDLib, and says why
+
+##### Example: archive and media without the sync process
+
+| Sync process | Archive | Media | Both name |
+| --- | --- | --- | --- |
+| no socket | from the local cache | `tdlib_in_use` | that its socket is not there |
+| a socket nobody serves | from the local cache | `tdlib_in_use` | that nothing answers at its socket |
+| a heartbeat 400 seconds old | from the local cache, not asked | `tdlib_in_use`, not asked | the 400 seconds |
+| refuses because it is ending | from the local cache | `tdlib_in_use` | the refusal |
 
 ## MODIFIED Requirements
 
 ### Requirement: Archive from the local cache
 
-While another process that is not the sync process holds TDLib, the tool SHALL read messages through the local reader, write day files under the same rules, download no media, count the media messages it archived in `media_pending_local_cache`, and return `source: "local-cache"` and `bookmark_safe: false` with `bookmark_unsafe_reason: "local-cache"`. Incoming senders SHALL be labelled `User <user_id>` because the local reader does not resolve names. Every block this call adds SHALL carry the provisional marker, because it lacks what the local reader cannot give (sender names, captions, the details of polls, stickers and locations, and those of messages of type `other`, such as a contact's name). A later call through TDLib that archives the same messages SHALL upgrade those blocks under the merge rule; such a call reaches them without a new argument because a local-cache call never advances the bookmark, and a call with an older `after_message_id` reaches blocks below a bookmark. Blocks written from the local cache by a version of the tool without the marker SHALL be kept unchanged, like any block that is not provisional. The tool's description and the README SHALL say that blocks written from the local cache are provisional until a call through TDLib replaces them. A message the local reader returns without a date SHALL NOT be written, because its day is unknown, and SHALL be counted in `undated_messages_skipped`; it is not lost, because such a run never advances the bookmark and a later TDLib run of the same range adds it.
+While another process holds TDLib and the sync process does not run the archive (see "The sync process archives for the server"), the tool SHALL read messages through the local reader, write day files under the same rules, download no media, count the media messages it archived in `media_pending_local_cache`, and return `source: "local-cache"` and `bookmark_safe: false` with `bookmark_unsafe_reason: "local-cache"`. Incoming senders SHALL be labelled `User <user_id>` because the local reader does not resolve names. Every block this call adds SHALL carry the provisional marker, because it lacks what the local reader cannot give (sender names, captions, the details of polls, stickers and locations, and those of messages of type `other`, such as a contact's name). A later call through TDLib that archives the same messages SHALL upgrade those blocks under the merge rule; such a call reaches them without a new argument because a local-cache call never advances the bookmark, and a call with an older `after_message_id` reaches blocks below a bookmark. Blocks written from the local cache by a version of the tool without the marker SHALL be kept unchanged, like any block that is not provisional. The tool's description and the README SHALL say that blocks written from the local cache are provisional until a call through TDLib replaces them. A message the local reader returns without a date SHALL NOT be written, because its day is unknown, and SHALL be counted in `undated_messages_skipped`; it is not lost, because such a run never advances the bookmark and a later TDLib run of the same range adds it.
 
 #### Scenario: Another session holds TDLib
 
@@ -49,7 +66,7 @@ While another process that is not the sync process holds TDLib, the tool SHALL r
 
 ### Requirement: Single message media download tool
 
-The server SHALL expose an MCP tool `download_message_media` with a required integer `chat_id`, a required integer `message_id` and a required absolute path `output_dir`. It SHALL save the message's media under `<output_dir>/<chat_id>/media/<message_id>/` using the media download rule and return a JSON object with `message_id`, `type`, `path` (the absolute path of the saved file) and `size`, without message text or caption. `output_dir` SHALL be refused, and the result SHALL have a `warning`, under the same conditions as for `archive_chat_to_markdown`. When the file already exists it SHALL return its path without downloading again. A message without a file this tool downloads (a file of one of the types `photo`, `video`, `document`, `audio`, `voice_note`, `video_note`, `animation` and `sticker`) SHALL produce `isError: true` and an error saying `message <message_id> is <name>, which has no media file this tool downloads`, where `<name>` is the message's `content_type` when it has one and its `type` otherwise, or `message <message_id> has no media file this tool downloads` when it has neither. The text SHALL NOT claim that the message has no file at all, because some contents of type `other` carry one (a game or a chat photo, for example). While another process that is not the sync process holds TDLib the tool SHALL return the `tdlib_in_use` error.
+The server SHALL expose an MCP tool `download_message_media` with a required integer `chat_id`, a required integer `message_id` and a required absolute path `output_dir`. It SHALL save the message's media under `<output_dir>/<chat_id>/media/<message_id>/` using the media download rule and return a JSON object with `message_id`, `type`, `path` (the absolute path of the saved file) and `size`, without message text or caption. `output_dir` SHALL be refused, and the result SHALL have a `warning`, under the same conditions as for `archive_chat_to_markdown`. When the file already exists it SHALL return its path without downloading again. A message without a file this tool downloads (a file of one of the types `photo`, `video`, `document`, `audio`, `voice_note`, `video_note`, `animation` and `sticker`) SHALL produce `isError: true` and an error saying `message <message_id> is <name>, which has no media file this tool downloads`, where `<name>` is the message's `content_type` when it has one and its `type` otherwise, or `message <message_id> has no media file this tool downloads` when it has neither. The text SHALL NOT claim that the message has no file at all, because some contents of type `other` carry one (a game or a chat photo, for example). While another process holds TDLib and the sync process does not run the download (see "The sync process archives for the server") the tool SHALL return the `tdlib_in_use` error.
 
 #### Scenario: Viewing one photo
 

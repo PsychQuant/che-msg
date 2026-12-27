@@ -212,23 +212,46 @@ A message of the server or of `telegram-all` that says TDLib is in use SHALL say
 
 ### Requirement: Two archive requests are handed to the sync process
 
-While the sync process holds TDLib, it SHALL serve a Unix domain socket in the directory of the state file, with the permissions 0600. For each connection it SHALL check with the operating system that the peer has its own user ID, and SHALL close the connection without reading from it otherwise. The socket SHALL accept exactly two kinds of request, both with typed fields: an archive request, with the parameters of `archive_chat_to_markdown`, and a media request, with those of `download_message_media`. Any other kind SHALL be answered with an error and SHALL have no effect; there is no request that names a tool.
+While the sync process holds an authorized TDLib, it SHALL serve the Unix domain socket `relay.sock` in the directory `che-telegram-all-mcp.sync` next to the state file. The directory SHALL belong to the user, have the permissions 0700 and no access list entries, and not be reached through a symbolic link of that name; the socket SHALL have the permissions 0600 before it accepts a connection. A path longer than the 103 bytes a Unix domain socket address can hold SHALL NOT be cut short. When the socket cannot be made, the sync process SHALL say why on standard error, go on without it, and try again at each heartbeat.
 
-The sync process SHALL run a request with its own TDLib, under the rules of the `telegram-chat-archive` capability, and SHALL answer with the tool's own result or error. A request SHALL NOT be cut off because it takes long. While a request runs, heartbeats SHALL go on. On SIGTERM or SIGINT the sync process SHALL accept no new request, and SHALL close TDLib only when the running requests have ended or 30 seconds have passed.
+For each connection the sync process SHALL ask the operating system for the user ID of the peer, and SHALL close the connection without reading from it when that is not its own. A connection carries one request and one answer, each one line of JSON. The socket SHALL accept exactly two kinds of request, both with typed fields: `archive`, with the parameters of `archive_chat_to_markdown`, and `media`, with those of `download_message_media`. Anything else SHALL be refused and SHALL have no effect; there is no request that names a tool.
+
+Before it runs a request, the sync process SHALL check it again under the rules the tools have for their parameters, including where `output_dir` may be, and SHALL answer a violation with the message the tool gives. It SHALL run a request with its own TDLib, under the rules of the `telegram-chat-archive` capability, and SHALL answer with the tool's own result or error. Requests SHALL be run one after the other, in the order in which they were made. A request SHALL NOT be cut off because it takes long, and heartbeats SHALL go on while it runs. When the client goes away, the request SHALL still run to its end, and only the answer is dropped.
+
+Before the sync process closes TDLib, for whatever reason, it SHALL accept no new request, SHALL refuse those that have not started, and SHALL give the one that runs up to 5 seconds to end. The request that runs longer ends with TDLib; its day files are complete ones, because each is replaced in one step.
 
 #### Scenario: A request of another kind
 
 - **WHEN** the socket receives something other than the two requests
-- **THEN** it answers with an error and nothing is sent to Telegram
+- **THEN** it answers with a refusal and nothing is run
 
 ##### Example: what the socket accepts
 
 | Request | Answer |
 | --- | --- |
-| archive, chat 777, output directory, bookmark 9000 | the manifest, with `source: "tdlib"` |
+| archive, chat 777, output directory, bookmark 9000 | the manifest |
 | media, chat 777, message 5, output directory | the media result |
-| a request that names `send_message` | an error that says the kind is unknown |
-| not JSON | an error that says the request cannot be read |
+| a request of the kind `send_message` | a refusal that says the kind is unknown |
+| an archive request without a chat | a refusal that says the request cannot be read |
+| not JSON | a refusal that says the request cannot be read |
+
+#### Scenario: Parameters checked again
+
+- **WHEN** a request that did not come from the server breaks a rule for the parameters
+- **THEN** the sync process answers with the tool's message and writes nothing
+
+##### Example: parameters the sync process refuses itself
+
+| Request | The error names |
+| --- | --- |
+| archive with the relative output directory `out` | `output_dir must be an absolute path` |
+| media with an output directory inside `.claude` | `.claude directory` |
+| archive with a link to a `.claude` directory as the chat's directory | `.claude directory` |
+| archive with the bookmark -1 | `after_message_id` |
+| archive with the offset `+8` | `utc_offset` |
+| archive with the media limit -1 | `max_media_bytes` |
+| archive with the message id 0 to retry | `retry_media_message_ids` |
+| media with the message id 0 | `message_id` |
 
 #### Scenario: A peer with another user ID
 
@@ -241,6 +264,20 @@ The sync process SHALL run a request with its own TDLib, under the rules of the 
 - **WHEN** the peer sends an archive request
 - **THEN** it gets no answer and no archive runs
 
+#### Scenario: The place of the socket
+
+- **WHEN** the sync process serves its socket
+- **THEN** only the user can reach it
+
+##### Example: permissions, links and long paths
+
+| What is there | Result |
+| --- | --- |
+| nothing | the directory with 0700, the socket with 0600 |
+| a directory with 0755 and the socket of a process that crashed | the same, and the new socket answers |
+| a symbolic link with the directory's name | no socket, the reason on standard error |
+| a cache directory whose path makes the socket's longer than 103 bytes | no socket, the reason on standard error |
+
 #### Scenario: A long archive
 
 - **WHEN** an archive request runs longer than several heartbeats
@@ -251,6 +288,29 @@ The sync process SHALL run a request with its own TDLib, under the rules of the 
 - **GIVEN** an archive that takes 90 seconds of the injected clock
 - **WHEN** the server hands it over
 - **THEN** the server returns the manifest, and the state file was written at least 9 times in between
+
+#### Scenario: Two requests and a client that goes away
+
+- **WHEN** a second request arrives while one runs, or a client closes its connection before the answer
+- **THEN** no two requests run at the same time, and none is stopped halfway
+
+##### Example: the first client leaves
+
+- **GIVEN** a running archive of chat 777 and a waiting archive of chat 888
+- **WHEN** the first client closes its connection and the first archive then ends
+- **THEN** the first archive has run to its end, the second starts only after that, and its client gets its manifest
+
+#### Scenario: The sync process ends while it archives
+
+- **WHEN** the sync process is told to end while one request runs and another waits
+- **THEN** the waiting one is refused, and TDLib is closed once the running one has ended or 5 seconds have passed
+
+##### Example: an archive that ends in time and one that does not
+
+| The running archive | TDLib is closed | The running one's client gets | The waiting one's client gets |
+| --- | --- | --- | --- |
+| ends 2 seconds later | after it has ended | the manifest | a refusal |
+| never ends | 5 seconds later | no answer | a refusal |
 
 ### Requirement: The sync process runs as a launchd user agent
 

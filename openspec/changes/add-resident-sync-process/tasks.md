@@ -32,8 +32,8 @@
 
 ## 6. 轉交
 
-- [ ] 6.1 Two archive requests are handed to the sync process：socket 0600、peer uid 檢查、只接受兩種請求、長時間的歸檔不中斷、心跳照走；照 design 的「只轉交兩種有型別的請求」；用 fake archiver 測試三個 Example
-- [ ] 6.2 The sync process archives for the server，連同 Tool routing while TDLib is held by another process、Archive from the local cache 與 Single message media download tool 的改動：server 檢查引數後交給同步程序；連不上時回 `sync_process_unavailable`；測試 Example 的每一列與路由表的每一格
+- [ ] 6.1 Two archive requests are handed to the sync process：socket 0600 放在 0700 目錄、peer uid 檢查、只接受兩種請求、執行前再檢查一次參數、依序執行、長時間的歸檔不中斷、心跳照走；照 design 的「只轉交兩種有型別的請求」；以 `swift test --filter SyncRelayTests` 與 `SyncProcessRelayTests` 用 fake archiver 與暫存目錄裡真的 socket 驗證七個 Example
+- [ ] 6.2 The sync process archives for the server，連同 Tool routing while TDLib is held by another process、Archive from the local cache 與 Single message media download tool 的改動：server 檢查引數後交給同步程序；沒有被接手時照其他程序持有 TDLib 的做法並說明原因，送出後斷線時回 `sync_process_unavailable`；以 `swift test --filter SyncProcessArchiveToolTests` 驗證兩個 Example 的每一列
 
 ## 7. 歸檔 skill
 
