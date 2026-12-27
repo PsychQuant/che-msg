@@ -90,6 +90,23 @@ struct ArchiveEmptyThreadTests {
         #expect(try Set(BudgetedArchive.archived(output)).isSuperset(of: later.posts[4].replies.map(\.ts)))
     }
 
+    // spectra-scenario: slack-chat-archive / An empty thread gets its reply later / the newer reply is deleted before it was read
+    @Test("spec: a thread asked for again under a newer latest_reply, in a call stopped there, is asked for again also when latest_reply goes back")
+    func latestReplyGoesBack() async throws {
+        let output = try await Self.archived()
+        defer { output.remove() }
+        let server = try await RunningServer()
+        _ = await server.archive(stoppedAt: 20, into: output, Self.answer(withoutRepliesOf: Self.empty))
+        var newer = Self.conversation
+        newer.posts[0].replies.append(.init(ts: "1793502290.000100", user: "U03", text: "r"))
+        let stopped = await server.archive(stoppedAt: 2, into: output, newer.answer)
+        #expect(stopped.threads == [Self.parents[0]])
+
+        let third = await server.archive(into: output, Self.answer(withoutRepliesOf: []))
+
+        #expect(third.threads == [Self.parents[0]] + Self.parents.dropFirst(18))
+    }
+
     // spectra-scenario: slack-chat-archive / An empty thread gets its reply later / a restarted server
     @Test("spec: a restarted server asks for every such thread again")
     func restart() async throws {
@@ -126,6 +143,24 @@ struct ArchiveEmptyThreadTests {
         // Not for good: no bookmark moved, so a longer window still finds it.
         let longer = await server.archive(["thread_lookback_days": .int(60)], into: output, slack)
         #expect(longer.threads == Self.parents)
+        #expect(try Set(BudgetedArchive.archived(output)) == Self.conversation.allTS)
+    }
+
+    // spectra-scenario: slack-chat-archive / An empty thread leaves the lookback window while calls fail / the next call already looks further back
+    @Test("spec: a call that looks further back while the empty answers are still remembered leaves those threads to the next one")
+    func looksFurtherBackAtOnce() async throws {
+        let output = try await Self.archived()
+        defer { output.remove() }
+        var server = try await RunningServer()
+        _ = await server.archive(stoppedAt: 20, into: output, Self.answer(withoutRepliesOf: Self.empty))
+        server.handler = ArchiveManifestTests.at(ArchiveManifestTests.firstRun + 31 * 86_400, server.handler)
+        let slack = Self.answer(withoutRepliesOf: [])
+
+        let first = await server.archive(["thread_lookback_days": .int(60)], into: output, slack)
+        let second = await server.archive(["thread_lookback_days": .int(60)], into: output, slack)
+
+        #expect(first.complete && first.threads == Array(Self.parents.dropFirst(18)))
+        #expect(second.threads == Array(Self.parents.prefix(18)))
         #expect(try Set(BudgetedArchive.archived(output)) == Self.conversation.allTS)
     }
 }

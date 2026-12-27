@@ -65,6 +65,71 @@ struct ArchiveRememberedNamesTests {
         #expect(try !output.read(Self.dayFile).contains("@U1"))
     }
 
+    /// The second message is stopped while the first one, whose names came
+    /// from two calls, waits to be written with it.
+    // spectra-scenario: slack-chat-archive / Calls stopped at one message after another / two messages and calls cancelled at request 4
+    @Test("spec: a message finished by one call is written with the names of the call before, also when this one is stopped at the message after it")
+    func twoMessagesInARow() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: [
+            .init(ts: "1793502240.000100", user: "U02", text: Self.mentions(100..<102)),
+            .init(ts: "1793502180.000100", user: "U03", text: Self.mentions(200..<201)),
+        ])
+        let server = try await RunningServer()
+
+        let outcomes = await server.untilComplete(stoppedAt: 4, into: output, conversation.answer)
+
+        #expect(outcomes.map(\.lookedUp) == [["U02", "U100", "U101"], ["U101", "U03", "U200"], ["U200"], []])
+        #expect(try output.read(Self.dayFile).components(separatedBy: "\n")
+            .filter { $0.hasPrefix("**") || $0.hasPrefix("@") }
+            == ["**11:03 Name U03**：", "@Name U200", "**11:04 Name U02**：", "@Name U100 @Name U101"])
+    }
+
+    // spectra-scenario: slack-chat-archive / A later day file cannot be written / the message before it is written, the one after it is not
+    @Test("spec: the names are dropped once their message is in its day file, also when the call then fails at the next day's file")
+    func laterDayFileFails() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let stopped = Conversation.Post(ts: "1793412300.000100", user: "U04", text: Self.mentions(100..<103))
+        let conversation = Conversation(posts: [.init(ts: "1793498700.000100"), stopped])
+        let nextDay = output.url.appendingPathComponent(Self.dayFile)
+        let server = try await RunningServer()
+
+        _ = await server.archive(stoppedAt: 4, into: output, Conversation(posts: [stopped]).answer)
+        let failed = await server.archive(into: output) { call in
+            try? FileManager.default.createDirectory(at: nextDay, withIntermediateDirectories: true)
+            return conversation.answer(call)
+        }
+        #expect(failed.result.isError == true && failed.lookedUp == ["U02", "U101", "U102"])
+        #expect(try output.read("T01/C01/2026-10-31.md").contains("@Name U100 @Name U101 @Name U102"))
+        try FileManager.default.removeItem(at: nextDay)
+        let third = await server.archive(into: output, conversation.answer)
+
+        #expect(third.complete && third.lookedUp == ["U02", "U04", "U100", "U101", "U102"])
+    }
+
+    /// The first reply's sender is known from the stopped call, so the
+    /// budget keeps nothing free for a lookup of that user.
+    @Test("a mention of a user whose name is remembered for another reply counts as a mention, not as a sender still to look up")
+    func rememberedSenderMentionedLater() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let conversation = Conversation(posts: [.init(ts: "1793498700.000100", replies: [
+            .init(ts: "1793498701.000100", user: "U03", text: "<@U05>"),
+            .init(ts: "1793498702.000100", user: "U04", text: Self.mentions(1000..<2100) + " <@U03>"),
+        ])])
+        var server = try await RunningServer()
+        _ = await server.archive(stoppedAt: 5, into: output, conversation.answer)
+        server.handler.archiveRequestBudget = 1
+
+        let second = await server.archive(into: output, conversation.answer)
+
+        #expect(second.lookedUp.contains("U04") && !second.lookedUp.contains("U03"))
+        let file = try output.read(Self.dayFile)
+        #expect(file.contains(" Name U03**") && file.contains(" @U03"))
+    }
+
     /// A rate limit the client gives up on ends the call with a result that
     /// is not an error; its names are remembered all the same.
     @Test("a call stopped by a rate limit or a network error is gone on with the same way",
@@ -171,6 +236,25 @@ struct ArchiveRememberedNamesTests {
         try await server.handler.store.saveWorkspaces([Fake.alpha])
         let second = await server.archive(into: output, Self.twentyMentions.answer)
 
+        #expect(second.lookedUp == ["U02"] + (100..<120).map { "U\($0)" })
+    }
+
+    // spectra-scenario: slack-chat-archive / The workspace is removed while an archive runs / removed and imported again during a call that is cancelled
+    @Test("spec: a call that started before its workspace was found removed leaves nothing for the calls after")
+    func removedDuringACall() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let server = try await RunningServer()
+        let handler = server.handler
+
+        let first = await server.archive(stoppedAt: 12, meanwhile: {
+            try? await handler.store.saveWorkspaces([Fake.beta])
+            _ = await handler.callTool(name: "list_workspaces", arguments: nil)
+            try? await handler.store.saveWorkspaces([Fake.alpha])
+        }, into: output, Self.twentyMentions.answer)
+        let second = await server.archive(into: output, Self.twentyMentions.answer)
+
+        #expect(first.result.isError == true && first.lookedUp.count == 11)
         #expect(second.lookedUp == ["U02"] + (100..<120).map { "U\($0)" })
     }
 

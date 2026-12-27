@@ -12,10 +12,17 @@ struct RunningServer {
     private final class Slack: SlackTransport, @unchecked Sendable {
         private let lock = NSLock()
         private var inner = MethodTransport([:])
+        private var before: (request: Int?, run: @Sendable () async -> Void) = (nil, {})
 
-        func use(_ transport: MethodTransport) { lock.withLock { inner = transport } }
+        /// `run` runs before `transport` gets its request of that number.
+        func use(_ transport: MethodTransport, before request: Int?, _ run: @escaping @Sendable () async -> Void) {
+            lock.withLock { (inner, before) = (transport, (request, run)) }
+        }
+
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            try await lock.withLock { inner }.send(request)
+            let (inner, before) = lock.withLock { (inner, before) }
+            if inner.calls.count + 1 == before.request { await before.run() }
+            return try await inner.send(request)
         }
     }
 
@@ -34,8 +41,9 @@ struct RunningServer {
 
     /// One archive call. With `limit`, its request of that number ends with
     /// `failure`; by default the call's task is cancelled there, as a client
-    /// with a fixed time limit cancels it.
+    /// with a fixed time limit cancels it. `meanwhile` runs just before.
     func archive(stoppedAt limit: Int? = nil, by failure: ScriptedAnswer = .fail(CancellationError()),
+                 meanwhile: @escaping @Sendable () async -> Void = {},
                  _ arguments: [String: Value] = [:], into output: TemporaryDirectory,
                  _ respond: @escaping MethodTransport.Responder) async -> ArchiveCallOutcome {
         let counter = ArchiveSavedProgressTests.CallCounter()
@@ -46,7 +54,7 @@ struct RunningServer {
             }
             return failure
         }
-        slack.use(transport)
+        slack.use(transport, before: limit, meanwhile)
         let handler = handler
         let merged = ArchiveManifestTests.lookback30.merging(arguments) { $1 }
         let result = await Task { await ArchiveToolTests.archive(handler, into: output, merged) }.value

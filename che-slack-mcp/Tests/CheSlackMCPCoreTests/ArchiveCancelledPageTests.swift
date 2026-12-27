@@ -121,8 +121,9 @@ struct ArchiveCancelledPageTests {
         let archived = try BudgetedArchive.archived(output)
         #expect(archived.count == 5 && Set(archived) == conversation.allTS)
         let tool = try #require(SlackToolHandler.tools.first { $0.name == ArchiveToolTests.tool })
-        #expect(tool.description?.contains("Calls always cancelled before they find one more name, or each made to a "
-                                           + "server just started, keep nothing more.") == true)
+        #expect(tool.description?.contains("Calls always cancelled among the lookups of one message get no further "
+                                           + "when none of them finds another name, or when each goes to a server just "
+                                           + "started.") == true)
     }
 
     enum Shape: String, CaseIterable, CustomTestStringConvertible {
