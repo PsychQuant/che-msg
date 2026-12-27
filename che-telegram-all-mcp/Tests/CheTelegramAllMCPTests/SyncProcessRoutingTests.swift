@@ -112,7 +112,7 @@ final class SyncProcessRoutingTests: XCTestCase {
                 reported: "ready", stalled: true, running: true, tool: "logout"),
             Row(state: state(status: .needsLogin, authorization: "waitingForPhoneNumber", connection: nil),
                 reported: "waitingForPhoneNumber", stalled: false, running: true, tool: "auth_run"),
-            Row(state: state(status: .waiting, authorization: nil, connection: nil),
+            Row(state: state(status: .stopped, authorization: nil, connection: nil),
                 reported: "waitingForParameters", stalled: false, running: true, tool: "auth_status"),
             Row(state: state(age: 400), reported: "ready", stalled: false, running: false, tool: "auth_status"),
         ]

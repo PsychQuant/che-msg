@@ -6,9 +6,7 @@ public struct SyncProcessState: Codable, Equatable, Sendable {
     public enum Status: String, Codable, Sendable {
         /// It holds TDLib and keeps the database up to date.
         case syncing
-        /// Another process holds TDLib; it opened nothing and tries again.
-        case waiting
-        /// TDLib is not logged in, or could not be opened; it released TDLib and tries again later.
+        /// TDLib is not logged in, or could not be opened; it releases TDLib and tries again later.
         case needsLogin = "needs_login"
         case stopped
     }
@@ -74,9 +72,12 @@ public struct SyncProcessState: Codable, Equatable, Sendable {
         try fields.encode(heartbeatAt, forKey: .heartbeatAt)
     }
 
-    /// Whole seconds since the heartbeat; 0 for one dated later than `now`.
+    /// Whole seconds since the heartbeat; 0 for one dated a little later than `now`. No process writes one that is
+    /// further ahead than `staleAfterSeconds` or too far back to count, so such a value is as old as can be.
     public func heartbeatAge(now: Date) -> Int {
-        Int(max(0, now.timeIntervalSince1970.rounded(.down) - Double(heartbeatAt)))
+        let age = now.timeIntervalSince1970.rounded(.down) - Double(heartbeatAt)
+        guard age >= -Double(Self.staleAfterSeconds) else { return .max }
+        return Int(exactly: max(0, age)) ?? .max
     }
 
     public func seemsToRun(now: Date) -> Bool {
@@ -84,7 +85,8 @@ public struct SyncProcessState: Codable, Equatable, Sendable {
     }
 }
 
-/// The state file: one JSON object next to the TDLib lock's owner file, readable only by the user.
+/// The state file: one JSON object next to the TDLib lock's owner file, readable only by the user. Only the process
+/// that holds the lock writes it, so nobody replaces the record of the one that does.
 public struct SyncStateFile: Sendable {
     public let url: URL
 

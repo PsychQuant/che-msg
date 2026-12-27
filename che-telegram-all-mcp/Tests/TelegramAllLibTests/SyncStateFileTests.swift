@@ -36,7 +36,7 @@ final class SyncStateFileTests: XCTestCase {
 
     /// A field without a value is there as null, so that a reader can tell it from a field it does not know.
     func testValuesThatAreNotKnownAreNull() throws {
-        let state = SyncFixture.state(status: .waiting, authorizationState: nil, connectionState: nil, userVersion: nil)
+        let state = SyncFixture.state(status: .stopped, authorizationState: nil, connectionState: nil, userVersion: nil)
         try file.write(state)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? [String: Any])
         XCTAssertEqual(object.count, 10)
@@ -62,7 +62,8 @@ final class SyncStateFileTests: XCTestCase {
     // spectra-scenario: telegram-sync-process / Heartbeat too old / the age of a heartbeat
     func testTheAgeOfAHeartbeat() {
         for (heartbeat, now, age, runs) in [(1000, 1000, 0, true), (1000, 1060, 60, true),
-                                            (1000, 1061, 61, false), (1000, 990, 0, true)] {
+                                            (1000, 1061, 61, false), (1000, 990, 0, true), (1000, 940, 0, true),
+                                            (1000, 939, .max, false), (.min, 1000, .max, false), (.max, 1000, .max, false)] {
             let state = SyncFixture.state(heartbeatAt: Int64(heartbeat))
             let date = Date(timeIntervalSince1970: TimeInterval(now))
             XCTAssertEqual(state.heartbeatAge(now: date), age, "\(heartbeat) at \(now)")

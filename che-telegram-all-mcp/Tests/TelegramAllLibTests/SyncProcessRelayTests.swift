@@ -17,6 +17,7 @@ final class SyncProcessRelayTests: XCTestCase {
         let client = FakeTDLib()
         var uptime: TimeInterval = 0
         var log: [String] = []
+        private(set) var process: SyncProcess<FakeTDLib>?
         /// When the state file was written while an archive ran, by its heartbeat.
         var beatsDuringArchives: Set<Int64> = []
         /// Runs when the process goes to sleep, before the time passes.
@@ -40,6 +41,7 @@ final class SyncProcessRelayTests: XCTestCase {
                                       tdlib: (version: "1.8.60", commit: "cb863c16"), syncState: TDLibSyncState(),
                                       userVersion: { 14 }, clock: clock, log: { self.log.append($0) },
                                       archive: { [backend] in try await backend.run($1) }, open: { self.client })
+            self.process = process
             return Task { await process.run() }
         }
 
@@ -84,19 +86,20 @@ final class SyncProcessRelayTests: XCTestCase {
             world.client.onClose = {
                 closedAt = world.uptime
                 finishedAtClose = world.backend.finished
-                // As TDLib does: what still runs ends with an error, here once the process would be gone.
                 XCTAssertFalse(world.socketIsThere, "nobody can hand over a request any more")
+                XCTAssertFalse(SyncFixture.lockIsFree(in: world.cache))
             }
             world.onSleep = { world in
                 guard let ended = endedAt else {
                     running = world.ask(777)
                     try await eventually { world.backend.started == [777] }
                     waiting = world.ask(888)
-                    try await Task.sleep(nanoseconds: 50_000_000)
+                    try await eventually { world.process?.waitingRequests == 1 }
                     endedAt = world.uptime + 10
                     withUnsafeCurrentTask { $0?.cancel() }
                     return
                 }
+                if closedAt != nil { try await eventually { world.backend.ended == [777] } }
                 if endsInTime, world.uptime >= ended + 2, world.backend.finished.isEmpty {
                     world.backend.release(777)
                     _ = await running?.value
@@ -115,10 +118,70 @@ final class SyncProcessRelayTests: XCTestCase {
             } else {
                 XCTAssertEqual(at - ended, 5, accuracy: 0.2)
                 XCTAssertEqual(finishedAtClose, [])
-                world.backend.release(777)   // the process would be gone by now
-                _ = await running?.value
+                let outcome = await running?.value
+                XCTAssertEqual(outcome, .lost, "its client does not wait for ever")
+                XCTAssertEqual(world.backend.finished, [], "it was cancelled")
+                XCTAssertEqual(world.backend.ended, [777])
             }
+            XCTAssertTrue(SyncFixture.lockIsFree(in: world.cache))
         }
+    }
+
+    // spectra-scenario: telegram-sync-process / TDLib cannot be given up / a request that does not end when it is cancelled
+    func testARequestThatDoesNotEndKeepsTheLockAndEndsTheProcess() async throws {
+        for isTold in [true, false] {
+            let world = try world()
+            world.backend.ignoresCancellation = true
+            world.backend.hold(777)
+            var running: Task<SyncRelayClient.Outcome, Never>?
+            var closedAt: TimeInterval?
+            world.client.onClose = { closedAt = world.uptime }
+            world.onSleep = { world in
+                guard running == nil else { return }
+                running = world.ask(777)
+                try await eventually { world.backend.started == [777] }
+                if isTold { withUnsafeCurrentTask { $0?.cancel() } } else { world.client.state = .waitingForPhoneNumber }
+            }
+            let closed = await world.start().value
+            XCTAssertFalse(closed)
+            XCTAssertEqual(world.uptime - (try XCTUnwrap(closedAt)), 2, accuracy: 0.2)
+            let outcome = await running?.value
+            XCTAssertEqual(outcome, .lost)
+            XCTAssertFalse(SyncFixture.lockIsFree(in: world.cache), "the request could still write files")
+            XCTAssertEqual(SyncStateFile(cacheDirectory: world.cache).read()?.status, .stopped)
+            XCTAssertTrue(world.log.contains { $0.contains("did not end") }, "\(world.log)")
+            world.backend.release(777)
+            try await eventually { world.backend.ended == [777] }
+        }
+    }
+
+    // spectra-scenario: telegram-sync-process / TDLib stops being authorized while requests are there / TDLib that closes for 3 seconds
+    func testNoRequestIsTakenOnceTDLibIsNoLongerAuthorized() async throws {
+        let world = try world()
+        world.backend.hold(777)
+        var running: Task<SyncRelayClient.Outcome, Never>?, waiting: Task<SyncRelayClient.Outcome, Never>?
+        world.onSleep = { world in
+            if running == nil {
+                running = world.ask(777)
+                try await eventually { world.backend.started == [777] }
+                waiting = world.ask(888)
+                try await eventually { world.process?.waitingRequests == 1 }
+                world.client.state = .closing
+            } else if world.client.state == .closing {
+                XCTAssertFalse(world.socketIsThere, "at \(world.uptime)")
+                XCTAssertEqual(world.process?.waitingRequests, 0)
+                if world.uptime >= 13 {
+                    world.client.state = .closed
+                    world.backend.release(777)
+                    try await eventually { world.backend.ended == [777] }
+                }
+            } else { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        let closed = await world.start().value
+        XCTAssertTrue(closed)
+        let refused = await waiting?.value, answered = await running?.value
+        XCTAssertEqual(refused, .notTaken("it refused the request: the sync process is releasing TDLib"))
+        XCTAssertEqual(answered, .answered(.result("archive 777")))
     }
 
     /// Without a login there is nothing to archive with, and a session has to be able to log in.

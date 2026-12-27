@@ -18,7 +18,7 @@ public struct SyncClock: Sendable {
 
     public init(date: @escaping @Sendable () -> Date = { Date() },
                 uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-                sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
+                sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64(max(0, $0) * 1_000_000_000)) }) {
         self.date = date
         self.uptime = uptime
         self.sleep = sleep
@@ -39,9 +39,11 @@ public final class SyncProcess<Client: SyncClient> {
     static var settleTimeout: TimeInterval { 60 }
     /// How long TDLib stays closed while a login is needed, so that a session or a command can log in.
     static var loginRetry: TimeInterval { 300 }
-    /// How long the request that runs may go on before TDLib is closed. Closing takes up to 30 seconds more, and
-    /// launchd ends the process 40 seconds after it has asked it to end.
+    /// How long the request that runs may go on before it is cancelled and TDLib is closed.
     static var requestGrace: TimeInterval { 5 }
+    /// How long a cancelled request gets to end once TDLib has closed. With the 30 seconds a close may take, this
+    /// and `requestGrace` stay below the 40 after which launchd kills a process it has asked to end.
+    static var requestEnd: TimeInterval { 2 }
 
     private let lifecycle: TDLibLifecycle<Client>
     private let cacheDirectory: URL
@@ -81,39 +83,47 @@ public final class SyncProcess<Client: SyncClient> {
         self.archive = archive
     }
 
-    /// Runs until the task is cancelled, then closes TDLib. Returns whether TDLib has closed; when it has not,
-    /// the lock is held until the process is gone.
+    /// Requests that wait behind the one that runs.
+    var waitingRequests: Int { relay?.waitingCount ?? 0 }
+
+    /// Runs until the task is cancelled, then closes TDLib and returns true. Returns false as soon as TDLib cannot
+    /// be given up: the lock is then held until the process is gone, so the process has to end.
     public func run() async -> Bool {
-        while !Task.isCancelled { await round() }
-        await release()
-        let closed = await !lifecycle.isOpen
-        write(.stopped, authorization: nil)
-        say("status", closed ? "stopped" : "stopping although TDLib has not closed")
-        return closed
+        while !Task.isCancelled {
+            guard await round() else { return false }
+        }
+        guard await release(.stopped, authorization: nil) else { return false }
+        say("status", "stopped")
+        return true
     }
 
-    private func round() async {
+    /// One step of the loop; false when TDLib had to be released and could not be.
+    private func round() async -> Bool {
         let client: Client
         do {
-            client = try await lifecycle.client()
+            nonisolated(unsafe) let process = self
+            client = try await lifecycle.client { process.write(.needsLogin, authorization: .waitingForParameters) }
         } catch TDLibLifecycle<Client>.AccessError.heldByAnotherProcess(let holder) {
             say("status", "TDLib is in use by \(holder.map { "process \($0)" } ?? "another process"); "
                 + "trying again every \(Int(Self.beat)) s")
-            write(.waiting, authorization: nil)
             await clock.sleep(Self.beat)
-            return
+            return true
         } catch {
             say("status", "TDLib was not opened: \(error.localizedDescription); trying again every \(Int(Self.loginRetry)) s")
-            await waitForLogin(.waitingForParameters)
-            return
+            await clock.sleep(Self.loginRetry)
+            return true
         }
         let state = await settled(client)
-        if Task.isCancelled { return }
+        if Task.isCancelled { return true }
         guard state == .ready else {
             say("status", "TDLib is not logged in (\(state.rawValue)); it is released for a login (auth_run in a Claude "
                 + "Code session, or telegram-all auth-phone) and opened again every \(Int(Self.loginRetry)) s")
-            await waitForLogin(state)
-            return
+            userVersion = nil
+            userVersionIsRead = false
+            write(.needsLogin, authorization: state)
+            guard await release(.needsLogin, authorization: state) else { return false }
+            await clock.sleep(Self.loginRetry)
+            return true
         }
         if !userVersionIsRead {
             userVersion = readUserVersion()
@@ -123,15 +133,17 @@ public final class SyncProcess<Client: SyncClient> {
         serve(client)
         write(.syncing, authorization: state)
         await clock.sleep(Self.beat)
+        return true
     }
 
     /// The authorization state once TDLib has got past the states that end without anybody's help, or the one it
-    /// has after `settleTimeout`.
+    /// has after `settleTimeout`. Any state but ready ends the taking of requests at once.
     private func settled(_ client: Client) async -> TDLibClient.AuthState {
         let start = clock.uptime()
         var nextBeat = start
         while true {
             let state: TDLibClient.AuthState = client.getAuthState()
+            if state != .ready { relay?.stopAccepting() }
             let now = clock.uptime()
             guard state == .waitingForParameters || state == .closing, now - start < Self.settleTimeout,
                   !Task.isCancelled else { return state }
@@ -140,19 +152,6 @@ public final class SyncProcess<Client: SyncClient> {
                 nextBeat = now + Self.beat
             }
             await clock.sleep(0.1)
-        }
-    }
-
-    /// Closes TDLib, releases the lock and waits `loginRetry` seconds, with heartbeats.
-    private func waitForLogin(_ state: TDLibClient.AuthState) async {
-        userVersion = nil
-        userVersionIsRead = false
-        write(.needsLogin, authorization: state)
-        await release()
-        let end = clock.uptime() + Self.loginRetry
-        while clock.uptime() < end, !Task.isCancelled {
-            write(.needsLogin, authorization: state)
-            await clock.sleep(min(Self.beat, end - clock.uptime()))
         }
     }
 
@@ -173,23 +172,50 @@ public final class SyncProcess<Client: SyncClient> {
         }
     }
 
-    /// Takes no more requests, gives the one that runs `requestGrace` seconds, then closes TDLib and releases the
-    /// lock.
-    private func release() async {
+    /// Takes no more requests, gives the one that runs `requestGrace` seconds, closes TDLib, writes `status` and
+    /// only then releases the lock. Does nothing without the lock.
+    ///
+    /// Returns false when TDLib does not close, or a request goes on that could still write files. The lock is then
+    /// kept, and only the end of the process frees it.
+    private func release(_ status: SyncProcessState.Status, authorization: TDLibClient.AuthState?) async -> Bool {
+        let relay = relay, clock = clock
+        self.relay = nil
         if let relay {
-            self.relay = nil
             relay.stopAccepting()
-            let clock = clock, end = clock.uptime() + Self.requestGrace
             // A task of its own: this one can be cancelled, and then its sleeps return at once.
-            await Task.detached { while relay.isRunning, clock.uptime() < end { await clock.sleep(0.1) } }.value
+            await Task.detached { await Self.wait(Self.requestGrace, for: relay, clock) }.value
+            relay.abandon()
         }
-        await lifecycle.shutdown()
+        // This task waits for `shutdown`, so nothing else uses the process meanwhile.
+        nonisolated(unsafe) let process = self
+        await lifecycle.shutdown {
+            if let relay {
+                await Self.wait(Self.requestEnd, for: relay, clock)
+                guard !relay.isRunning else {
+                    process.say("request", "the archive of another session did not end")
+                    return false
+                }
+            }
+            process.write(status, authorization: authorization)
+            return true
+        }
+        guard await lifecycle.isOpen else { return true }
+        write(.stopped, authorization: nil)
+        // Never released: the lock's deinit would release it before the process has ended.
+        _ = Unmanaged.passRetained(lifecycle)
+        say("status", "TDLib could not be given up; this process ends with an error, which releases it")
+        return false
+    }
+
+    private static func wait(_ seconds: TimeInterval, for relay: SyncRelay, _ clock: SyncClock) async {
+        let end = clock.uptime() + seconds
+        while relay.isRunning, clock.uptime() < end { await clock.sleep(0.1) }
     }
 
     // MARK: - State file
 
+    /// Only ever called while this process holds the lock, so the file always names the last process that did.
     private func write(_ status: SyncProcessState.Status, authorization: TDLibClient.AuthState?) {
-        guard !anotherSyncProcessHoldsTDLib() else { return }
         let sync = syncState.snapshot
         let state = SyncProcessState(pid: pid, status: status, tdlibVersion: tdlib.version, tdlibCommit: tdlib.commit,
                                      userVersion: userVersion, authorizationState: authorization?.rawValue,
@@ -202,13 +228,6 @@ public final class SyncProcess<Client: SyncClient> {
         } catch {
             say("file", "the state file could not be written: \(error.localizedDescription)")
         }
-    }
-
-    /// Whether the state file is that of another sync process that holds TDLib: every reader relies on it. The
-    /// lock is asked only when the file names somebody else, which it does not while this process is the only one.
-    private func anotherSyncProcessHoldsTDLib() -> Bool {
-        guard let named = SyncStateFile(cacheDirectory: cacheDirectory).read()?.pid, named != pid else { return false }
-        return SyncHolder(cacheDirectory: cacheDirectory).current()?.pid == named
     }
 
     private func say(_ kind: String, _ line: String) {

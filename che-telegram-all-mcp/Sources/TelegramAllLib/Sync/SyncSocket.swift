@@ -27,12 +27,18 @@ public struct SyncSocket: Sendable {
         return getpeereid(descriptor, &user, &group) == 0 ? user : nil
     }
 
-    /// Calls `body` with the address. A path that does not fit is refused: cut short it would be another file.
-    func withAddress<T>(_ body: (UnsafePointer<sockaddr>, socklen_t) throws -> T) throws -> T {
+    /// The path as an address holds it. One that does not fit is refused: cut short it would be another file.
+    private func addressPath() throws -> [UInt8] {
         let path = Array(url.path.utf8)
         guard path.count <= Self.longestPath else {
             throw Unusable(reason: "the path of its socket is longer than \(Self.longestPath) bytes")
         }
+        return path
+    }
+
+    /// Calls `body` with the address.
+    func withAddress<T>(_ body: (UnsafePointer<sockaddr>, socklen_t) throws -> T) throws -> T {
+        let path = try addressPath()
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path) }
@@ -45,10 +51,11 @@ public struct SyncSocket: Sendable {
     /// Makes the directory and the socket, both for the user only, and listens. The caller holds TDLib, so a socket
     /// that is already there belongs to nobody any more. Returns a descriptor that does not block.
     func listen() throws -> Int32 {
+        _ = try addressPath()
         try makeDirectory()
+        guard remove() else { throw Unusable(reason: "\(url.lastPathComponent) is there and is not a socket") }
         let descriptor = try Self.newSocket()
         do {
-            unlink(url.path)
             // Nobody else can enter the directory, and nobody can connect before `listen`.
             guard try withAddress({ bind(descriptor, $0, $1) }) == 0, chmod(url.path, 0o600) == 0,
                   fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0, Darwin.listen(descriptor, SOMAXCONN) == 0 else {
@@ -59,6 +66,16 @@ public struct SyncSocket: Sendable {
             close(descriptor)
             throw error
         }
+    }
+
+    /// Removes the socket. False when something else is at its place, which stays there.
+    @discardableResult
+    func remove() -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return true }
+        guard info.st_mode & S_IFMT == S_IFSOCK else { return false }
+        unlink(url.path)
+        return true
     }
 
     func connect() throws -> UnixStream {

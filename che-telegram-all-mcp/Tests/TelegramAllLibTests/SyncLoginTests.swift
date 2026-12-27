@@ -7,10 +7,19 @@ final class SyncLoginTests: XCTestCase {
     private final class FakeTDLib: SyncClient, @unchecked Sendable {
         /// What TDLib says after its parameters; the last one stays.
         private var states: [TDLibClient.AuthState]
-        private(set) var parameters: TelegramAPICredentials?
+        private let lock = NSLock()
+        private var asked: TelegramAPICredentials?
+        private let answer: @Sendable () async throws -> Void
         private(set) var closes = 0
-        init(_ states: [TDLibClient.AuthState]) { self.states = states }
-        func setParameters(_ credentials: TelegramAPICredentials) { parameters = credentials }
+        init(_ states: [TDLibClient.AuthState], answer: @escaping @Sendable () async throws -> Void = {}) {
+            self.states = states
+            self.answer = answer
+        }
+        var parameters: TelegramAPICredentials? { lock.withLock { asked } }
+        func setParameters(_ credentials: TelegramAPICredentials) async throws {
+            lock.withLock { asked = credentials }
+            try await answer()
+        }
         func getAuthState() -> TDLibClient.AuthState { states.count > 1 ? states.removeFirst() : states[0] }
         func close(timeout: TimeInterval) async -> Bool { closes += 1; return true }
     }
@@ -34,8 +43,11 @@ final class SyncLoginTests: XCTestCase {
     private func check(_ client: FakeTDLib?, keychain: FakeKeychain = FakeKeychain()) async -> String? {
         do {
             try await SyncLogin.check(lock: TDLibProcessLock(cacheDirectory: cache, log: { _ in }), keychain: keychain,
-                                      sleep: { _ in }, open: { try client ?? { throw Unexpected() }() },
-                                      setParameters: { $0.setParameters($1) })
+                                      sleep: { _ in
+                                          // Time for the parameters, which are sent on a task of their own.
+                                          repeat { try? await Task.sleep(nanoseconds: 1_000_000) } while client?.parameters == nil
+                                      }, open: { try client ?? { throw Unexpected() }() },
+                                      setParameters: { try await $0.setParameters($1) })
             return nil
         } catch {
             return error.localizedDescription
@@ -87,6 +99,22 @@ final class SyncLoginTests: XCTestCase {
             XCTAssertFalse(said.contains("stored-hash"))
             XCTAssertEqual(client.closes, 1)
         }
+        XCTAssertEqual(TDLibProcessLock(cacheDirectory: cache, log: { _ in }).acquire(), .acquired, "the lock is free again")
+    }
+
+    // spectra-scenario: telegram-sync-process / Parameters that get no answer / parameters that hang and parameters that are refused
+    func testTheLimitCoversTheParameters() async throws {
+        let silent = FakeTDLib([.waitingForParameters], answer: { try await Task.sleep(nanoseconds: 60_000_000_000) })
+        let start = Date()
+        let unknown = try await XCTUnwrapAsync(await check(silent))
+        XCTAssertTrue(unknown.contains("did not say within 30 seconds"), unknown)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 50, "it does not wait for the answer")
+        XCTAssertEqual(silent.closes, 1)
+
+        let refusing = FakeTDLib([.waitingForParameters], answer: { throw TDLibClient.TDError.tdlibError(code: 400, message: "API_ID_INVALID") })
+        let refused = try await XCTUnwrapAsync(await check(refusing))
+        XCTAssertTrue(refused.contains("API_ID_INVALID"), refused)
+        XCTAssertEqual(refusing.closes, 1)
         XCTAssertEqual(TDLibProcessLock(cacheDirectory: cache, log: { _ in }).acquire(), .acquired, "the lock is free again")
     }
 

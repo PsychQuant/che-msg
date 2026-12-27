@@ -21,10 +21,13 @@ public struct SyncAgent {
         init(_ message: String) { errorDescription = message }
     }
 
+    /// The status of `launchctl print` for a service launchd does not have ("Could not find specified service").
+    static let notLoaded: Int32 = 113
+
     /// What there is at the place of the property list.
     enum Installed: Equatable {
         case nothing
-        /// The file `install` wrote, and the executable it names.
+        /// Exactly what `install` writes for the executable it names.
         case ours(executable: String)
         case foreign
     }
@@ -69,9 +72,11 @@ public struct SyncAgent {
         }
         guard type == .typeRegular, let data = try? Data(contentsOf: file),
               let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              list["Label"] as? String == Self.label, let program = list["ProgramArguments"] as? [String],
-              program.count == 3, Array(program.dropFirst()) == ["sync", "run"] else { return .foreign }
-        return .ours(executable: program[0])
+              let executable = (list["ProgramArguments"] as? [String])?.first,
+              // Written again in the same way, so that every key and value counts and the layout does not.
+              let written = try? PropertyListSerialization.data(fromPropertyList: list, format: .xml, options: 0),
+              written == (try? Self.propertyList(executable: executable, log: log.path)) else { return .foreign }
+        return .ours(executable: executable)
     }
 
     // MARK: - Install
@@ -84,7 +89,7 @@ public struct SyncAgent {
         if paths.contains(where: { !Set($0.split(separator: "/")).isDisjoint(with: [".build", "DerivedData"]) }) {
             return "\(path) is in a build directory, or a link into one, where the next build replaces or removes it"
         }
-        let temporary = ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
+        let temporary = ["/tmp/", "/var/tmp/", "/var/folders/"].flatMap { [$0, "/private" + $0] }
         if paths.contains(where: { temporary.contains(where: $0.hasPrefix) }) {
             return "\(path) is in a directory for temporary files, or a link into one, which the system empties"
         }
@@ -98,7 +103,7 @@ public struct SyncAgent {
             throw Failure("nothing was installed: \(reason). Copy telegram-all to a directory that stays, "
                 + "such as ~/bin, and run sync install from there.")
         }
-        if installed() == .foreign { throw foreignFile }
+        if installed() == .foreign { throw foreignFile() }
         try await checkLogin()
 
         let data = try Self.propertyList(executable: executable, log: log.path)
@@ -109,17 +114,44 @@ public struct SyncAgent {
         say("Loading it into launchd, which starts the sync process now.")
 
         if isLoaded { try await unload() }
+        // Asked again: unloading takes a while.
+        let installed = installed()
+        if installed == .foreign { throw foreignFile(isUnloaded: isLoaded) }
+        let previous = installed == .nothing ? nil : try Data(contentsOf: file)
+        do {
+            try load(data)
+        } catch {
+            throw Failure("the agent was not loaded: \(error.localizedDescription). " + takeBack(to: previous))
+        }
+        say("Installed. telegram-all sync status shows how it is doing, and telegram-all sync uninstall removes it.")
+    }
+
+    /// Writes the property list and lets launchd start what it describes.
+    private func load(_ data: Data) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file, options: .atomic)
         // launchd loads no property list that others can write.
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
         let loading = try launchctl(["bootstrap", domain, file.path])
-        guard loading.status == 0 else {
-            try FileManager.default.removeItem(at: file)
-            throw Failure("launchd did not load the agent, so its file was removed again and nothing is installed. "
-                + said(loading))
+        guard loading.status == 0 else { throw Failure(said(loading)) }
+    }
+
+    /// Undoes an install that failed, and says what is there now.
+    private func takeBack(to previous: Data?) -> String {
+        guard let previous else {
+            try? FileManager.default.removeItem(at: file)
+            return FileManager.default.fileExists(atPath: file.path)
+                ? "\(file.path) could not be removed again; remove it by hand."
+                : "Its file was removed again, so nothing is installed."
         }
-        say("Installed. telegram-all sync status shows how it is doing, and telegram-all sync uninstall removes it.")
+        do {
+            try load(previous)
+            return "The agent of the earlier install was put back and loaded again."
+        } catch {
+            let isBack = (try? Data(contentsOf: file)) == previous
+            return (isBack ? "The file of the earlier install was put back, but it is not loaded: "
+                : "The file of the earlier install could not be put back: ") + error.localizedDescription
+        }
     }
 
     // MARK: - Uninstall
@@ -127,7 +159,7 @@ public struct SyncAgent {
     /// Unloads the agent and then removes its property list, and nothing else.
     public func uninstall() async throws {
         let installed = installed()
-        if installed == .foreign { throw foreignFile }
+        if installed == .foreign { throw foreignFile() }
         let isLoaded = try isLoaded()
         guard isLoaded || installed != .nothing else {
             return say("The sync process is not installed: there is no \(file.path), and launchd has not loaded it.")
@@ -135,14 +167,26 @@ public struct SyncAgent {
         if isLoaded { say("Unloading the sync process from launchd; closing TDLib can take up to \(Self.exitTimeout) seconds.") }
         if installed != .nothing { say("Removing \(file.path).") }
         if isLoaded { try await unload() }
-        if installed != .nothing { try FileManager.default.removeItem(at: file) }
+        // Asked again: unloading takes a while.
+        switch self.installed() {
+        case .foreign: throw foreignFile(isUnloaded: isLoaded)
+        case .ours: try FileManager.default.removeItem(at: file)
+        case .nothing: break
+        }
         say("Uninstalled. TDLib's database and the login are unchanged, and so is the log \(log.path), if there is one.")
     }
 
     // MARK: - launchd
 
-    /// Only the exit status counts: the text of `launchctl print` is not made for programs.
-    func isLoaded() throws -> Bool { try launchctl(["print", service]).status == 0 }
+    /// Only the exit status counts: the text of `launchctl print` is not made for programs. A status that says
+    /// neither yes nor no is an error, so that nothing is changed on a guess.
+    func isLoaded() throws -> Bool {
+        let answer = try launchctl(["print", service])
+        guard [0, Self.notLoaded].contains(answer.status) else {
+            throw Failure("nobody can tell whether launchd has the agent loaded. " + said(answer))
+        }
+        return answer.status == 0
+    }
 
     /// Tells the agent to end and waits until launchd no longer has it. The status of `bootout` does not count: it
     /// fails while the process still closes TDLib.
@@ -163,7 +207,9 @@ public struct SyncAgent {
         "launchctl (status \(result.status)): \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
 
-    private var foreignFile: Failure {
-        Failure("\(file.path) is there, but telegram-all sync install did not write it, so it and launchd were left as they are.")
+    private func foreignFile(isUnloaded: Bool = false) -> Failure {
+        Failure("\(file.path) is there, but telegram-all sync install did not write it as it is, so "
+            + (isUnloaded ? "it was left as it is. The agent that was loaded has been unloaded."
+                : "it and launchd were left as they are."))
     }
 }

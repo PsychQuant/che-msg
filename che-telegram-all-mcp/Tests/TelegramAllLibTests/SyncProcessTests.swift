@@ -94,8 +94,7 @@ final class SyncProcessTests: XCTestCase {
         world.onSleep = { if $0.beats.count == 2 { release() } }
         _ = await world.run(for: 25)
         XCTAssertEqual(world.opened, [20])
-        XCTAssertEqual(world.statuses, [.waiting, .waiting, .syncing])
-        XCTAssertNil(world.beats[0].state?.authorizationState, "TDLib was not opened")
+        XCTAssertEqual(world.statuses, [nil, nil, .syncing], "without the lock it writes nothing")
         XCTAssertEqual(world.log.filter { $0.contains("777") }.count, 1, "said once, not at every try: \(world.log)")
     }
 
@@ -147,15 +146,51 @@ final class SyncProcessTests: XCTestCase {
 
         XCTAssertEqual(world.opened, [0, 300])
         XCTAssertEqual(loggedOut.closeCalls, 1)
-        let waiting = world.beats.dropLast()
-        XCTAssertEqual(waiting.map(\.at), stride(from: 0, to: 300, by: 10).map(TimeInterval.init))
-        XCTAssertEqual(waiting.map(\.state?.heartbeatAt), waiting.map { 1_800_000_000 + Int64($0.at) })
-        for beat in waiting {
-            XCTAssertEqual(beat.state?.status, .needsLogin)
-            XCTAssertEqual(beat.state?.authorizationState, "waitingForPhoneNumber")
-            XCTAssertNil(beat.state?.connectionState, "TDLib is closed")
+        XCTAssertEqual(world.statuses, [.needsLogin, .syncing])
+        let waiting = try XCTUnwrap(world.beats.first?.state)
+        XCTAssertEqual(waiting.heartbeatAt, 1_800_000_000)
+        XCTAssertEqual(waiting.authorizationState, "waitingForPhoneNumber")
+        XCTAssertNil(waiting.connectionState, "TDLib is closed")
+        XCTAssertNil(waiting.userVersion)
+    }
+
+    // spectra-scenario: telegram-sync-process / The file of the process that holds TDLib / another one takes the lock during the login wait
+    func testItWritesNothingWhileAnotherProcessHasTheLock() async throws {
+        let world = try world(FakeTDLib(.waitingForPhoneNumber))
+        var written: Data?
+        world.onSleep = { world in
+            guard written == nil else { return }
+            do {
+                XCTAssertEqual(world.file.read()?.status, .needsLogin, "written before the lock was released")
+                try SyncFixture.holdLock(in: world.cache, asPid: 5151, for: self)
+                try world.file.write(SyncFixture.state(pid: 5151))
+                written = try Data(contentsOf: world.file.url)
+            } catch { XCTFail("\(error)") }
         }
-        XCTAssertEqual(world.beats.last?.state?.status, .syncing)
+        let closed = await world.run(for: 325)
+        XCTAssertTrue(closed)
+        XCTAssertEqual(world.beats.map(\.at), [0, 300, 310, 320], "the login wait, then three tries")
+        XCTAssertEqual(try Data(contentsOf: world.file.url), written)
+    }
+
+    // spectra-scenario: telegram-sync-process / TDLib cannot be given up / a close that hangs while a login is needed
+    func testItEndsWhenTDLibDoesNotCloseForALogin() async throws {
+        let hanging = FakeTDLib(.waitingForPhoneNumber)
+        hanging.closes = false
+        let world = try world(hanging)
+        let closed = await world.run(for: 1000)
+        XCTAssertFalse(closed)
+        XCTAssertEqual(world.uptime, 0, "it does not go into the login wait")
+        XCTAssertEqual(world.opened, [0])
+        XCTAssertEqual(world.file.read()?.status, .stopped)
+        XCTAssertFalse(SyncFixture.lockIsFree(in: world.cache), "only the end of the process frees the lock")
+        XCTAssertTrue(world.log.contains { $0.contains("within 30 s") }, "\(world.log)")
+        XCTAssertTrue(world.log.contains { $0.contains("ends with an error") }, "\(world.log)")
+    }
+
+    /// `UInt64` of a negative number would end the process.
+    func testASleepOfNegativeLengthReturnsAtOnce() async {
+        await SyncClock().sleep(-1)
     }
 
     // spectra-scenario: telegram-sync-process / The account is logged out while the sync process runs / TDLib closes itself
@@ -226,12 +261,13 @@ final class SyncProcessTests: XCTestCase {
         XCTAssertFalse(stuckClosed)
         XCTAssertEqual(stuck.file.read()?.status, .stopped)
         XCTAssertTrue(stuck.log.contains { $0.contains("within 30 s") }, "\(stuck.log)")
+        XCTAssertFalse(SyncFixture.lockIsFree(in: stuck.cache))
 
         let waiting = try world()
         try SyncFixture.holdLock(in: waiting.cache, asPid: 777, for: self)
         let waitingClosed = await waiting.run(for: 15)
         XCTAssertTrue(waitingClosed)
-        XCTAssertEqual(waiting.file.read()?.status, .stopped)
+        XCTAssertNil(waiting.file.read(), "it never held TDLib")
         XCTAssertEqual(waiting.opened, [])
     }
 

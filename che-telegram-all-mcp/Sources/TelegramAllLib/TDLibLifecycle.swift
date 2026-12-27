@@ -67,8 +67,9 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
     }
 
     /// The TDLib client, opened if needed. Throws `heldByAnotherProcess`
-    /// without opening anything when another process holds TDLib.
-    public func client() async throws -> Client {
+    /// without opening anything when another process holds TDLib. When TDLib
+    /// cannot be opened, `whenOpenFails` runs before the lock is released.
+    public func client(whenOpenFails: @Sendable () -> Void = {}) async throws -> Client {
         while true {
             switch state {
             case .open(let client):
@@ -90,6 +91,7 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
                     lastUse = clock()
                     return client
                 } catch {
+                    whenOpenFails()
                     state = .closed
                     lock.release()
                     throw error
@@ -118,7 +120,7 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
     public func checkIdle() async {
         guard let idleTimeout, case .open(let client) = state, callsInProgress == 0,
               closePending || clock() - lastUse >= idleTimeout else { return }
-        let task = Task { await client.close(timeout: Self.closeTimeout) }
+        let task = Task { await close(client) }
         state = .closing(task, client)
         settleClose(await task.value, client: client)
     }
@@ -128,7 +130,10 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
     /// never shuts down concurrently with the process's own teardown (a close
     /// racing process exit crashed TDLib in `Td::clear`). A close that does
     /// not finish is not retried; the kernel drops the flock at exit.
-    public func shutdown() async {
+    ///
+    /// `beforeRelease` runs when TDLib has closed and the lock is still held;
+    /// when it returns false, the lock stays held as after such a close.
+    public func shutdown(beforeRelease: @escaping @Sendable () async -> Bool = { true }) async {
         while true {
             switch state {
             case .closed:
@@ -140,7 +145,10 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
                 settleClose(await task.value, client: client)
                 if case .open = state { return }
             case .open(let client):
-                let task = Task { await client.close(timeout: Self.closeTimeout) }
+                let task = Task {
+                    guard await close(client) else { return false }
+                    return await beforeRelease()
+                }
                 state = .closing(task, client)
                 settleClose(await task.value, client: client)
                 return
@@ -158,6 +166,14 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
         lock.release()
     }
 
+    /// Closes `client` and says so when it does not finish.
+    private func close(_ client: Client) async -> Bool {
+        if await client.close(timeout: Self.closeTimeout) { return true }
+        log("che-telegram-all-mcp: TDLib did not report authorizationStateClosed within "
+            + "\(Int(Self.closeTimeout)) s; keeping the TDLib lock and retrying at the next idle check")
+        return false
+    }
+
     /// Applies a finished close; whichever of `checkIdle` and `client` sees it
     /// first does so, the other finds the state already settled.
     private func settleClose(_ closed: Bool, client: Client) {
@@ -169,8 +185,6 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
         } else {
             state = .open(client)
             closePending = true
-            log("che-telegram-all-mcp: TDLib did not report authorizationStateClosed within "
-                + "\(Int(Self.closeTimeout)) s; keeping the TDLib lock and retrying at the next idle check")
         }
     }
 }

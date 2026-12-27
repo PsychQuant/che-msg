@@ -39,6 +39,14 @@ public enum SyncRequest: Equatable, Sendable {
         }
     }
 
+    /// The rules for `output_dir` that depend on what is on the disk, asked again.
+    func checkOutputDirectory() throws {
+        switch self {
+        case .archive(let request): _ = try ArchiveParameters.outputDirectory(request.outputDir.path, chatId: request.chatId)
+        case .media(let chatId, _, let outputDir): _ = try ArchiveParameters.outputDirectory(outputDir.path, chatId: chatId)
+        }
+    }
+
     /// Does what is asked for; the tool's own result.
     func result(archiver: ChatArchiver, downloader: ArchiveMediaDownloading) async throws -> String {
         switch self {

@@ -135,8 +135,27 @@ final class SyncRelayTests: XCTestCase {
         XCTAssertThrowsError(try start(backend, at: SyncSocket(cacheDirectory: deep))) {
             XCTAssertTrue($0.localizedDescription.contains("103 bytes"), "\($0)")
         }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: deep.path), [], "looked at before anything is made")
         let outcome = await SyncRelayClient.ask(archive(), at: SyncSocket(cacheDirectory: deep))
         XCTAssertEqual(outcome, .notTaken("the path of its socket is longer than 103 bytes"))
+    }
+
+    // spectra-scenario: telegram-sync-process / Something else at the place of the socket / a file named like the socket
+    func testAFileAtThePlaceOfTheSocketStaysThere() async throws {
+        let backend = FakeBackend()
+        try start(backend).stopAccepting()
+        let content = Data("somebody's".utf8)
+        try content.write(to: place.url)
+        XCTAssertThrowsError(try start(backend)) { XCTAssertTrue($0.localizedDescription.contains("is not a socket"), "\($0)") }
+        XCTAssertEqual(try Data(contentsOf: place.url), content)
+
+        // One that appears while the socket is served is not removed at the end either.
+        try FileManager.default.removeItem(at: place.url)
+        let relay = try start(backend)
+        try FileManager.default.removeItem(at: place.url)
+        try content.write(to: place.url)
+        relay.stopAccepting()
+        XCTAssertEqual(try Data(contentsOf: place.url), content)
     }
 
     func testTheClientSaysWhyItsRequestWasNotTaken() async throws {
@@ -173,6 +192,31 @@ final class SyncRelayTests: XCTestCase {
         XCTAssertEqual(backend.finished, [777, 888])
         XCTAssertEqual(backend.mostAtOnce, 1)
         XCTAssertNil(leaving)
+    }
+
+    // spectra-scenario: telegram-sync-process / Parameters checked when a request starts / a link made while the request waits
+    func testTheOutputDirectoryIsCheckedAgainWhenTheRequestStarts() async throws {
+        let backend = FakeBackend()
+        backend.hold(777)
+        let relay = try start(backend)
+        let place = self.place, first = archive(777)
+        let running = Task { await SyncRelayClient.ask(first, at: place) }
+        try await eventually { backend.started == [777] }
+        let later = [archive(888), .media(chatId: 888, messageId: 5, outputDir: output)]
+        let waiting = later.map { request in Task { await SyncRelayClient.ask(request, at: place) } }
+        try await eventually { relay.waitingCount == 2 }
+
+        let rules = cache.appendingPathComponent(".claude/rules")
+        try FileManager.default.createDirectory(at: rules, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: output.appendingPathComponent("888"), withDestinationURL: rules)
+        backend.release(777)
+        for task in waiting {
+            guard case .answered(.failure(let message)) = await task.value else { XCTFail("expected the tool's error"); continue }
+            XCTAssertTrue(message.contains("leads into a .claude directory"), message)
+        }
+        _ = await running.value
+        XCTAssertEqual(backend.started, [777], "nothing was run")
     }
 
     func testAfterTheEndWaitingRequestsAreRefusedAndTheRunningOneIsAnswered() async throws {
@@ -233,11 +277,15 @@ final class FakeBackend: @unchecked Sendable {
     private let lock = NSLock()
     private var held: Set<Int64> = []
     private var running = 0
-    private var _started: [Int64] = [], _finished: [Int64] = [], _mostAtOnce = 0
+    private var _started: [Int64] = [], _finished: [Int64] = [], _ended: [Int64] = [], _mostAtOnce = 0
     var error: Error?
+    /// A held request goes on although it was cancelled.
+    var ignoresCancellation = false
 
     var started: [Int64] { lock.withLock { _started } }
     var finished: [Int64] { lock.withLock { _finished } }
+    /// Those that are over, also by an error.
+    var ended: [Int64] { lock.withLock { _ended } }
     var mostAtOnce: Int { lock.withLock { _mostAtOnce } }
     func hold(_ chatId: Int64) { _ = lock.withLock { held.insert(chatId) } }
     func release(_ chatId: Int64) { _ = lock.withLock { held.remove(chatId) } }
@@ -248,7 +296,10 @@ final class FakeBackend: @unchecked Sendable {
         case .media(let chatId, let messageId, _): (chatId, "media \(chatId)/\(messageId)")
         }
         lock.withLock { _started.append(chatId); running += 1; _mostAtOnce = max(_mostAtOnce, running) }
-        while lock.withLock({ held.contains(chatId) }) { try await Task.sleep(nanoseconds: 1_000_000) }
+        defer { lock.withLock { _ended.append(chatId) } }
+        while lock.withLock({ held.contains(chatId) }) {
+            do { try await Task.sleep(nanoseconds: 1_000_000) } catch { if !ignoresCancellation { throw error } }
+        }
         lock.withLock { _finished.append(chatId); running -= 1 }
         if let error { throw error }
         return result

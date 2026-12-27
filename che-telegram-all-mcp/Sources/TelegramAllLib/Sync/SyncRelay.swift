@@ -3,7 +3,7 @@ import Foundation
 
 /// The sync process's end of the socket (telegram-sync-process, "Two archive requests are handed to the sync
 /// process"; PsychQuant/che-msg#62). It takes connections at once and runs their requests one after the other, each
-/// to its end, whether or not the client still waits. It has nothing to do with the loop that writes heartbeats.
+/// to its end, whether or not the client still waits, unless TDLib is given up. It has nothing to do with the loop that writes heartbeats.
 final class SyncRelay: @unchecked Sendable {
     /// A request is a handful of fields; the longest is a list of message ids.
     private static let longestRequest = 1 << 20
@@ -20,6 +20,9 @@ final class SyncRelay: @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: [Waiting] = []
     private var isWorking = false
+    private var worker: Task<Void, Never>?
+    /// The client of the request that runs.
+    private var served: UnixStream?
     private var hasStopped = false
     private var listener: (source: DispatchSourceRead, socket: SyncSocket)?
 
@@ -58,10 +61,17 @@ final class SyncRelay: @unchecked Sendable {
             return (self.listener, waiting)
         }
         if let listener {
-            unlink(listener.socket.url.path)
+            listener.socket.remove()
             listener.source.cancel()
         }
         for (_, client) in refused { Self.send(Self.releasing, to: client) }
+    }
+
+    /// Cancels the request that runs and ends the connection of its client, which then knows that no answer comes.
+    func abandon() {
+        let (worker, client) = lock.withLock { (self.worker, served) }
+        worker?.cancel()
+        if let client { shutdown(client.descriptor, SHUT_RDWR) }
     }
 
     private static let releasing = SyncAnswer.refused("the sync process is releasing TDLib")
@@ -80,20 +90,26 @@ final class SyncRelay: @unchecked Sendable {
     }
 
     private func enqueue(_ next: Waiting) {
-        let (isTaken, startsWork) = lock.withLock { () -> (Bool, Bool) in
-            guard !hasStopped else { return (false, false) }
+        let isTaken = lock.withLock {
+            guard !hasStopped else { return false }
             waiting.append(next)
-            defer { isWorking = true }
-            return (true, !isWorking)
+            if !isWorking {
+                isWorking = true
+                worker = Task { await work() }
+            }
+            return true
         }
-        guard isTaken else { return Self.send(Self.releasing, to: next.client) }
-        if startsWork { Task { await work() } }
+        if !isTaken { Self.send(Self.releasing, to: next.client) }
     }
 
     private func work() async {
         while let (request, client) = nextRequest() {
             let answer: SyncAnswer
-            do { answer = .result(try await run(request)) } catch { answer = SyncAnswer(error: error) }
+            do {
+                // It can have waited behind a long one, and directories and links change.
+                try request.checkOutputDirectory()
+                answer = .result(try await run(request))
+            } catch { answer = SyncAnswer(error: error) }
             await withCheckedContinuation { done in
                 connections.async {
                     Self.send(answer, to: client)
@@ -105,9 +121,10 @@ final class SyncRelay: @unchecked Sendable {
 
     private func nextRequest() -> Waiting? {
         lock.withLock {
-            guard waiting.isEmpty else { return waiting.removeFirst() }
-            isWorking = false
-            return nil
+            let next = waiting.isEmpty ? nil : waiting.removeFirst()
+            served = next?.client
+            isWorking = next != nil
+            return next
         }
     }
 

@@ -158,6 +158,7 @@ public enum ArchiveMedia {
         let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
         do {
             let downloaded = try await downloader.download(fileId: file.id)
+            try Task.checkCancellation()
             try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let target = directory.appendingPathComponent(fileName(type: type, name: file.name, downloadedPath: downloaded))
             try fm.copyItem(at: URL(fileURLWithPath: downloaded), to: temporary)

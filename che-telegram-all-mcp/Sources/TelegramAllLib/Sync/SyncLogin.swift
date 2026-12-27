@@ -19,7 +19,8 @@ public enum SyncLogin {
     /// a client that sends nothing on its own.
     static func check<Client: SyncClient>(
         lock: TDLibProcessLock, keychain: KeychainAPICredentialSource, sleep: (TimeInterval) async -> Void,
-        open: () async throws -> Client, setParameters: (Client, TelegramAPICredentials) async throws -> Void
+        open: () async throws -> Client,
+        setParameters: @escaping @Sendable (Client, TelegramAPICredentials) async throws -> Void
     ) async throws {
         let credentials: TelegramAPICredentials
         do {
@@ -31,8 +32,8 @@ public enum SyncLogin {
         if let running = SyncHolder(cacheDirectory: lock.cacheDirectory).current(), running.authorizationState == "ready" { return }
         do {
             let state = try await TDLibCommandSession.run(lock: lock, open: open) { client in
-                try await setParameters(client, credentials)
-                return await settledState(of: client, sleep: sleep)
+                nonisolated(unsafe) let client = client
+                return try await settledState(of: client, sleep: sleep) { try await setParameters(client, credentials) }
             }
             switch state {
             case .ready: return
@@ -48,17 +49,31 @@ public enum SyncLogin {
         }
     }
 
-    /// The state once TDLib has left the ones it passes through while it opens, or the last one after `timeout`.
+    /// The state once TDLib has left the ones it passes through while it opens, or the last one after `timeout`,
+    /// which begins before the parameters are sent: TDLib may never answer those either.
     private static func settledState<Client: SyncClient>(
-        of client: Client, sleep: (TimeInterval) async -> Void
-    ) async -> TDLibClient.AuthState {
-        var state = client.getAuthState()
+        of client: Client, sleep: (TimeInterval) async -> Void, setParameters: @escaping @Sendable () async throws -> Void
+    ) async throws -> TDLibClient.AuthState {
+        let refusal = Refusal()
+        let setting = Task { do { try await setParameters() } catch { refusal.error = error } }
+        defer { setting.cancel() }
         var waited: TimeInterval = 0
-        while state == .waitingForParameters, waited < timeout {
+        while true {
+            if let error = refusal.error { throw error }
+            let state = client.getAuthState()
+            guard state == .waitingForParameters, waited < timeout else { return state }
             await sleep(0.2)
             waited += 0.2
-            state = client.getAuthState()
         }
-        return state
+    }
+
+    /// Why TDLib did not take its parameters.
+    private final class Refusal: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Error?
+        var error: Error? {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
     }
 }
