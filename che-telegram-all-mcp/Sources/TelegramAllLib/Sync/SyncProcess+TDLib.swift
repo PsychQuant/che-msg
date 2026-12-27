@@ -5,7 +5,11 @@ extension SyncProcess where Client == TDLibClient {
     public static func resident(log: @escaping @Sendable (String) -> Void) -> SyncProcess<TDLibClient> {
         let syncState = TDLibSyncState()
         let userVersion = LatestUserVersion()
-        return SyncProcess(lock: TDLibProcessLock(), syncState: syncState, userVersion: { userVersion.read() }, log: log) {
+        return SyncProcess(lock: TDLibProcessLock(), syncState: syncState, userVersion: { userVersion.read() }, log: log,
+                           archive: { client, request in
+                               try await request.result(archiver: .tdlib(client, isSynced: { syncState.snapshot.isSynced }),
+                                                        downloader: client)
+                           }) {
             let credentials = try await TelegramAPICredentials.find(environment: ProcessInfo.processInfo.environment,
                                                                    keychain: SecurityCLICredentialSource())
             // Before TDLib opens: see TDLibUserVersion.
