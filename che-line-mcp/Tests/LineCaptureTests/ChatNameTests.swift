@@ -138,21 +138,29 @@ struct ChatNameTests {
     ] as [([String], String, String, String)])
     func theRefusalSaysWhichNameIsNotUnique(titles: [String], open: String, target: String, reason: String) {
         #expect(throws: ReadFailure(reason)) {
-            try controls.pairedCells(titles.map { row($0) }, original: open, target: target, same: ==)
+            try controls.pairedCells(titles.map { row($0) }, original: open, target: target, same: ==, requirePress: { _ in })
         }
     }
 
     // spectra-scenario: line-ax-export / Return to a chat of the same name / The open chat's row looks like a group
     @Test func theWayBackLeadsToTheNamesake() throws {
         let rows = [row("小明, 晚餐, 3人, 7點, 昨天"), row("小明, 好, 昨天"), row("讀書會, 早, 昨天")]
-        let cells = try controls.pairedCells(rows, original: "小明", target: "讀書會", same: ==)
+        let cells = try controls.pairedCells(rows, original: "小明", target: "讀書會", same: ==, requirePress: { _ in })
         #expect(cells.original == rows[1].children[0] && cells.target == rows[2].children[0])
         // The header of the namesake shows the same name, so the way back counts as confirmed.
         var back = SelectionWatch(expected: "讀書會", title: "小明", label: "小明, 好, 昨天")
         #expect(try back.observe("小明") == .waiting)
         #expect(try back.observe("小明") == .opened)
         #expect(throws: ReadFailure("chat_window_not_found")) {
-            try controls.pairedCells([rows[0], rows[2]], original: "小明", target: "讀書會", same: ==)
+            try controls.pairedCells([rows[0], rows[2]], original: "小明", target: "讀書會", same: ==, requirePress: { _ in })
+        }
+    }
+
+    @Test(arguments: [["小明, 早, 昨天"], ["小明, 早, 昨天", "讀書會, 好, 昨天", "讀書會, 早, 昨天"]])
+    func anOpenChatThatCannotBePressedIsSaidFirst(titles: [String]) {
+        #expect(throws: ReadFailure("press_required")) {
+            try controls.pairedCells(titles.map { row($0) }, original: "小明", target: "讀書會", same: ==,
+                                     requirePress: { _ in throw ReadFailure("press_required") })
         }
     }
 

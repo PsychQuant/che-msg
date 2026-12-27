@@ -727,9 +727,9 @@ Both rows SHALL be found by their names before the first press. For each press t
 
 A row title does not always say where the name ends, so the press can open another chat than the requested one. When the header names a chat whose name the pressed row's title starts with, but not the requested one, the server SHALL capture nothing, SHALL press the original chat's row again and SHALL report `other_chat_opened`; when the header then does not name the original chat, it SHALL report `restore_unconfirmed`. A header that names any other chat is a manual selection.
 
-When the row of the open chat is taken for another chat, because of a member count in its last message, and one other row can have the name of the open chat, the server SHALL go on as with a unique name, and the way back leads to that other chat of the same name. Its header gives the same name, so the server cannot notice this and reports success. The README SHALL say so.
+When the row of the open chat is taken for another chat, because of a member count in its last message, and one other row can have the name of the open chat, the server SHALL go on as with a unique name, and the way back leads to that other chat of the same name. Its header gives the same name, so the server cannot notice this and reports success. When that row turns out to be a chat with a longer name, the header does not confirm the return and the server reports `restore_unconfirmed`. The README SHALL say so.
 
-The reply to `chat_ambiguous` SHALL say which name is not unique and which chat to rename in LINE: one of those that can have the requested name, or the open chat when its own name is not unique. The name of the open chat is looked up first. When one row fits both names, the reply SHALL say so, ask the user to check the requested name, and name the open chat as the one to rename. The reply to `other_chat_opened` SHALL say that another chat was opened and may show as read. Neither SHALL contain a chat name.
+The reply to `chat_ambiguous` SHALL say which name is not unique and which chat to rename in LINE: one of those that can have the requested name, or the open chat when its own name is not unique. The name of the open chat is looked up first, and what refuses it is reported before the requested name is looked for. When one row fits both names, the reply SHALL say so, ask the user to check the requested name, and name the open chat as the one to rename. The reply to `other_chat_opened` SHALL say that another chat was opened and may show as read. Neither SHALL contain a chat name.
 
 #### Scenario: Restore the original conversation
 
@@ -773,7 +773,7 @@ The reply to `chat_ambiguous` SHALL say which name is not unique and which chat 
 
 #### Scenario: A name is not unique
 
-- **WHEN** more than one row can have the name of the open chat or the requested name, or one row can have both
+- **WHEN** more than one row can have the name of the open chat, or the open chat has one row and more than one can have the requested name, or one row can have both
 - **THEN** nothing is pressed, the reason is `chat_ambiguous`, and the message says which of the three it is
 
 ##### Example: Which name is refused
@@ -795,7 +795,7 @@ The reply to `chat_ambiguous` SHALL say which name is not unique and which chat 
 
 #### Scenario: Return to a chat of the same name
 
-- **WHEN** the row of the open chat is taken for another chat and one other row can have the name of the open chat
+- **WHEN** the row of the open chat is taken for another chat, one other row is a chat of the same name, and the requested name has one row of its own
 - **THEN** the server switches, captures, and returns to that other chat of the same name
 
 ##### Example: The open chat's row looks like a group

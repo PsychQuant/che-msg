@@ -32,7 +32,8 @@ public enum SlackIndexLockError: Error, Equatable, Sendable, CustomStringConvert
 /// The lock is an exclusive `flock` on a file of its own, opened anew by
 /// each holder. A `flock` belongs to the open file description, so it holds
 /// between processes and between tasks of one process, and the kernel drops
-/// it when the process ends, however it ends. The file is empty and is left
+/// it when the process ends, however it ends (when it is killed, once a child
+/// that was just started has reached its `exec`). The file is empty and is left
 /// in place: a file removed on release could be locked by one waiter and
 /// made anew by the next. Child processes do not inherit it (`O_CLOEXEC`),
 /// but have a copy of the descriptor until their `exec`. Closing alone drops

@@ -86,9 +86,8 @@ final class AXChatNavigator: ChatNavigator {
     }
 
     func validatePair(original: String, target: String) throws {
-        let cells = try ChatControls.live.pairedCells(rows(), original: original, target: target) { AX.same($0, $1) }
-        try requirePress(cells.original)
-        try requirePress(cells.target)
+        let cells = try ChatControls.live.pairedCells(
+            rows(), original: original, target: target, same: { AX.same($0, $1) }, requirePress: requirePress)
         originalCell = cells.original
         targetCell = cells.target
         originalName = original
