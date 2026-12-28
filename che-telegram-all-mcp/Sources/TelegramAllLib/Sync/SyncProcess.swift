@@ -57,6 +57,7 @@ public actor SyncProcess<Client: SyncClient> {
     private var relay: SyncRelay?
     private var userVersion: Int?
     private var userVersionIsRead = false
+    private var hasStarted = false
     /// The last line of each kind, so that a state that lasts is said once and not at every heartbeat.
     private var said: [String: String] = [:]
 
@@ -87,8 +88,11 @@ public actor SyncProcess<Client: SyncClient> {
     var waitingRequests: Int { relay?.waitingCount ?? 0 }
 
     /// Runs until the task is cancelled, then closes TDLib and returns true. Returns false as soon as TDLib cannot
-    /// be given up: the lock is then held until the process is gone, so the process has to end.
+    /// be given up: the lock is then held until the process is gone, so the process has to end. Only once for each
+    /// `SyncProcess`: an actor does not keep two runs apart where they wait.
     public func run() async -> Bool {
+        precondition(!hasStarted, "a SyncProcess runs once")
+        hasStarted = true
         while !Task.isCancelled {
             guard await round() else { return false }
         }
@@ -197,8 +201,7 @@ public actor SyncProcess<Client: SyncClient> {
                         return false
                     }
                 }
-                let ends = isToldToEnd.withLock { $0 }
-                await self.write(ends ? .stopped : status, authorization: ends ? nil : authorization)
+                await self.writeLast(status, authorization: authorization, isToldToEnd: isToldToEnd)
                 return true
             }
         } onCancel: {
@@ -210,6 +213,13 @@ public actor SyncProcess<Client: SyncClient> {
         _ = Unmanaged.passRetained(lifecycle)
         say("status", "TDLib could not be given up; this process ends with an error, which releases it")
         return false
+    }
+
+    /// Asks whether it is told to end only here, on the actor and right before it writes.
+    private func writeLast(_ status: SyncProcessState.Status, authorization: TDLibClient.AuthState?,
+                           isToldToEnd: OSAllocatedUnfairLock<Bool>) {
+        let ends = isToldToEnd.withLock { $0 }
+        write(ends ? .stopped : status, authorization: ends ? nil : authorization)
     }
 
     private static func wait(_ seconds: TimeInterval, for relay: SyncRelay, _ clock: SyncClock) async {
