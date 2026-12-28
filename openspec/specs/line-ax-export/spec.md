@@ -620,9 +620,13 @@ tests:
 
 The download action SHALL accept an optional `chat_title`, the exact name of a chat that is open in LINE now, in the main window or in a window of its own. Names SHALL be read and compared by the rule of "Read a chat name from LINE 26.7 labels". Without a title the server SHALL use the only open chat. It SHALL refuse ambiguity, changed windows and unsupported targets without falling back to another chat. It SHALL NOT log window titles or query previews.
 
+A name can itself end like a member count, so a `chat_title` SHALL be reduced at most once. An open chat whose name is the whole `chat_title` SHALL be used first. When the `chat_title` ends with a member count, a chat with the name before that count SHALL be used if no chat has the whole one; beside one that has it, a second chat with the shorter name and a member count in its header SHALL make the request ambiguous. All of this SHALL be decided from one reading of each open header.
+
+The messages SHALL be read from the chat whose name was read before them. After the read, and again right before the file is written, the server SHALL check that the window still shows this chat, or report `view_changed`, and for a request with a title that no second open window fits it, or report `chat_ambiguous`. It SHALL save nothing then.
+
 The server SHALL NOT open or select another chat. In LINE 26.7 a press on a row of the chat list brings LINE to the front, and the chat may then show as read. The executable of the server SHALL NOT be able to perform an accessibility action, and the plain save of the command line SHALL read the open chat with the same code.
 
-When no open chat has the requested name, the server SHALL read and save nothing and SHALL report `chat_window_not_found`. The message SHALL ask the user to open the chat in LINE, to go back to the app they came from and to call again; it SHALL say that the tool does not switch by itself, because that brings LINE to the front and can show messages as read, and that `search_chat_list` finds the exact name. When more than one open window has the name, the reason SHALL be `chat_ambiguous`, and the message SHALL ask to leave only the wanted one open. When none has it, but the name of an open chat cannot be read or cannot be a `chat_title`, the reason SHALL be `chat_title_unavailable`, and the message SHALL ask to open only the wanted chat and to download without a name. No message SHALL contain a chat name.
+When no open chat has the requested name, also when LINE has answered that it has no window at all, the server SHALL read and save nothing and SHALL report `chat_window_not_found`. The message SHALL ask the user to open the chat in LINE, to go back to the app they came from and to call again; it SHALL say that the tool does not switch by itself, because that brings LINE to the front and can show messages as read, and that `search_chat_list` finds the exact name. When more than one open window has the name, the reason SHALL be `chat_ambiguous`, and the message SHALL ask to leave only the wanted one open. When none has it, but the name of an open chat cannot be read or cannot be a `chat_title`, the reason SHALL be `chat_title_unavailable`, and the message SHALL ask to open only the wanted chat and to download without a name. A list of windows that cannot be read SHALL stay `window_unconfirmed`, and so SHALL an empty one without a title. No message SHALL contain a chat name.
 
 #### Scenario: Choose a window in the background
 
@@ -652,6 +656,26 @@ When no open chat has the requested name, the server SHALL read and save nothing
 | `小明` and one whose name cannot be read | `讀書會` | `chat_title_unavailable` |
 | one whose name cannot be read and `讀書會` | `讀書會, 5人` | the chat `讀書會` |
 
+##### Example: A name that ends like a member count
+
+| Headers of the open chats | `chat_title` | Result |
+| ------------------------- | ------------ | ------ |
+| `研究` and `研究, 5人, 8人` | `研究, 5人` | the second |
+| `研究` and `研究, 5人, 8人` | `研究, 5人, 8人` | the second |
+| `研究` and `研究, 5人, 8人` | `研究` | the first |
+| `研究, 5人` and `小明` | `研究, 5人` | the first |
+| `小明` and `研究, 6人` | `研究, 5人` | the second |
+| `研究, 5人` and `研究, 5人, 8人` | `研究, 5人` | `chat_ambiguous` |
+| `研究, 6人` and `研究, 5人, 8人` | `研究, 5人` | `chat_ambiguous` |
+
+##### Example: LINE without a window
+
+| The list of windows | `chat_title` | Error |
+| ------------------- | ------------ | ----- |
+| read, and empty | `讀書會` | `chat_window_not_found` |
+| read, and empty | none | `window_unconfirmed` |
+| not readable | `讀書會` or none | `window_unconfirmed` |
+
 ##### Example: What the caller is told
 
 | Reason | `type` | The message mentions |
@@ -667,6 +691,9 @@ When no open chat has the requested name, the server SHALL read and save nothing
 | the user opens `讀書會` | `view_changed` | nothing |
 | LINE comes to the front | `line_activated` | nothing |
 | the messages have a gap | `history_gap` | nothing |
+| the messages come from the chat `讀書會` | `view_changed` | nothing |
+| the user opens `讀書會` after the read, or right before the file is written | `view_changed` | nothing |
+| a second window with the header `小明, 5人` opens after the read, or right before the file is written, and `chat_title` is `小明` | `chat_ambiguous` | nothing |
 
 #### Scenario: A chat that is not open
 
@@ -867,9 +894,9 @@ tests:
 ---
 ### Requirement: Read a chat name from LINE 26.7 labels
 
-The name of the open chat SHALL be read from the elements beside the split that holds the message list and the composer. When exactly one `AXGrowArea` is among them, the label SHALL be the first `AXButton` after it that has a title; when that title belongs to a control, one of `撥號`, `其他功能`, `聊天選單`, `聊天室選單`, `Chat menu` and `Chat options`, or there is no such button or more than one `AXGrowArea`, the header SHALL give no name. Without an `AXGrowArea` the label SHALL be the only `AXStaticText` there. The text `AD` SHALL NOT be a name. A name SHALL be the label without a final `, N人`, where N is written with digits and digit-group commas; a `chat_title` SHALL be reduced the same way before it is compared.
+The name of the open chat SHALL be read from the elements beside the split that holds the message list and the composer. When exactly one `AXGrowArea` is among them, the label SHALL be the first `AXButton` after it that has a title; when that title belongs to a control, one of `撥號`, `其他功能`, `聊天選單`, `聊天室選單`, `Chat menu` and `Chat options`, or there is no such button or more than one `AXGrowArea`, the header SHALL give no name. Without an `AXGrowArea` the label SHALL be the only `AXStaticText` there. The text `AD` SHALL NOT be a name. A name SHALL be the label without a final `, N人`, where N is written with digits and digit-group commas; "Address an open LINE window by title" says when a `chat_title` is reduced the same way.
 
-The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. When a field after the first is a member count with at least two fields after it, the row SHALL be taken for the chat named by the fields before the first such count, and for no other. When that count is part of the last message of a chat with a shorter name, this is wrong: that row is then not reported as a namesake of another row with the shorter name. The README SHALL say so. Otherwise a row of three or more fields can be every chat named by its first fields that leaves at least two fields, and a shorter title only the chat equal to it. When a row and its cell both have a title, both SHALL fit.
+The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. When a field after the first is a member count with at least two fields after it, the row SHALL be taken for the chat named by the fields before the first such count, and for no other. When that count is part of the last message of a chat with a shorter name, this is wrong: that row is then not reported as a namesake of another row with the shorter name. The README SHALL say so. Otherwise a row of three or more fields can be every chat named by its first fields that leaves at least two fields, and a shorter title only the chat equal to it, or to it without a final member count. When a row and its cell both have a title, both SHALL fit.
 
 A fragment stored under the title `AD` SHALL be treated as one without a title, and SHALL NOT be looked at when a capture that has a name matches the stored chat of that name. Otherwise a capture that matches such a fragment and another stored chat SHALL be `ambiguous_overlap`. It SHALL take the title of a capture that is verified against it, also when that capture adds no message.
 
@@ -957,7 +984,7 @@ A row SHALL give the name before the first `, ` of its title when the title has 
 
 A name SHALL match when it contains the query. Case, full and half width, and white space SHALL NOT matter. No part of the last message or the date SHALL be compared or returned.
 
-The result SHALL list the matching names in the order of the chat list, up to `limit`, each with `unique`, which SHALL mean only that no other row of the list can have this name by the rule of "Read a chat name from LINE 26.7 labels", and `whole_name`, which SHALL be false when more than the message and the date follow the name and the first of them is not a member count: the name may then go on, so it need not be the whole `chat_title`. It SHALL give the number of matches, of rows, and of rows without a readable name. `partial` SHALL be true when a row was unreadable, a match was left out, or the name of any row may go on. When nothing matches, `status` SHALL be `not_found` and the result SHALL NOT be an error; when a row was unreadable or its name may go on, a `message` SHALL say how many of each there are, that the chat may still exist, and that opening only that chat in LINE and downloading without a name works. When LINE has no chat list with 1 to 2048 rows, or finding and reading it takes more than 10 seconds, the error SHALL be `chat_list_unavailable`. The description of the tool SHALL say that the user opens a chat in LINE before it is downloaded, and SHALL NOT promise that a result lets the download open it.
+The result SHALL list the matching names in the order of the chat list, up to `limit`, each with `unique`, which SHALL mean only that no other row of the list can have this name by the rule of "Read a chat name from LINE 26.7 labels", without a final member count of the name, and `whole_name`, which SHALL be false when more than the message and the date follow the name and the first of them is not a member count: the name may then go on, so it need not be the whole `chat_title`. A row without any title SHALL NOT count for `unique`; one whose titles give different names SHALL count when each of them can have the name. It SHALL give the number of matches, of rows, and of rows without a readable name. `partial` SHALL be true when a row was unreadable, a match was left out, or the name of any row may go on. When nothing matches, `status` SHALL be `not_found` and the result SHALL NOT be an error; when a row was unreadable or its name may go on, a `message` SHALL say how many of each there are, that the chat may still exist, and that opening only that chat in LINE and downloading without a name works. When LINE has no chat list with 1 to 2048 rows, or finding and reading it takes more than 10 seconds, the error SHALL be `chat_list_unavailable`. The description of the tool SHALL say that the user opens a chat in LINE before it is downloaded, and SHALL NOT promise that a result lets the download open it.
 
 #### Scenario: Search the rows of the chat list
 
@@ -1014,6 +1041,15 @@ The result SHALL list the matching names in the order of the chat list, up to `l
 | ---------- | ----------------------------- |
 | `小晴, 晚餐, 3人, 7點, 昨天` | true |
 | `小晴, 晚餐, 3人, 7點, 昨天` and `小晴, 好, 昨天` | false, true |
+| `小晴, 5人` and `小晴, 5人` | false, false |
+| `小晴, 5人` and `小晴, 好, 昨天` | false, false |
+
+##### Example: Unreadable rows and a name's uniqueness
+
+| The row beside `讀書會, 二` | `unreadable_row_count` | `unique` of `讀書會, 二` |
+| --------------------------- | ---------------------- | ------------------------ |
+| its own title is `讀書會, 二, 好, 昨天`, that of its cell `讀書會, 二` | 1 | false |
+| no title | 1 | true |
 
 ##### Example: A message never passes for a name
 
