@@ -99,7 +99,11 @@ final class SyncProcessRelayTests: XCTestCase {
                     withUnsafeCurrentTask { $0?.cancel() }
                     return
                 }
-                if closedAt != nil { try await eventually { world.backend.ended == [777] } }
+                if closedAt != nil {
+                    try await eventually { world.backend.ended == [777] }
+                    // The relay ends a little later, on other threads, for which the clock of this test does not wait.
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                }
                 if endsInTime, world.uptime >= ended + 2, world.backend.finished.isEmpty {
                     world.backend.release(777)
                     _ = await running?.value
