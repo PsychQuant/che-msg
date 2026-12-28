@@ -988,6 +988,8 @@ The default private export mode SHALL expose the read-only tool `search_chat_lis
 
 The titles of a row SHALL be its own and that of its only child, which SHALL be an `AXCell` or, as in LINE 26.7, an `AXButton`. A row of any other shape SHALL have no title. The download SHALL find and press rows by the same rule.
 
+LINE 26.7 replaces the button of a row while the row goes on listing the old one. When the only child no longer gives a role, the server SHALL ask the row itself which element is at the row's centre and use that one, provided that its parent is that same row. A row that LINE reports as removed SHALL be left out of every count. A row that does not answer in time SHALL count as unreadable. When only removed rows are left, the error SHALL be `chat_list_unavailable`.
+
 A row SHALL give the name before the first `, ` of its title when the title has three or more fields separated by `, `, and the whole title otherwise. Anything after it may be the last message, also when a member count follows, so it SHALL NOT be compared or returned. When the titles of a row give different names, or an empty one, the row SHALL count as unreadable.
 
 A name SHALL match when it contains the query. Case, full and half width, and white space SHALL NOT matter. No part of the last message or the date SHALL be compared or returned.
@@ -1024,6 +1026,18 @@ The result SHALL list the matching names in the order of the chat list, up to `l
 - **GIVEN** an `AXRow` whose only child is an `AXButton` titled `小晴🌻, 好, 昨天`
 - **WHEN** the query is `小晴`, and `小晴🌻` is then looked up for a download
 - **THEN** the search returns `小晴🌻`, and the download finds that button
+
+##### Example: LINE has replaced the button of a row
+
+- **GIVEN** a row whose only child no longer gives a role, and which has a button titled `小晴🌻, 好, 昨天` at its centre
+- **WHEN** the query is `小晴`, and `小晴🌻` is then looked up for a download
+- **THEN** the search returns `小晴🌻` with no unreadable row, and the download finds that button
+
+##### Example: Rows that LINE has removed
+
+- **GIVEN** the row title `讀書會, 好, 昨天` between two rows that LINE reports as removed
+- **WHEN** the query is `小晴`
+- **THEN** `row_count` is 1, `unreadable_row_count` is 0 and `partial` is false
 
 ##### Example: Two chats with one name
 

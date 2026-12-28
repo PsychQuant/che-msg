@@ -82,6 +82,7 @@ package enum ChatList {
         guard lists.count == 1, let list = lists.first, let rows = AX.listRows(list) else { throw failure }
         let titles = try controls.rowTitles(rows, check: check)
         try check()
+        guard !titles.isEmpty else { throw failure }
         return search(titles, query: query, limit: limit)
     }
 }
