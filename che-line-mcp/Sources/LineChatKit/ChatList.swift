@@ -5,7 +5,7 @@ import LineLocalReader
 package struct ChatListResult: Encodable, Sendable {
     package struct Item: Encodable, Equatable, Sendable {
         package let title: String
-        /// Whether exactly one row can have this title, as the download asks.
+        /// Whether no other row of the list can have this name.
         package let unique: Bool
         /// False when the name may go on after `title`: the row then has a
         /// `, ` that belongs to the name or to the last message.
@@ -35,11 +35,11 @@ package enum ChatList {
         let wanted = key(query)
         let matches = wanted.isEmpty ? [] : readable.filter { key($0.name).contains(wanted) }
         let items = matches.prefix(limit).map { match in
-            // The download drops a member count from its title first.
+            // The name in the header of the chat has no member count.
             let title = ChatWindow.name(from: match.name)
             func fits(_ labels: [String]) -> Bool { labels.allSatisfy { ChatWindow.row($0, canBe: title) } }
             return ChatListResult.Item(title: match.name,
-                                       unique: ChatWindow.validTitle(title) && fits(match.labels) && titled.filter(fits).count == 1,
+                                       unique: titled.count(where: fits) == (fits(match.labels) ? 1 : 0),
                                        wholeName: match.labels.allSatisfy(ChatWindow.listsWholeName))
         }
         let unreadable = rows.count - readable.count

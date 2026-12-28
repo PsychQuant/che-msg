@@ -32,4 +32,19 @@ struct ChatWindowTests {
             try ChatWindow.select([1], title: "讀書會", titleOf: { _ in nil })
         }
     }
+
+    // spectra-scenario: line-ax-export / Reject ambiguous or changed windows / Open chats and the answer
+    @Test(arguments: [
+        ([], "chat_window_not_found"), (["小明"], "chat_window_not_found"), (["小明", "讀書會二"], "chat_window_not_found"),
+        (["讀書會", "讀書會"], "chat_ambiguous"),
+        ([nil], "chat_title_unavailable"), (["小明", nil], "chat_title_unavailable"),
+    ] as [([String?], String)])
+    func aNameThatIsNotOpenExactlyOnceIsRefused(open: [String?], reason: String) {
+        #expect(throws: ReadFailure(reason)) { try ChatWindow.select(open, title: "讀書會", titleOf: { $0 }) }
+    }
+
+    // spectra-scenario: line-ax-export / Reject ambiguous or changed windows / Open chats and the answer
+    @Test func anUnreadableWindowDoesNotHideTheNamedOne() throws {
+        #expect(try ChatWindow.select([nil, "讀書會"], title: "讀書會, 5人", titleOf: { $0 }) == "讀書會")
+    }
 }

@@ -18,7 +18,10 @@ package enum ChatWindow {
         let wanted = name(from: title)
         guard validTitle(wanted) else { throw ReadFailure("invalid_arguments") }
         let matches = candidates.filter { titleOf($0) == wanted }
-        guard !matches.isEmpty else { throw ReadFailure("chat_window_not_found") }
+        guard !matches.isEmpty else {
+            let named = candidates.allSatisfy { titleOf($0).map(validTitle) ?? false }
+            throw ReadFailure(named ? "chat_window_not_found" : "chat_title_unavailable")
+        }
         guard matches.count == 1, let match = matches.first else { throw ReadFailure("chat_ambiguous") }
         return match
     }
@@ -100,8 +103,7 @@ extension ChatWindow {
     /// Whether the title of a chat list row can be that of the chat
     /// `title`. It is `<name>, <last message>, <date>`, or for a group
     /// `<name>, N人, <last message>, <date>`. The name and the message may
-    /// hold `, ` too, so a row can fit more than one name: a match is a
-    /// guess that the header has to confirm after the press.
+    /// hold `, ` too, so a row can fit more than one name.
     static func row(_ label: String, canBe title: String) -> Bool {
         let fields = label.components(separatedBy: ", ")
         guard fields.count >= 3 else { return label == title }
