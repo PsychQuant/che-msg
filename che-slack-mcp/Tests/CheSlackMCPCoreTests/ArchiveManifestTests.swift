@@ -209,7 +209,7 @@ struct ArchiveManifestTests {
     /// with its replies (ts, oldest first), each from Kim. History honours
     /// `oldest`; replies honour `oldest` and send the parent first.
     static func threads(_ threads: [(parent: String, replies: [String])]) -> MethodTransport {
-        let parentJSON = { (thread: (parent: String, replies: [String])) in
+        let parentJSON = { @Sendable (thread: (parent: String, replies: [String])) in
             ArchiveUnfinishedThreadTests.parentJSON(thread.parent, replies: thread.replies.count,
                                                     latest: thread.replies.last ?? "")
         }
