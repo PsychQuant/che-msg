@@ -1,5 +1,5 @@
 import Foundation
-import TDLibKit
+@preconcurrency import TDLibKit
 
 /// Where a message stood when TDLib returned it: sent (no sending state),
 /// still being sent (its result comes later as an update), or already failed.

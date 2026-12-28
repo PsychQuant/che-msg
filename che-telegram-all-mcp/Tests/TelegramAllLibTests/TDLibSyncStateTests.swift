@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// Covers "Server tracks whether TDLib is synced with Telegram"

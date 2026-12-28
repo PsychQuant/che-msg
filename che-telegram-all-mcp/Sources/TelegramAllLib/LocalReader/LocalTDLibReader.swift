@@ -4,7 +4,7 @@ import Foundation
 /// TDLib (PsychQuant/che-msg#58). Each call opens the cache read-only for its
 /// own duration. The JSON uses `TDLibClient`'s field names; a field the reader
 /// cannot determine is omitted rather than filled in.
-public struct LocalTDLibReader {
+public struct LocalTDLibReader: Sendable {
     /// How recent the cache is for one chat a result covers.
     public struct ChatFreshness: Equatable {
         public enum Newest: Equatable {
@@ -228,7 +228,7 @@ public struct LocalTDLibReader {
 
 /// The five reading tools answered from TDLib's local cache; the server talks
 /// to the reader through this so tests can substitute one.
-public protocol LocalCacheReading {
+public protocol LocalCacheReading: Sendable {
     func getChats(limit: Int) throws -> LocalTDLibReader.Result
     func searchChats(query: String, limit: Int) throws -> LocalTDLibReader.Result
     /// The chat with this id as an array of one, or an empty array (#100).

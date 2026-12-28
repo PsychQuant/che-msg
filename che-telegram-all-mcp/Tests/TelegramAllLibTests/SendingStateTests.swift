@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// A message that has not reached Telegram says so (PsychQuant/che-msg#181): a file the rate limit

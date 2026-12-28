@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// The fields of a message whose content `messageToDict` does not map (PsychQuant/che-msg#117):

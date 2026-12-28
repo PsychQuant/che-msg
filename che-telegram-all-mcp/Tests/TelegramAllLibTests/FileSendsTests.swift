@@ -1,4 +1,4 @@
-import TDLibKit
+@preconcurrency import TDLibKit
 import XCTest
 @testable import TelegramAllLib
 
@@ -414,8 +414,9 @@ final class FileSendsTests: XCTestCase {
             let telegram = Telegram()
             telegram.deliver(sent(201, as: 5001))
             telegram.creationScript = [row.first, { self.created(202) }, { self.created(203) }]
+            let before = row.before
             let call = Task {
-                if row.before { withUnsafeCurrentTask { $0?.cancel() } }
+                if before { withUnsafeCurrentTask { $0?.cancel() } }
                 return await telegram.send([[0], [1], [2]])
             }
             let got = await call.value

@@ -82,7 +82,7 @@ final class RunAnswersBeforeExitTests: XCTestCase {
         try await server.run()
         let ids = await transport.respondedIDs
         XCTAssertEqual(ids.sorted(), [1, 2])
-        let objects = await transport.sentObjects
+        let objects = await transport.sentObjects()
         XCTAssertTrue(objects.allSatisfy { $0["result"] != nil }, "\(objects)")
         let isOpen = await server.isTDLibOpen
         XCTAssertFalse(isOpen)
@@ -100,7 +100,7 @@ final class RunAnswersBeforeExitTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
         let ids = await transport.respondedIDs
         XCTAssertEqual(ids.sorted(), [1, 2])
-        let objects = await transport.sentObjects
+        let objects = await transport.sentObjects()
         let call = try XCTUnwrap(objects.first { $0["id"] as? Int == 2 })
         let result = try XCTUnwrap(call["result"] as? [String: Any], "\(call)")
         XCTAssertNil(result["isError"], "false is the default, and the SDK leaves it out: \(result)")
@@ -137,7 +137,7 @@ final class RunAnswersBeforeExitTests: XCTestCase {
         let start = ContinuousClock.now
         try await server.run()
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(2), "run() waited for an answer that never comes")
-        let objects = await transport.sentObjects
+        let objects = await transport.sentObjects()
         XCTAssertEqual(objects.count, 2, "\(objects)")
         XCTAssertTrue(objects.contains { $0["id"] as? Int == 1 && $0["result"] != nil }, "\(objects)")
         XCTAssertTrue(objects.contains { $0["id"] as? Int == 2 && $0["error"] != nil },

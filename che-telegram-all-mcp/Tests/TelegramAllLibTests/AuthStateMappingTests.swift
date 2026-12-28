@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// Which TDLib authorization states the client tracks (PsychQuant/che-msg#64).

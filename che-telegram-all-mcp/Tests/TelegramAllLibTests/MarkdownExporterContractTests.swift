@@ -70,7 +70,7 @@ final class MarkdownExporterContractTests: XCTestCase {
     func testValidateOutputPathRespectsExportRoot() throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("export-root-\(UUID().uuidString)")
-        addTeardownBlock { try? fm.removeItem(at: base) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
         let root = base.appendingPathComponent("exports")
         let outside = base.appendingPathComponent("outside")
         for dir in [root.appendingPathComponent("2026"), outside, base.appendingPathComponent("exportsx")] {
@@ -175,7 +175,7 @@ final class MarkdownExporterContractTests: XCTestCase {
     func testExporterChecksItsExportRootBeforeReading() async throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("exporter-root-\(UUID().uuidString)")
-        addTeardownBlock { try? fm.removeItem(at: base) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
         let root = base.appendingPathComponent("exports"), outside = base.appendingPathComponent("outside")
         for dir in [root, outside] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
         let source = RecordingSource()
@@ -245,7 +245,7 @@ final class MarkdownExporterContractTests: XCTestCase {
     func testAPathByInodeIsJudgedByTheDirectoryItNames() throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("inode-\(UUID().uuidString)")
-        addTeardownBlock { try? fm.removeItem(at: base) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
         for directory in ["project/.claude/rules", "outside"] {
             try fm.createDirectory(at: base.appendingPathComponent(directory), withIntermediateDirectories: true)
         }

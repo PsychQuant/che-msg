@@ -1,5 +1,5 @@
 import Foundation
-import TDLibKit
+@preconcurrency import TDLibKit
 
 /// Runs one TDLibKit request, turning TDLibKit's own error into `TDError.tdlibError` with
 /// TDLib's code and message (PsychQuant/che-msg#71). Every request outside the four

@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// The `file` field of message JSON (PsychQuant/che-msg#69, task 6.2). Synthetic values only.
