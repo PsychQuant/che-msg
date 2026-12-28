@@ -5,7 +5,7 @@ import XCTest
 /// when the loop sleeps, and the lock and the state file in a private directory.
 final class SyncProcessTests: XCTestCase {
     /// TDLib as the loop sees it.
-    private final class FakeTDLib: SyncClient {
+    private final class FakeTDLib: SyncClient, @unchecked Sendable {
         var state: TDLibClient.AuthState
         var closes = true
         private(set) var closeCalls = 0
@@ -20,8 +20,8 @@ final class SyncProcessTests: XCTestCase {
     }
 
     /// Everything around one sync process. `beats` holds what the state file said each time the loop went to
-    /// sleep, with the seconds since the start.
-    private final class World {
+    /// sleep, with the seconds since the start. Unchecked: only the loop uses it while it runs.
+    private final class World: @unchecked Sendable {
         let cache: URL
         private(set) lazy var syncState = TDLibSyncState(clock: { [unowned self] in self.uptime })
         var uptime: TimeInterval = 0

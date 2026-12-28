@@ -1,5 +1,5 @@
 import Foundation
-import TDLibKit
+@preconcurrency import TDLibKit
 
 /// Sending local files from the user's own account (PsychQuant/che-msg#116).
 extension TDLibClient {

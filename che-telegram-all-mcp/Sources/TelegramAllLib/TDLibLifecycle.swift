@@ -1,8 +1,7 @@
 import Foundation
 
-/// A TDLib instance that can be asked to close. `SendableMetatype`: no conformance is bound to an actor, so
-/// generic code outside `TDLibLifecycle` can hand its client type to it.
-public protocol TDLibClosable: AnyObject, SendableMetatype {
+/// A TDLib instance that can be asked to close.
+public protocol TDLibClosable: AnyObject, Sendable {
     /// Asks TDLib to close and waits for `authorizationStateClosed`; returns
     /// false if TDLib has not reported it within `timeout` seconds.
     func close(timeout: TimeInterval) async -> Bool
@@ -47,7 +46,7 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
     ///   - clock: monotonic seconds.
     ///   - log: receives the line written when a close does not finish.
     ///   - open: creates the TDLib client.
-    public init(lock: TDLibProcessLock, idleTimeout: TimeInterval?,
+    public init(lock: sending TDLibProcessLock, idleTimeout: TimeInterval?,
                 clock: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                 log: @escaping @Sendable (String) -> Void = { fputs($0 + "\n", stderr) },
                 open: @escaping @Sendable () async throws -> Client) {
@@ -69,7 +68,7 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
     /// The TDLib client, opened if needed. Throws `heldByAnotherProcess`
     /// without opening anything when another process holds TDLib. When TDLib
     /// cannot be opened, `whenOpenFails` runs before the lock is released.
-    public func client(whenOpenFails: @Sendable () -> Void = {}) async throws -> Client {
+    public func client(whenOpenFails: @Sendable () async -> Void = {}) async throws -> Client {
         while true {
             switch state {
             case .open(let client):
@@ -91,7 +90,7 @@ public actor TDLibLifecycle<Client: TDLibClosable> {
                     lastUse = clock()
                     return client
                 } catch {
-                    whenOpenFails()
+                    await whenOpenFails()
                     state = .closed
                     lock.release()
                     throw error

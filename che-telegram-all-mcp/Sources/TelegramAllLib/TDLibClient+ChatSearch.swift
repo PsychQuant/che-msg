@@ -1,4 +1,4 @@
-import TDLibKit
+@preconcurrency import TDLibKit
 
 /// The requests behind `searchChats`; `findChats` decides which of them are made (#100). What they ask
 /// for and what is read from the answers is below, apart from the requests, which need a TDLib session.

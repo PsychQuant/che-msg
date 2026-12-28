@@ -6,7 +6,7 @@ import XCTest
 final class LocalCacheArchiveTests: XCTestCase {
     /// Pages like LocalTDLibReader: newest first, strictly below the cursor (`message_id < from`,
     /// as TDLib; #73), messages carry a type but no file or caption.
-    final class StrictReader: LocalCacheReading {
+    final class StrictReader: LocalCacheReading, @unchecked Sendable {
         var messages: [[String: Any]]
         var cursors: [Int64] = []
         var limits: [Int] = []

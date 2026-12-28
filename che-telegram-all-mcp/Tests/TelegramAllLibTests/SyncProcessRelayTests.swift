@@ -4,7 +4,7 @@ import XCTest
 /// The sync process while it runs archives for others (PsychQuant/che-msg#62): a fake TDLib and a fake archive, a
 /// real socket in a private directory, and a clock that only moves when the process sleeps.
 final class SyncProcessRelayTests: XCTestCase {
-    private final class FakeTDLib: SyncClient {
+    private final class FakeTDLib: SyncClient, @unchecked Sendable {
         var state = TDLibClient.AuthState.ready
         var onClose: () -> Void = {}
         func getAuthState() -> TDLibClient.AuthState { state }
@@ -94,7 +94,7 @@ final class SyncProcessRelayTests: XCTestCase {
                     running = world.ask(777)
                     try await eventually { world.backend.started == [777] }
                     waiting = world.ask(888)
-                    try await eventually { world.process?.waitingRequests == 1 }
+                    try await eventually { await world.process?.waitingRequests == 1 }
                     endedAt = world.uptime + 10
                     withUnsafeCurrentTask { $0?.cancel() }
                     return
@@ -165,11 +165,12 @@ final class SyncProcessRelayTests: XCTestCase {
                 running = world.ask(777)
                 try await eventually { world.backend.started == [777] }
                 waiting = world.ask(888)
-                try await eventually { world.process?.waitingRequests == 1 }
+                try await eventually { await world.process?.waitingRequests == 1 }
                 world.client.state = .closing
             } else if world.client.state == .closing {
                 XCTAssertFalse(world.socketIsThere, "at \(world.uptime)")
-                XCTAssertEqual(world.process?.waitingRequests, 0)
+                let waitingRequests = await world.process?.waitingRequests
+                XCTAssertEqual(waitingRequests, 0)
                 if world.uptime >= 13 {
                     world.client.state = .closed
                     world.backend.release(777)

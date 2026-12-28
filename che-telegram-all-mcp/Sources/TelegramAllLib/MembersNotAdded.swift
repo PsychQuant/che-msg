@@ -1,5 +1,5 @@
 import Foundation
-import TDLibKit
+@preconcurrency import TDLibKit
 
 /// A user TDLib did not add to a chat (PsychQuant/che-msg#185).
 public struct MemberNotAddedError: LocalizedError, Equatable {

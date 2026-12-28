@@ -1,4 +1,5 @@
 import Darwin
+import os
 import XCTest
 @testable import TelegramAllLib
 
@@ -129,10 +130,9 @@ enum SyncFixture {
         XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
         let owner = cache.appendingPathComponent("che-telegram-all-mcp.tdlib.owner")
         try "\(pid)\n".write(to: owner, atomically: true, encoding: .utf8)
-        var held = true
-        let release = {
-            guard held else { return }
-            held = false
+        let held = OSAllocatedUnfairLock(initialState: true)
+        let release: @Sendable () -> Void = {
+            guard held.withLock({ held in defer { held = false }; return held }) else { return }
             try? FileManager.default.removeItem(at: owner)
             close(fd)
         }

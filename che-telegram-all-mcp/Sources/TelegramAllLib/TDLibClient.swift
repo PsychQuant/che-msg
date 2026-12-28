@@ -1,5 +1,5 @@
 import Foundation
-import TDLibKit
+@preconcurrency import TDLibKit
 import TDLibFramework
 
 // MARK: - File-scope helpers (testable seams)
@@ -71,7 +71,7 @@ struct TDLibKitCredentialRequests: CredentialRequestSending, @unchecked Sendable
 }
 
 /// Manages a TDLib client session with authentication state tracking.
-public final class TDLibClient {
+public final class TDLibClient: Sendable {
     /// One manager, and so one `td_receive` loop, for the whole process. TDLib
     /// allows only one thread at a time in `td_receive`, and every manager runs
     /// its own loop that can stay blocked in it for 10 seconds, so a client

@@ -20,7 +20,8 @@ final class DumpChatToMarkdownE2ETests: XCTestCase {
 
     /// Per-class shared client. TDLib allows only one receive thread per process,
     /// so tests share a single client instance.
-    private static var sharedClient: TDLibClient?
+    /// Unsafe: set once by `setUp`, which waits for it, before the first test reads it.
+    private nonisolated(unsafe) static var sharedClient: TDLibClient?
     private var client: TDLibClient { Self.sharedClient! }
 
     override class func setUp() {

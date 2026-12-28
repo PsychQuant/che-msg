@@ -1,4 +1,5 @@
 import Darwin
+import os
 import XCTest
 @testable import TelegramAllLib
 
@@ -245,11 +246,11 @@ final class SyncRelayTests: XCTestCase {
 
     // spectra-scenario: telegram-sync-process / A request that is cancelled gets no answer / an archive that ends with an error as soon as it is cancelled
     func testTheConnectionHasEndedBeforeTheRequestIsCancelled() async throws {
-        let isWaiting = DispatchSemaphore(value: 0), clientHasHeard = DispatchSemaphore(value: 0)
+        let isWaiting = OSAllocatedUnfairLock(initialState: false), clientHasHeard = DispatchSemaphore(value: 0)
         let held = Held(), request = archive(), place = self.place
         let relay = SyncRelay { _ in
             try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { held.continuation = $0; isWaiting.signal() }
+                try await withCheckedThrowingContinuation { held.continuation = $0; isWaiting.withLock { $0 = true } }
             } onCancel: {
                 // Runs inside `cancel()`, so what `abandon` does after that has not been done yet.
                 held.connectionHadEnded = clientHasHeard.wait(timeout: .now() + 5) == .success
@@ -261,7 +262,7 @@ final class SyncRelayTests: XCTestCase {
             defer { clientHasHeard.signal() }
             return await SyncRelayClient.ask(request, at: place)
         }
-        try await eventually { isWaiting.wait(timeout: .now()) == .success }
+        try await eventually { isWaiting.withLock { $0 } }
         relay.stopAccepting()
         relay.abandon()
         let outcome = await asked.value
@@ -342,9 +343,9 @@ final class FakeBackend: @unchecked Sendable {
 }
 
 /// Waits for something that happens on another thread, at most 10 seconds.
-func eventually(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async throws {
+func eventually(file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool) async throws {
     for _ in 0..<5000 {
-        if condition() { return }
+        if await condition() { return }
         try await Task.sleep(nanoseconds: 2_000_000)
     }
     XCTFail("did not happen", file: file, line: line)

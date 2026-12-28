@@ -282,7 +282,7 @@ final class LocalReaderToolTests: XCTestCase {
     func testDumpRefusesAPathOutsideTheExportRoot() async throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("dump-root-\(UUID().uuidString)")
-        addTeardownBlock { try? fm.removeItem(at: base) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
         let root = base.appendingPathComponent("exports"), outside = base.appendingPathComponent("outside")
         for dir in [root, outside] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
         let refused = outside.appendingPathComponent("chat.md").path

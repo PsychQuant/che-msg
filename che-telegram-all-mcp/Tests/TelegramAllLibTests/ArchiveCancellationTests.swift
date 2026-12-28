@@ -30,7 +30,7 @@ final class ArchiveCancellationTests: XCTestCase {
             try Data("jpg".utf8).write(to: downloaded)
             let source = Cancelling(file: downloaded, cancelsAtPage: cancelsAtPage)
             let archiver = ChatArchiver(source: source, sourceKind: .tdlib, isSynced: { true }, media: source)
-            let outcome = await Task { try await archiver.archive(.init(chatId: 777, outputDir: output, utcOffset: "+08:00")) }.result
+            let outcome = await Task { _ = try await archiver.archive(.init(chatId: 777, outputDir: output, utcOffset: "+08:00")) }.result
             XCTAssertThrowsError(try outcome.get()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
             let chat = output.appendingPathComponent("777")
             let days = try FileManager.default.contentsOfDirectory(atPath: chat.path).filter { $0.hasSuffix(".md") }
@@ -46,11 +46,11 @@ final class ArchiveCancellationTests: XCTestCase {
         try Data("jpg".utf8).write(to: downloaded)
         let source = Cancelling(file: downloaded, cancelsAtPage: true, cancelsAtDownload: false)
         let photo = try await source.message(chatId: 777, messageId: 5)
-        let outcome = await Task {
+        let hasFailed = await Task {
             await ArchiveMedia.ensure(photo, chatDir: output, downloader: source, maxBytes: nil,
-                                      markQuarantined: { _ in withUnsafeCurrentTask { $0?.cancel() } })
+                                      markQuarantined: { _ in withUnsafeCurrentTask { $0?.cancel() } }) == .failed
         }.value
-        XCTAssertEqual(outcome, .failed)
+        XCTAssertTrue(hasFailed)
         let media = ArchiveMedia.directory(chatDir: output, messageId: 5)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: media.path), [], "the temporary file is gone too")
 

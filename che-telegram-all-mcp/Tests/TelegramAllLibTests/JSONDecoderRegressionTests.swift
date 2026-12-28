@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// Covers spec requirement: "JSONDecoder snake_case invariant for TDLib updates"

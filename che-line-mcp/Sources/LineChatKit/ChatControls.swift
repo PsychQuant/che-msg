@@ -7,6 +7,20 @@ package struct ChatControls<Node> {
     package let role: (Node) -> String
     package let attribute: (Node, String) -> String
     package let children: (Node) -> [Node]
+    /// The button a row has now, asked of the row itself.
+    let buttonNow: (Node) -> Node?
+    /// Whether LINE answered that the element no longer exists.
+    let isRemoved: (Node) -> Bool
+
+    package init(role: @escaping (Node) -> String, attribute: @escaping (Node, String) -> String,
+                 children: @escaping (Node) -> [Node], buttonNow: @escaping (Node) -> Node? = { _ in nil },
+                 isRemoved: @escaping (Node) -> Bool = { _ in false }) {
+        self.role = role
+        self.attribute = attribute
+        self.children = children
+        self.buttonNow = buttonNow
+        self.isRemoved = isRemoved
+    }
 
     /// A chat list is distinct from the adjacent contacts and search field.
     /// Keep its element identity only. Never visit a row or read a value.
@@ -44,7 +58,8 @@ package struct ChatControls<Node> {
 }
 
 extension ChatControls where Node == AXUIElement {
-    package static var live: Self { Self(role: AX.role, attribute: AX.string, children: AX.children) }
+    package static var live: Self { Self(role: AX.role, attribute: AX.string, children: AX.children,
+                                          buttonNow: AX.buttonNow(in:), isRemoved: AX.isRemoved) }
 }
 
 extension ChatControls {
@@ -88,23 +103,39 @@ extension ChatControls {
         return found.labels[0]
     }
 
-    /// The titles of each row, nil when it has none. `check` runs before
-    /// every row and can stop a read that takes too long.
+    /// The titles of each row, nil when it has none. Rows that LINE has
+    /// removed are left out: its list goes on naming them. `check` runs
+    /// before every row and can stop a read that takes too long.
     func rowTitles(_ rows: [Node], check: () throws -> Void = {}) rethrows -> [[String]?] {
-        try rows.map { row in
+        var titles: [[String]?] = []
+        for row in rows {
             try check()
-            return titledCell(row)?.labels
+            // Asked only of a row without a title, and last: LINE can remove
+            // a row while it is being read.
+            let labels = titledCell(row)?.labels
+            if labels == nil, isRemoved(row) { continue }
+            titles.append(labels)
         }
+        return titles
     }
 
     /// The cell of a chat list row with its title attributes, the cell's
-    /// first. LINE 26.7 has a button in its place. Nil without a title. Never infer the selected conversation
-    /// from the row's index.
+    /// first. LINE 26.7 has a button in its place, and replaces it when the
+    /// row changes while the row goes on listing the old one, which has no
+    /// role any more. Nil without a title. Never infer the selected
+    /// conversation from the row's index.
     private func titledCell(_ row: Node) -> (cell: Node, labels: [String])? {
         let cells = children(row)
-        guard role(row) == kAXRowRole, cells.count == 1, let cell = cells.first,
-              [kAXCellRole, kAXButtonRole].contains(role(cell)) else { return nil }
+        guard role(row) == kAXRowRole, cells.count == 1, let listed = cells.first,
+              let cell = named(listed, or: { buttonNow(row) }) else { return nil }
         let labels = [cell, row].map { attribute($0, kAXTitleAttribute) }.filter { !$0.isEmpty }
         return labels.isEmpty ? nil : (cell, labels)
+    }
+
+    /// `listed`, or the row's present button when `listed` has no role left.
+    private func named(_ listed: Node, or current: () -> Node?) -> Node? {
+        let kinds = [kAXCellRole, kAXButtonRole], kind = role(listed)
+        guard kind.isEmpty else { return kinds.contains(kind) ? listed : nil }
+        return current().flatMap { kinds.contains(role($0)) ? $0 : nil }
     }
 }

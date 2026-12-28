@@ -48,7 +48,7 @@ final class SyncRelay: @unchecked Sendable {
                 let accepted = accept(descriptor, nil, nil)
                 guard accepted >= 0 else { return }
                 let client = UnixStream(descriptor: accepted)
-                self?.connections.async { self?.receive(from: client) }
+                self?.connections.async { [weak self] in self?.receive(from: client) }
             }
         }
         source.setCancelHandler { close(descriptor) }

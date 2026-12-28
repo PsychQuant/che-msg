@@ -52,7 +52,7 @@ struct LevelDBTests {
     }
 
     /// Each case breaks the sample table in one way.
-    static let brokenTables: [(String, ([UInt8]) -> [UInt8])] = [
+    static let brokenTables: [(String, @Sendable ([UInt8]) -> [UInt8])] = [
         ("shorter than a footer", { Array($0.suffix(47)) }),
         ("wrong magic", { var t = $0; t[t.count - 1] ^= 0xFF; return t }),
         ("block checksum mismatch", { var t = $0; t[3] ^= 0x01; return t }),

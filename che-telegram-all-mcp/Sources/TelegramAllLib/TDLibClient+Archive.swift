@@ -1,5 +1,5 @@
 import Foundation
-import TDLibKit
+@preconcurrency import TDLibKit
 
 /// Paging below a cursor (PsychQuant/che-msg#69).
 internal enum ArchiveCursor {

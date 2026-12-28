@@ -32,8 +32,7 @@ public enum SyncLogin {
         if let running = SyncHolder(cacheDirectory: lock.cacheDirectory).current(), running.authorizationState == "ready" { return }
         do {
             let state = try await TDLibCommandSession.run(lock: lock, open: open) { client in
-                nonisolated(unsafe) let client = client
-                return try await settledState(of: client, sleep: sleep) { try await setParameters(client, credentials) }
+                try await settledState(of: client, sleep: sleep) { try await setParameters(client, credentials) }
             }
             switch state {
             case .ready: return

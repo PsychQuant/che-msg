@@ -31,9 +31,8 @@ public struct SyncClock: Sendable {
 /// loop sends no requests; it keeps TDLib open and says in the state file how it is doing.
 ///
 /// Opening, closing and the lock are `TDLibLifecycle`'s, without an idle close. While TDLib is logged in, a
-/// `SyncRelay` takes archive requests of the MCP server, on tasks of its own. Only the task in `run` uses this
-/// object, so it needs no lock.
-public final class SyncProcess<Client: SyncClient> {
+/// `SyncRelay` takes archive requests of the MCP server, on tasks of its own.
+public actor SyncProcess<Client: SyncClient> {
     /// Seconds between two heartbeats, and between two tries while another process holds TDLib.
     static var beat: TimeInterval { 10 }
     /// How long TDLib gets to leave the states in which it asks for its parameters or closes.
@@ -67,14 +66,14 @@ public final class SyncProcess<Client: SyncClient> {
     ///   - userVersion: reads `user_version` of the database; called once each time TDLib is authorized.
     ///   - archive: does what another process asks for on the socket; without it there is no socket.
     ///   - open: creates the client and sets its parameters. It must not log in.
-    public init(lock: TDLibProcessLock, pid: Int32 = getpid(),
+    public init(lock: sending TDLibProcessLock, pid: Int32 = getpid(),
                 tdlib: (version: String, commit: String) = TDLibCacheDatabase.linkedTDLibVersion(),
                 syncState: TDLibSyncState, userVersion: @escaping @Sendable () -> Int?, clock: SyncClock = SyncClock(),
                 log: @escaping @Sendable (String) -> Void,
                 archive: (@Sendable (Client, SyncRequest) async throws -> String)? = nil,
                 open: @escaping @Sendable () async throws -> Client) {
-        lifecycle = TDLibLifecycle(lock: lock, idleTimeout: nil, clock: clock.uptime, log: log, open: open)
         cacheDirectory = lock.cacheDirectory
+        lifecycle = TDLibLifecycle(lock: lock, idleTimeout: nil, clock: clock.uptime, log: log, open: open)
         self.pid = pid
         self.tdlib = tdlib
         self.syncState = syncState
@@ -102,8 +101,7 @@ public final class SyncProcess<Client: SyncClient> {
     private func round() async -> Bool {
         let client: Client
         do {
-            nonisolated(unsafe) let process = self
-            client = try await lifecycle.client { process.write(.needsLogin, authorization: .waitingForParameters) }
+            client = try await lifecycle.client { await self.write(.needsLogin, authorization: .waitingForParameters) }
         } catch TDLibLifecycle<Client>.AccessError.heldByAnotherProcess(let holder) {
             say("status", "TDLib is in use by \(holder.map { "process \($0)" } ?? "another process"); "
                 + "trying again every \(Int(Self.beat)) s")
@@ -164,7 +162,6 @@ public final class SyncProcess<Client: SyncClient> {
     private func serve(_ client: Client) {
         if relay?.hasEnded == true { relay = nil }
         guard relay == nil, let archive else { return }
-        nonisolated(unsafe) let client = client
         let relay = SyncRelay { try await archive(client, $0) }
         do {
             try relay.start(at: SyncSocket(cacheDirectory: cacheDirectory))
@@ -189,8 +186,6 @@ public final class SyncProcess<Client: SyncClient> {
             await Task.detached { await Self.wait(Self.requestGrace, for: relay, clock) }.value
             relay.abandon()
         }
-        // This task waits for `shutdown`, so nothing else uses the process meanwhile.
-        nonisolated(unsafe) let process = self
         // The step before the release runs in a task of the lifecycle, which is not the one that is cancelled.
         let isToldToEnd = OSAllocatedUnfairLock(initialState: false)
         await withTaskCancellationHandler {
@@ -198,12 +193,12 @@ public final class SyncProcess<Client: SyncClient> {
                 if let relay {
                     await Self.wait(Self.requestEnd, for: relay, clock)
                     guard !relay.isRunning else {
-                        process.say("request", "the archive of another session did not end")
+                        await self.say("request", "the archive of another session did not end")
                         return false
                     }
                 }
                 let ends = isToldToEnd.withLock { $0 }
-                process.write(ends ? .stopped : status, authorization: ends ? nil : authorization)
+                await self.write(ends ? .stopped : status, authorization: ends ? nil : authorization)
                 return true
             }
         } onCancel: {

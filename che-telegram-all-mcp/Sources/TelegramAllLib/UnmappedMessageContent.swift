@@ -1,4 +1,4 @@
-import TDLibKit
+@preconcurrency import TDLibKit
 
 /// The TDLib constructor name of a TDLibKit enum value, such as `messageContact` or
 /// `callDiscardReasonMissed` (PsychQuant/che-msg#117).

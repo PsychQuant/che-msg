@@ -93,7 +93,7 @@ final class TDLibClosedClientTests: XCTestCase {
             source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
                 .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
         }
-        let classStart = try XCTUnwrap(client.range(of: "public final class TDLibClient {"))
+        let classStart = try XCTUnwrap(client.range(of: "public final class TDLibClient: Sendable {"))
         let seam = String(client[..<classStart.lowerBound])
         let body = String(client[classStart.lowerBound...])
 

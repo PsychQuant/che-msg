@@ -1,4 +1,4 @@
-import TDLibKit
+@preconcurrency import TDLibKit
 import XCTest
 @testable import TelegramAllLib
 

@@ -66,8 +66,5 @@ let package = Package(
             ],
             path: "Tests/CheSlackMCPCoreTests"
         ),
-    ],
-    // Typed throws and Swift Testing need a Swift 6 toolchain; the code is
-    // still checked in the Swift 5 language mode.
-    swiftLanguageModes: [.v5]
+    ]
 )

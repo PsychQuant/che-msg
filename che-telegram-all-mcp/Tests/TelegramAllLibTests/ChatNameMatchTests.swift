@@ -64,7 +64,7 @@ final class ChatNameMatchTests: XCTestCase {
     // MARK: - TDLib mode
 
     /// TDLib as `search_chats` sees it: what `searchChats` answers, the two lists, and the chats.
-    private final class Source: ChatSearchSource {
+    private final class Source: ChatSearchSource, @unchecked Sendable {
         enum Archive { case chats([Int64]), refused(Error), unanswered }
         var answer: [Int64] = []
         var main: [Int64] = [], archive = Archive.chats([])

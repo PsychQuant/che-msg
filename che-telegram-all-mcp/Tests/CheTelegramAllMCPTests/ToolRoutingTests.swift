@@ -11,7 +11,7 @@ import TelegramAllLib
 /// Another process is played by a second open file description holding the
 /// flock in a private cache directory, with PID 4242 recorded as its owner.
 final class ToolRoutingTests: XCTestCase {
-    private final class FakeReader: LocalCacheReading {
+    private final class FakeReader: LocalCacheReading, @unchecked Sendable {
         var calls: [String] = []
         /// The `exportRoot` each `dump_chat_to_markdown` call received (#21).
         var dumpExportRoots: [String?] = []

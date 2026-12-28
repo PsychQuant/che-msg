@@ -24,7 +24,7 @@ let package = Package(
             name: "CTDLibSQLite",
             path: "Sources/CTDLibSQLite"
         ),
-        // Swift 5 mode, with the command line and the tests: TDLibKit has no Sendable types. The MCP server is in Swift 6 mode.
+        // TDLibKit has no Sendable types yet, so it is imported with @preconcurrency.
         .target(
             name: "TelegramAllLib",
             dependencies: [
@@ -32,8 +32,7 @@ let package = Package(
                 .product(name: "TDLibKit", package: "TDLibKit"),
                 .product(name: "TDLibFramework", package: "TDLibFramework"),
             ],
-            path: "Sources/TelegramAllLib",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            path: "Sources/TelegramAllLib"
         ),
         .target(
             name: "CheTelegramAllMCPCore",
@@ -54,33 +53,28 @@ let package = Package(
                 "TelegramAllLib",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
-            path: "Sources/telegram-all",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            path: "Sources/telegram-all"
         ),
         .testTarget(
             name: "TelegramAllLibTests",
             dependencies: ["TelegramAllLib", "CTDLibSQLite", "CheTelegramAllMCPCore"],
             path: "Tests/TelegramAllLibTests",
-            resources: [.copy("Fixtures")],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            resources: [.copy("Fixtures")]
         ),
         .testTarget(
             name: "E2ETests",
             dependencies: ["TelegramAllLib", "CheTelegramAllMCPCore"],
-            path: "Tests/E2ETests",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            path: "Tests/E2ETests"
         ),
         .testTarget(
             name: "TelegramAllCLITests",
             dependencies: ["telegram-all", "TelegramAllLib"],
-            path: "Tests/TelegramAllCLITests",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            path: "Tests/TelegramAllCLITests"
         ),
         .testTarget(
             name: "CheTelegramAllMCPTests",
             dependencies: ["CheTelegramAllMCPCore", "TelegramAllLib"],
-            path: "Tests/CheTelegramAllMCPTests",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            path: "Tests/CheTelegramAllMCPTests"
         ),
     ]
 )

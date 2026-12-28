@@ -1,5 +1,5 @@
 import XCTest
-import TDLibKit
+@preconcurrency import TDLibKit
 @testable import TelegramAllLib
 
 /// Random answers to `forwardMessages` (PsychQuant/che-msg#130), read by the function

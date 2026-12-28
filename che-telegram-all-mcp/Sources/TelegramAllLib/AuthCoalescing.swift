@@ -12,15 +12,14 @@ import os
 /// `OSAllocatedUnfairLock` is non-reentrant; the critical section MUST NOT
 /// suspend. Holders use the lock only for atomic compare-and-swap on the
 /// `task` field.
-internal final class TaskFieldHolder: @unchecked Sendable {
-    private let lock = OSAllocatedUnfairLock()
-    private var task: Task<Void, Error>?
+internal final class TaskFieldHolder: Sendable {
+    private let task = OSAllocatedUnfairLock<Task<Void, Error>?>(initialState: nil)
 
     init() {}
 
     /// Returns the current task without claiming the slot.
     func current() -> Task<Void, Error>? {
-        lock.withLock { task }
+        task.withLock { $0 }
     }
 
     /// Atomically:
@@ -29,7 +28,8 @@ internal final class TaskFieldHolder: @unchecked Sendable {
     ///   returns it. Wraps `make()` to clear the field after completion
     ///   so the next caller starts a new run.
     func acquireOrCreate(_ make: () -> Task<Void, Error>) -> Task<Void, Error> {
-        lock.withLock {
+        // Unchecked: `make` runs here, before this returns, and is kept nowhere.
+        task.withLockUnchecked { task in
             if let existing = task { return existing }
             let fresh = make()
             task = fresh
@@ -42,7 +42,7 @@ internal final class TaskFieldHolder: @unchecked Sendable {
     /// The match check prevents a stale clear from blowing away a newer
     /// in-flight task.
     func clearIfMatches(_ done: Task<Void, Error>) {
-        lock.withLock {
+        task.withLock { task in
             if task == done { task = nil }
         }
     }

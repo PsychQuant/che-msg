@@ -4,11 +4,6 @@ import XCTest
 /// Which result a message ends up with when updates come early, late, twice or
 /// in quick succession (PsychQuant/che-msg#141, #142, #143, #144, #146).
 final class SendResultOrderTests: XCTestCase {
-    private func key(_ id: Int64) -> SendKey { SendKey(chatId: 42, messageId: id) }
-
-    private func update(_ json: String, to waiter: SendResultWaiter) {
-        TDLibClient.recordSendResults(in: Data(json.utf8), to: waiter)
-    }
 
     /// Waits until `condition` holds; fails after five seconds.
     private func until(_ what: String, _ condition: () -> Bool) async {
@@ -185,4 +180,10 @@ private final class Gate: @unchecked Sendable {
         }
         released.forEach { $0.resume() }
     }
+}
+
+private func key(_ id: Int64) -> SendKey { SendKey(chatId: 42, messageId: id) }
+
+private func update(_ json: String, to waiter: SendResultWaiter) {
+    TDLibClient.recordSendResults(in: Data(json.utf8), to: waiter)
 }

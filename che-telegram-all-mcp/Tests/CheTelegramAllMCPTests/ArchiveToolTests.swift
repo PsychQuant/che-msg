@@ -9,7 +9,7 @@ import TelegramAllLib
 /// TDLib client is ever created.
 final class ArchiveToolTests: XCTestCase {
     /// Pages like LocalTDLibReader (newest first, strictly below the cursor as TDLib does, no file info; #73).
-    private final class PagingReader: LocalCacheReading {
+    private final class PagingReader: LocalCacheReading, @unchecked Sendable {
         var messages: [[String: Any]] = []
         var historyCalls = 0
         func getChatHistory(chatId: Int64, limit: Int, fromMessageId: Int64, maxMessages: Int?,

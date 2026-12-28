@@ -128,7 +128,7 @@ public enum ArchiveMedia {
     }
 
     /// The quarantine given to every media file the archive saves (LSQuarantine.h key and value).
-    static let quarantineProperties: [String: Any] = ["LSQuarantineType": "LSQuarantineTypeInstantMessageAttachment"]
+    static let quarantineProperties = ["LSQuarantineType": "LSQuarantineTypeInstantMessageAttachment"]
 
     /// Gives `file` the archive's quarantine properties.
     static func markQuarantined(_ file: URL) throws {
