@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// SIGTERM (launchd, `kill`) and SIGINT (Control-C) as a cancellation, so that TDLib is closed before the process
 /// ends (PsychQuant/che-msg#62).
@@ -33,17 +34,20 @@ public enum TerminationSignals {
     }
 
     /// A cancellation that can come before there is anything to cancel.
-    private final class Cancellation: @unchecked Sendable {
-        private let lock = NSLock()
-        private var isCancelled = false
-        private var action: (@Sendable () -> Void)?
+    private final class Cancellation: Sendable {
+        private struct State {
+            var isCancelled = false
+            var action: (@Sendable () -> Void)?
+        }
+
+        private let state = OSAllocatedUnfairLock(initialState: State())
 
         func cancel() {
-            lock.withLock { isCancelled = true; return action }?()
+            state.withLock { $0.isCancelled = true; return $0.action }?()
         }
 
         func attach(_ action: @escaping @Sendable () -> Void) {
-            if lock.withLock({ self.action = action; return isCancelled }) { action() }
+            if state.withLock({ $0.action = action; return $0.isCancelled }) { action() }
         }
     }
 }

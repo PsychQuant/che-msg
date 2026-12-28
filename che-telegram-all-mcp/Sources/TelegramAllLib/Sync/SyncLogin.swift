@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Whether the sync process could work once launchd runs it (PsychQuant/che-msg#62): it never logs in, and it has
 /// no environment variables. `telegram-all sync install` asks this before it installs anything.
@@ -53,26 +54,17 @@ public enum SyncLogin {
     private static func settledState<Client: SyncClient>(
         of client: Client, sleep: (TimeInterval) async -> Void, setParameters: @escaping @Sendable () async throws -> Void
     ) async throws -> TDLibClient.AuthState {
-        let refusal = Refusal()
-        let setting = Task { do { try await setParameters() } catch { refusal.error = error } }
+        // Why TDLib did not take its parameters.
+        let refusal = OSAllocatedUnfairLock<Error?>(initialState: nil)
+        let setting = Task { do { try await setParameters() } catch { refusal.withLock { $0 = error } } }
         defer { setting.cancel() }
         var waited: TimeInterval = 0
         while true {
-            if let error = refusal.error { throw error }
+            if let error = refusal.withLock({ $0 }) { throw error }
             let state = client.getAuthState()
             guard state == .waitingForParameters, waited < timeout else { return state }
             await sleep(0.2)
             waited += 0.2
-        }
-    }
-
-    /// Why TDLib did not take its parameters.
-    private final class Refusal: @unchecked Sendable {
-        private let lock = NSLock()
-        private var stored: Error?
-        var error: Error? {
-            get { lock.withLock { stored } }
-            set { lock.withLock { stored = newValue } }
         }
     }
 }

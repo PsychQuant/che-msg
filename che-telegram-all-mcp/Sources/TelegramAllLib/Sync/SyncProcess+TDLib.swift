@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension SyncProcess where Client == TDLibClient {
     /// The sync process of this account: the real lock, TDLib and API credentials.
@@ -30,10 +31,9 @@ extension SyncProcess where Client == TDLibClient {
 }
 
 /// The user version source of the TDLib opened last.
-private final class LatestUserVersion: @unchecked Sendable {
-    private let lock = NSLock()
-    private var source: TDLibUserVersion?
+private final class LatestUserVersion: Sendable {
+    private let source = OSAllocatedUnfairLock<TDLibUserVersion?>(initialState: nil)
 
-    func prepare(_ source: TDLibUserVersion) { lock.withLock { self.source = source } }
-    func read() -> Int? { lock.withLock { source }?.read() }
+    func prepare(_ new: TDLibUserVersion) { source.withLock { $0 = new } }
+    func read() -> Int? { source.withLock { $0 }?.read() }
 }
