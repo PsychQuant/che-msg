@@ -72,7 +72,8 @@ struct ChatListTests {
     }
 
     /// Every row with a title can have the name, also one this search
-    /// cannot name.
+    /// cannot name. A row without any title cannot be compared.
+    // spectra-scenario: line-ax-export / Search the rows of the chat list / Unreadable rows and a name's uniqueness
     @Test func aRowWithoutAClearNameStillCounts() throws {
         var other = Self.row("讀書會, 二")
         other.title = "讀書會, 二, 好, 昨天"
@@ -80,6 +81,8 @@ struct ChatListTests {
         let result = try search(rows, "二")
         #expect(result.unreadableRowCount == 1 && result.items.map(\.title) == ["讀書會, 二"])
         #expect(result.items.map(\.unique) == [false])
+        let untitled = try search([rows[0], Self.row("")], "二")
+        #expect(untitled.unreadableRowCount == 1 && untitled.items.map(\.unique) == [true])
     }
 
     // spectra-scenario: line-ax-export / Search the rows of the chat list / More matches than the limit
@@ -92,7 +95,8 @@ struct ChatListTests {
     // spectra-scenario: line-ax-export / Search the rows of the chat list / Only other rows make a name not unique
     @Test(arguments: [
         (["小晴, 晚餐, 3人, 7點, 昨天"], [true]), (["小晴, 晚餐, 3人, 7點, 昨天", "小晴, 好, 昨天"], [false, true]),
-        (["小晴, 5人", "別的聊天室, 好, 昨天"], [true]), (["小晴 , 好, 昨天"], [true]),
+        (["小晴, 5人", "別的聊天室, 好, 昨天"], [true]),
+        (["小晴, 5人", "小晴, 5人"], [false, false]), (["小晴, 5人", "小晴, 好, 昨天"], [false, false]), (["小晴 , 好, 昨天"], [true]),
     ])
     func uniqueLooksOnlyAtTheOtherRows(labels: [String], unique: [Bool]) throws {
         #expect(try search(labels.map(Self.row), "小晴").items.map(\.unique) == unique)

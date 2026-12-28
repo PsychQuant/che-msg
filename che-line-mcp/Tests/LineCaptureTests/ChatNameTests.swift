@@ -44,7 +44,7 @@ struct ChatNameTests {
     ] as [([Node], String?)])
     func headerGivesTheNameOnly(beside: [Node], name: String?) {
         switch controls.headerName(in: window(beside)) {
-        case .name(let found): #expect(found == name)
+        case .name(let label): #expect(ChatWindow.name(from: label) == name)
         case .none: #expect(name == nil)
         case .conflicting: Issue.record("not a conflict")
         }
@@ -118,6 +118,6 @@ struct ChatNameTests {
     }
 
     @Test func requestedTitleIsReducedLikeTheHeader() throws {
-        #expect(try ChatWindow.select(["讀書會"], title: "讀書會, 5人", titleOf: { $0 }) == "讀書會")
+        #expect(try ChatWindow.select(["讀書會"], title: "讀書會, 5人", headerOf: { $0 }) == "讀書會")
     }
 }

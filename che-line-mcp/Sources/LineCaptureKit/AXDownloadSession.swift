@@ -204,7 +204,7 @@ final class AXDownloadSession: DownloadSession {
                 throw ReadFailure("unexpected_panel")
             }
         }
-        let (root, list) = try ChatWindow.select(candidates, title: chatTitle) { ChatWindow.title(of: $0.0) }
+        let (root, list) = try ChatWindow.select(candidates, title: chatTitle) { ChatWindow.header(of: $0.0) }
         guard ui.belongsToLine(list), !AX.flag(root, kAXMinimizedAttribute),
               sheetOwners.allSatisfy({ AX.same($0, root) }) else { throw ReadFailure("chat_unconfirmed") }
         if let main {

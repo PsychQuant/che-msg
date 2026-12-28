@@ -16,15 +16,14 @@ final class AXOpenChat: OpenChat {
         let ui = try AXClient()
         let monitor = try ActivationMonitor(ui)
         try monitor.check()
-        window = try ChatWindow.select(Self.chatWindows(ui), title: title, titleOf: ChatWindow.title)
+        window = try ChatWindow.select(Self.chatWindows(ui, named: title != nil), title: title, headerOf: ChatWindow.header)
         self.ui = ui
         self.monitor = monitor
-        try check()
+        _ = try current()
     }
 
-    private static func chatWindows(_ ui: AXClient) throws -> [AXUIElement] {
-        guard let windows = AX.attribute(ui.app, kAXWindowsAttribute) as? [AXUIElement],
-              (1...12).contains(windows.count) else { throw ReadFailure("window_unconfirmed") }
+    private static func chatWindows(_ ui: AXClient, named: Bool = false) throws -> [AXUIElement] {
+        let windows = try ChatWindow.listed(AX.attribute(ui.app, kAXWindowsAttribute) as? [AXUIElement], named: named)
         var roots = [AXUIElement]()
         for root in windows {
             guard ui.belongsToLine(root), AX.role(root) == kAXWindowRole, !AX.flag(root, kAXModalAttribute),
@@ -40,21 +39,30 @@ final class AXOpenChat: OpenChat {
 
     var pid: pid_t { ui.pid }
 
-    func check() throws {
+    /// All chat windows, and the index of this one. Throws once LINE has
+    /// been in the foreground.
+    private func current() throws -> (all: [AXUIElement], own: Int) {
         try monitor.check()
         guard !AX.flag(window, kAXMinimizedAttribute),
-              AX.attribute(ui.app, kAXHiddenAttribute) as? Bool == false,
-              try Self.chatWindows(ui).contains(where: { AX.same($0, window) })
-        else { throw ReadFailure("window_unconfirmed") }
+              AX.attribute(ui.app, kAXHiddenAttribute) as? Bool == false else { throw ReadFailure("window_unconfirmed") }
+        let all = try Self.chatWindows(ui)
+        guard let own = all.firstIndex(where: { AX.same($0, window) }) else { throw ReadFailure("window_unconfirmed") }
+        return (all, own)
     }
 
+    func headers() throws -> (all: [String?], own: Int) {
+        let (all, own) = try current()
+        return (all.map(ChatWindow.header), own)
+    }
+
+    /// The name of the open chat.
     func selected() throws -> String? {
-        try check()
+        _ = try current()
         return ChatWindow.title(of: window)
     }
 
     func currentList() throws -> AXUIElement {
-        try check()
+        _ = try current()
         guard let list = ChatControls.live.chatList(in: AX.children(window)), ui.belongsToLine(list)
         else { throw ReadFailure("chat_unconfirmed") }
         return list
