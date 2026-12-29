@@ -49,7 +49,7 @@
 
 **已實作 [Path 0 唯讀介面](../che-line-mcp/Sources/LineLocalReader/NativeReader.swift)。這台 Mac 尚未通過 LINE 原生訊息驗收。** LINE 完全結束後，讀取器找到主資料庫，系統 SQLite 嘗試辨識資料庫結構時回報 `SQLITE_NOTADB`，停在 `file_format`。因此這台 Mac 的原生模式目前只提供 `get_local_status`。在隔離的磁碟 SQLite 上已驗證 5 項核心查詢，另外 4 項身分與關係查詢及 3 項輸出仍只用合成快照測試。詳見[建置與實測結果](../che-line-mcp/README.md)。
 
-**0.6.0-dev 加入單次背景下載與聊天室切換。** [#139](https://github.com/PsychQuant/che-msg/issues/139) 原生儲存視窗完成存檔時曾搶走焦點。依更新後的要求，`download_chat_history` 和 `line-capture save` 共用[已載入訊息讀取流程](../che-line-mcp/Sources/LineChatKit/LoadedDownload.swift)，不開儲存視窗。實機確認 LINE 26.7.0 的清單控制項有 AXPress，跨聊天室切換與復原只用合成資料驗證。
+**0.6.0-dev 加入單次背景下載。** [#139](https://github.com/PsychQuant/che-msg/issues/139) 原生儲存視窗完成存檔時曾搶走焦點。依更新後的要求，`download_chat_history` 和 `line-capture save` 共用[已載入訊息讀取流程](../che-line-mcp/Sources/LineChatKit/LoadedDownload.swift)，不開儲存視窗。下載只讀已經打開的聊天室，不會自行切換：在 LINE 26.7 按下清單中的一列，LINE 就會跳到前景（[#170](https://github.com/PsychQuant/che-msg/issues/170)）。
 
 ## Path 0 的定義與適用範圍
 
@@ -93,10 +93,10 @@
 
 | MCP 工具 | 參數 | 行為與界線 |
 |---|---|---|
-| `download_chat_history` | `{}` 或 `{"chat_title":"讀書會"}` | 取得已載入的訊息，傳入完整名稱時可在背景切換，結束前還原。切換可能觸發已讀。沒有座標、按鍵、檔名或路徑參數。 |
+| `download_chat_history` | `{}` 或 `{"chat_title":"讀書會"}` | 取得已打開的聊天室中已載入的訊息。可用完整名稱指定是哪一個。沒有打開時不擷取，也不切換。沒有座標、按鍵、檔名或路徑參數。 |
 | `search_chat_list` | `{"query":"小晴"}`，可加 `limit`（預設 20） | 唯讀。用名稱的一部分搜尋 LINE 的聊天清單，回傳名稱、`unique`、`whole_name` 與讀不到名稱的列數。不按、不切換，不回傳訊息。 |
 
-**選取與復原。** 沒有指定時必須只有一個聊天室。指定名稱時先找唯一的開啟視窗，再從同一個 LINE 主視窗的聊天清單核對原聊天室與目標。列標題除了名稱還有人數、最後訊息與日期。只有一列可能是傳入的名稱時才按下，再以聊天室上方的完整名稱確認。兩列以上可能符合時回報 `chat_ambiguous`，說明是要下載的名稱、目前開著的聊天室名稱，還是同一列兩者都符合，並請使用者改名其中一個或目前開著的聊天室。目前開著的聊天室因為最後訊息裡有「3人」這類文字而認不出、清單裡又有另一個同名的聊天室時，結束時回到的是那一個，仍回報成功。打開的是另一個聊天室時還原，不擷取，回報 `other_chat_opened`。LINE 取得前景、使用者自行改選或復原失敗都要停止，不提交這次擷取的內容。
+**選取。** 沒有指定時必須只有一個開著的聊天室。指定名稱時，只在開著的聊天室中找名稱完全相同的那一個，主視窗和獨立視窗都算，群組人數不列入比對。沒有開著時回報 `chat_window_not_found`，請使用者打開它、回到原本的 App 後再試一次。名稱本身以「, 5人」這類文字結尾時，先找名稱完全相同的。有兩個以上符合時回報 `chat_ambiguous`。有開著的聊天室讀不到名稱、其他的又都不符時，回報 `chat_title_unavailable`。程式不按清單中的任何一列。LINE 取得前景、使用者自行改選，或指定名稱後又多開一個符合的視窗，都要停止，不提交這次擷取的內容。存檔前會再核對一次。
 
 **涵蓋範圍。** 僅處理尾端最多 256 個已載入的控制項。未知列形成缺口，只保留最後一段可核對的連續訊息。至少三筆、順序與時刻相符且重疊唯一才接續。首次建立會標明 `no_verified_baseline`。若無法接續或辨識不足，回報 `history_gap`、`insufficient_overlap` 或 `ambiguous_overlap`。不自動改用「儲存聊天」。
 

@@ -211,30 +211,18 @@ private struct ToolFailure: Encodable {
             type = "incomplete_history"
             reason = code
             message = "已載入的內容不足，或無法唯一核對舊紀錄。未接續舊檔，也不會開啟儲存視窗。"
-        case "restore_unconfirmed", "selection_unconfirmed":
-            type = "selection_unconfirmed"
+        case "chat_window_not_found":
+            type = "target_unavailable"
             reason = code
-            message = "無法確認聊天室切換或復原結果，已停止操作，未寫入訊息。"
+            message = "LINE 裡沒有開著這個名稱的聊天室，沒有存下訊息。請在 LINE 裡打開它，回到原本的 App，再試一次。工具不會自行切換聊天室，因為那會讓 LINE 跳到前景，也可能顯示已讀。名稱要一字不差，表情符號也算。可用 search_chat_list 以部分名稱查出完整名稱。"
         case "chat_ambiguous":
             type = "target_unavailable"
             reason = code
-            message = "要下載的聊天室名稱不是唯一的：有兩個以上的聊天室可能是這個名稱，沒有切換。請在 LINE 裡把其中一個改名，再試一次。"
-        case "open_chat_ambiguous":
-            type = "target_unavailable"
-            reason = "chat_ambiguous"
-            message = "目前開著的聊天室名稱不是唯一的：另有聊天室可能是同一個名稱，切換後不一定回得來，所以沒有切換。請在 LINE 裡把目前開著的聊天室改名，再試一次。"
-        case "chat_shares_open_row":
-            type = "target_unavailable"
-            reason = "chat_ambiguous"
-            message = "清單裡只有一列可能是要下載的聊天室，而它也可能是目前開著的聊天室，分不出是哪一個，沒有切換。請確認要下載的名稱一字不差；名稱沒錯時，請在 LINE 裡把目前開著的聊天室改名，再試一次。"
-        case "other_chat_opened":
+            message = "有兩個以上開著的聊天室視窗是這個名稱，分不出是哪一個，沒有存下訊息。請只留要下載的那一個開著，再試一次。"
+        case "chat_title_unavailable":
             type = "target_unavailable"
             reason = code
-            message = "打開的是名稱相近的另一個聊天室，已回到原本的聊天室，沒有存下訊息。那個聊天室可能顯示已讀。請先在 LINE 裡打開要的聊天室，再不指定名稱執行。"
-        case "chat_window_not_found", "chat_title_unavailable", "sidebar_unavailable":
-            type = "target_unavailable"
-            reason = code
-            message = "無法依完整名稱找到唯一可操作的 LINE 聊天室，未改用其他聊天室。名稱要一字不差，表情符號也算。可用 search_chat_list 以部分名稱查出完整名稱。"
+            message = "有開著的聊天室讀不到名稱，無法確認是不是要下載的那一個，沒有存下訊息。請在 LINE 裡只打開要下載的聊天室，回到原本的 App，再不指定名稱執行。"
         case "chat_list_unavailable":
             type = "target_unavailable"
             reason = code

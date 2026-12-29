@@ -63,46 +63,6 @@ extension ChatControls where Node == AXUIElement {
 }
 
 extension ChatControls {
-    /// The only row that can be the chat `title`, and that row's title.
-    func namedCell(_ rows: [Node], title: String) throws -> (cell: Node, label: String) {
-        let matches = rows.compactMap(titledCell).filter { found in
-            found.labels.allSatisfy { ChatWindow.row($0, canBe: title) }
-        }
-        guard let one = matches.first else { throw ReadFailure("chat_window_not_found") }
-        guard matches.count == 1 else { throw ReadFailure("chat_ambiguous") }
-        return (one.cell, one.labels[0])
-    }
-
-    /// The cells of the open chat `original`, for the way back, and of the
-    /// chat `target`. Each refusal has its own code: the user has to know
-    /// which of the two chats to rename. `requirePress` throws for a cell that
-    /// cannot be pressed; the open chat's is asked first, before the target
-    /// is looked for.
-    func pairedCells(_ rows: [Node], original: String, target: String, same: (Node, Node) -> Bool,
-                     requirePress: (Node) throws -> Void) throws -> (original: Node, target: Node) {
-        let first: Node
-        do {
-            first = try namedCell(rows, title: original).cell
-        } catch let failure as ReadFailure where failure.reason == "chat_ambiguous" {
-            throw ReadFailure("open_chat_ambiguous")
-        }
-        try requirePress(first)
-        let second = try namedCell(rows, title: target).cell
-        try requirePress(second)
-        guard !same(first, second) else { throw ReadFailure("chat_shares_open_row") }
-        return (first, second)
-    }
-
-    /// The title now of `cell`, which `namedCell` found for `title` before.
-    /// A message that came in since may hold anything, a member count too,
-    /// so the title only has to start with the name; the header confirms.
-    func checkedCell(_ cell: Node, in rows: [Node], title: String, same: (Node, Node) -> Bool) throws -> String {
-        guard let found = rows.compactMap(titledCell).first(where: { same($0.cell, cell) }),
-              found.labels.allSatisfy({ $0 == title || $0.hasPrefix(title + ", ") })
-        else { throw ReadFailure("view_changed") }
-        return found.labels[0]
-    }
-
     /// The titles of each row, nil when it has none. Rows that LINE has
     /// removed are left out: its list goes on naming them. `check` runs
     /// before every row and can stop a read that takes too long.
@@ -112,24 +72,23 @@ extension ChatControls {
             try check()
             // Asked only of a row without a title, and last: LINE can remove
             // a row while it is being read.
-            let labels = titledCell(row)?.labels
+            let labels = labels(of: row)
             if labels == nil, isRemoved(row) { continue }
             titles.append(labels)
         }
         return titles
     }
 
-    /// The cell of a chat list row with its title attributes, the cell's
-    /// first. LINE 26.7 has a button in its place, and replaces it when the
-    /// row changes while the row goes on listing the old one, which has no
-    /// role any more. Nil without a title. Never infer the selected
-    /// conversation from the row's index.
-    private func titledCell(_ row: Node) -> (cell: Node, labels: [String])? {
+    /// The title attributes of a chat list row's cell and of the row. LINE
+    /// 26.7 has a button in place of the cell, and replaces it when the row
+    /// changes while the row goes on listing the old one, which has no role
+    /// any more. Nil without a title.
+    private func labels(of row: Node) -> [String]? {
         let cells = children(row)
         guard role(row) == kAXRowRole, cells.count == 1, let listed = cells.first,
               let cell = named(listed, or: { buttonNow(row) }) else { return nil }
         let labels = [cell, row].map { attribute($0, kAXTitleAttribute) }.filter { !$0.isEmpty }
-        return labels.isEmpty ? nil : (cell, labels)
+        return labels.isEmpty ? nil : labels
     }
 
     /// `listed`, or the row's present button when `listed` has no role left.

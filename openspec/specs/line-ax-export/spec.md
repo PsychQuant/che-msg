@@ -8,7 +8,7 @@ Capture the requested LINE chat using macOS accessibility without controlling th
 
 ### Requirement: Control only the selected chat without the pointer
 
-The helper SHALL NOT issue mouse events, use a clipboard, capture pixels, switch chats without an explicit title, launch LINE or type into the composer. It SHALL require an unambiguous target and check focus for each keyboard action. Inspection SHALL perform no interface action.
+The helper SHALL NOT issue mouse events, use a clipboard, capture pixels, switch chats, launch LINE or type into the composer. It SHALL require an unambiguous target and check focus for each keyboard action. Inspection SHALL perform no interface action.
 
 #### Scenario: Refuse ambiguous targets
 
@@ -618,7 +618,15 @@ tests:
 ---
 ### Requirement: Address an open LINE window by title
 
-The download action SHALL accept an optional chat_title to select one open chat by exact title without activating the window. Omitted titles SHALL keep the original behavior. It SHALL refuse ambiguity, changed windows and unsupported targets without falling back to another chat. It SHALL NOT log window titles or query previews.
+The download action SHALL accept an optional `chat_title`, the exact name of a chat that is open in LINE now, in the main window or in a window of its own. Names SHALL be read and compared by the rule of "Read a chat name from LINE 26.7 labels". Without a title the server SHALL use the only open chat. It SHALL refuse ambiguity, changed windows and unsupported targets without falling back to another chat. It SHALL NOT log window titles or query previews.
+
+A name can itself end like a member count, so a `chat_title` SHALL be reduced at most once. An open chat whose name is the whole `chat_title` SHALL be used first. When the `chat_title` ends with a member count, a chat with the name before that count SHALL be used if no chat has the whole one; beside one that has it, a second chat with the shorter name and a member count in its header SHALL make the request ambiguous. All of this SHALL be decided from one reading of each open header.
+
+The messages SHALL be read from the chat whose name was read before them. After the read, and again right before the file is written, the server SHALL check that the window still shows this chat, or report `view_changed`, and for a request with a title that no second open window fits it, or report `chat_ambiguous`. It SHALL save nothing then.
+
+The server SHALL NOT open or select another chat. In LINE 26.7 a press on a row of the chat list brings LINE to the front, and the chat may then show as read. The executable of the server SHALL NOT be able to perform an accessibility action, and the plain save of the command line SHALL read the open chat with the same code.
+
+When no open chat has the requested name, also when LINE has answered that it has no window at all, the server SHALL read and save nothing and SHALL report `chat_window_not_found`. The message SHALL ask the user to open the chat in LINE, to go back to the app they came from and to call again; it SHALL say that the tool does not switch by itself, because that brings LINE to the front and can show messages as read, and that `search_chat_list` finds the exact name. When more than one open window has the name, the reason SHALL be `chat_ambiguous`, and the message SHALL ask to leave only the wanted one open. When none has it, but the name of an open chat cannot be read or cannot be a `chat_title`, the reason SHALL be `chat_title_unavailable`, and the message SHALL ask to open only the wanted chat and to download without a name. A list of windows that cannot be read SHALL stay `window_unconfirmed`, and so SHALL an empty one without a title. No message SHALL contain a chat name.
 
 #### Scenario: Choose a window in the background
 
@@ -633,8 +641,82 @@ The download action SHALL accept an optional chat_title to select one open chat 
 
 #### Scenario: Reject ambiguous or changed windows
 
-- **WHEN** the title is blank, absent from both the windows and addressable sidebar, duplicated or changes before action
-- **THEN** the request stops without using another chat
+- **WHEN** the title is blank, not that of an open chat, that of several open windows, or changes during the capture
+- **THEN** the request stops without using another chat, and nothing is saved
+
+##### Example: Open chats and the answer
+
+| Open chats | `chat_title` | Result |
+| ---------- | ------------ | ------ |
+| none | `讀書會` | `chat_window_not_found` |
+| `小明` | `讀書會` | `chat_window_not_found` |
+| `小明` and `讀書會二` | `讀書會` | `chat_window_not_found` |
+| `讀書會` and `讀書會` | `讀書會` | `chat_ambiguous` |
+| one whose name cannot be read | `讀書會` | `chat_title_unavailable` |
+| `小明` and one whose name cannot be read | `讀書會` | `chat_title_unavailable` |
+| one whose name cannot be read and `讀書會` | `讀書會, 5人` | the chat `讀書會` |
+
+##### Example: A name that ends like a member count
+
+| Headers of the open chats | `chat_title` | Result |
+| ------------------------- | ------------ | ------ |
+| `研究` and `研究, 5人, 8人` | `研究, 5人` | the second |
+| `研究` and `研究, 5人, 8人` | `研究, 5人, 8人` | the second |
+| `研究` and `研究, 5人, 8人` | `研究` | the first |
+| `研究, 5人` and `小明` | `研究, 5人` | the first |
+| `小明` and `研究, 6人` | `研究, 5人` | the second |
+| `研究, 5人` and `研究, 5人, 8人` | `研究, 5人` | `chat_ambiguous` |
+| `研究, 6人` and `研究, 5人, 8人` | `研究, 5人` | `chat_ambiguous` |
+
+##### Example: LINE without a window
+
+| The list of windows | `chat_title` | Error |
+| ------------------- | ------------ | ----- |
+| read, and empty | `讀書會` | `chat_window_not_found` |
+| read, and empty | none | `window_unconfirmed` |
+| not readable | `讀書會` or none | `window_unconfirmed` |
+
+##### Example: What the caller is told
+
+| Reason | `type` | The message mentions |
+| ------ | ------ | -------------------- |
+| `chat_window_not_found` | `target_unavailable` | `沒有開著`, `打開`, `回到原本的 App`, `不會自行切換`, `前景`, `已讀`, `search_chat_list` |
+| `chat_ambiguous` | `target_unavailable` | `兩個以上開著`, `只留要下載的那一個` |
+| `chat_title_unavailable` | `target_unavailable` | `有開著的聊天室讀不到名稱`, `不指定名稱` |
+
+##### Example: A change during the capture
+
+| Event while the open chat `小明` is read | Error | Saved |
+| ---------------------------------------- | ----- | ----- |
+| the user opens `讀書會` | `view_changed` | nothing |
+| LINE comes to the front | `line_activated` | nothing |
+| the messages have a gap | `history_gap` | nothing |
+| the messages come from the chat `讀書會` | `view_changed` | nothing |
+| the user opens `讀書會` after the read, or right before the file is written | `view_changed` | nothing |
+| a second window with the header `小明, 5人` opens after the read, or right before the file is written, and `chat_title` is `小明` | `chat_ambiguous` | nothing |
+
+#### Scenario: A chat that is not open
+
+- **WHEN** the requested chat is only in the chat list, or not in LINE at all
+- **THEN** the server performs no action in LINE and tells the user to open the chat
+
+##### Example: Nothing is read or saved
+
+- **GIVEN** the open chat `小明` and an empty library
+- **WHEN** `chat_title` is `讀書會`
+- **THEN** the error is `chat_window_not_found`, no message is read, and the library stays empty
+
+##### Example: No action is possible
+
+- **GIVEN** the built executable `CheLineMCP`
+- **WHEN** its imported symbols are listed
+- **THEN** `AXUIElementPerformAction` is not among them
+
+##### Example: What the tools say about themselves
+
+- **GIVEN** the tools of the default private export mode
+- **WHEN** a client reads their descriptions
+- **THEN** that of `download_chat_history` says `不會自行切換聊天室` and does not mention a return to another chat, and that of `search_chat_list` says that the user opens the chat in LINE first (`先在 LINE 裡打開`)
 
 
 <!-- @trace
@@ -717,97 +799,6 @@ The che-msg marketplace SHALL provide a che-line-mcp entry that starts a local s
 
 - **WHEN** the local plugin starts with a built executable
 - **THEN** the client discovers the same five read queries, the chat list search and one download action as --exports
-
----
-### Requirement: Switch to one named chat and restore
-
-If an explicitly named chat has no open window, the server SHALL select only a unique matching sidebar control in the background and verify the exact header before capturing. It SHALL keep a verified route back to the original chat and restore it on success or failure unless interrupted by a foreground change, an unexpected panel or manual selection. It SHALL report failure on unconfirmed restoration and disclose potential read receipts. It SHALL NOT synthesize input events, select by position or read message previews to guess a title.
-
-Both rows SHALL be found by their names before the first press. For each press the server SHALL use the row found then, as long as it is still in the list and its title still is, or starts with, the chat's name followed by `, `; otherwise it SHALL stop with `view_changed`, or `restore_unconfirmed` on the way back. It SHALL NOT look for the row by name again, because a new message changes its title.
-
-A row title does not always say where the name ends, so the press can open another chat than the requested one. When the header names a chat whose name the pressed row's title starts with, but not the requested one, the server SHALL capture nothing, SHALL press the original chat's row again and SHALL report `other_chat_opened`; when the header then does not name the original chat, it SHALL report `restore_unconfirmed`. A header that names any other chat is a manual selection.
-
-When the row of the open chat is taken for another chat, because of a member count in its last message, and one other row can have the name of the open chat, the server SHALL go on as with a unique name, and the way back leads to that other chat of the same name. Its header gives the same name, so the server cannot notice this and reports success. When that row turns out to be a chat with a longer name, the header does not confirm the return and the server reports `restore_unconfirmed`. The README SHALL say so.
-
-The reply to `chat_ambiguous` SHALL say which name is not unique and which chat to rename in LINE: one of those that can have the requested name, or the open chat when its own name is not unique. The name of the open chat is looked up first, and what refuses it is reported before the requested name is looked for. When one row fits both names, the reply SHALL say so, ask the user to check the requested name, and name the open chat as the one to rename. The reply to `other_chat_opened` SHALL say that another chat was opened and may show as read. Neither SHALL contain a chat name.
-
-#### Scenario: Restore the original conversation
-
-- **WHEN** a uniquely named conversation is selected and confirmed
-- **THEN** capture runs once and the previously selected conversation is restored even on a capture failure
-
-##### Example: Switch then restore
-
-- **GIVEN** original chat A and an available chat B
-- **WHEN** the user requests B
-- **THEN** the sequence is select B, verify B, capture B, select A, verify A
-
-##### Example: A message arrives during the capture
-
-| The original chat `小明` was found in a row whose title is now | Another row | The way back |
-| ---------------------------------------------------------- | ----------- | ------------ |
-| `小明, 好, 昨天` | `小明, 早, 昨天` | the row found before |
-| `小明, 晚餐, 3人, 7點, 昨天` | `小明, 早, 昨天` | the row found before |
-| `小明, 好, 明天見, 昨天` | `小明, 早, 昨天` | the row found before |
-| `小美, 好, 昨天` | `小明, 早, 昨天` | none |
-| `小明二, 好, 昨天` | `小明, 早, 昨天` | none |
-| no title | `小明, 早, 昨天` | none |
-
-#### Scenario: The pressed row belongs to another name
-
-- **WHEN** the header after the press names another chat that the pressed row can be
-- **THEN** the original chat is restored, nothing is captured, and the caller is told that another chat was opened
-
-##### Example: Another reading of the pressed row
-
-- **GIVEN** the open chat A and the row `讀書會, 二, 好, 昨天`, which belongs to the chat `讀書會, 二`
-- **WHEN** the user requests `讀書會`
-- **THEN** the sequence is press the row, read the header `讀書會, 二` twice, press A, verify A, and the error is `other_chat_opened`
-
-##### Example: What the caller is told
-
-| Reason | `type` | The message mentions |
-| ------ | ------ | -------------------- |
-| `chat_ambiguous` | `target_unavailable` | renaming (`改名`) |
-| `other_chat_opened` | `target_unavailable` | the read receipt (`已讀`) |
-
-#### Scenario: A name is not unique
-
-- **WHEN** more than one row can have the name of the open chat, or the open chat has one row and more than one can have the requested name, or one row can have both
-- **THEN** nothing is pressed, the reason is `chat_ambiguous`, and the message says which of the three it is
-
-##### Example: Which name is refused
-
-| Row titles | Open chat | `chat_title` | Refused |
-| ---------- | --------- | ------------ | ------- |
-| `小明, 早, 昨天`, `讀書會, 好, 昨天` and `讀書會, 5人, 好, 昨天` | `小明` | `讀書會` | the requested name |
-| `小明, 早, 昨天`, `小明, 5人, 好, 昨天` and `讀書會, 好, 昨天` | `小明` | `讀書會` | the name of the open chat |
-| `小明, 早, 昨天`, `小明, 好, 昨天`, `讀書會, 好, 昨天` and `讀書會, 早, 昨天` | `小明` | `讀書會` | the name of the open chat |
-| `讀書會, 二, 好, 昨天` | `讀書會, 二` | `讀書會` | one row for both |
-
-##### Example: Which chat to rename
-
-| Refused | `reason` | The message says | The message asks to rename |
-| ------- | -------- | ---------------- | -------------------------- |
-| the requested name | `chat_ambiguous` | `要下載的聊天室名稱不是唯一的` | `把其中一個改名` |
-| the name of the open chat | `chat_ambiguous` | `目前開著的聊天室名稱不是唯一的` | `把目前開著的聊天室改名` |
-| one row for both | `chat_ambiguous` | `要下載的名稱一字不差` | `把目前開著的聊天室改名` |
-
-#### Scenario: Return to a chat of the same name
-
-- **WHEN** the row of the open chat is taken for another chat, one other row is a chat of the same name, and the requested name has one row of its own
-- **THEN** the server switches, captures, and returns to that other chat of the same name
-
-##### Example: The open chat's row looks like a group
-
-- **GIVEN** the open chat `小明` in the row `小明, 晚餐, 3人, 7點, 昨天`, another chat `小明` in the row `小明, 好, 昨天`, and the row `讀書會, 早, 昨天`
-- **WHEN** the user requests `讀書會`
-- **THEN** the row for the way back is `小明, 好, 昨天`, and its header `小明` confirms the return; without that second row the request is refused with `chat_window_not_found`
-
-#### Scenario: Respect manual intervention
-
-- **WHEN** the selected conversation changes unexpectedly, the app becomes active or the original chat cannot be confirmed
-- **THEN** do not force another selection or report a successful transaction
 
 ---
 ### Requirement: Store and query verified loaded rows
@@ -903,11 +894,9 @@ tests:
 ---
 ### Requirement: Read a chat name from LINE 26.7 labels
 
-The name of the open chat SHALL be read from the elements beside the split that holds the message list and the composer. When exactly one `AXGrowArea` is among them, the label SHALL be the first `AXButton` after it that has a title; when that title belongs to a control, one of `撥號`, `其他功能`, `聊天選單`, `聊天室選單`, `Chat menu` and `Chat options`, or there is no such button or more than one `AXGrowArea`, the header SHALL give no name. Without an `AXGrowArea` the label SHALL be the only `AXStaticText` there. The text `AD` SHALL NOT be a name. A name SHALL be the label without a final `, N人`, where N is written with digits and digit-group commas; a `chat_title` SHALL be reduced the same way before it is compared.
+The name of the open chat SHALL be read from the elements beside the split that holds the message list and the composer. When exactly one `AXGrowArea` is among them, the label SHALL be the first `AXButton` after it that has a title; when that title belongs to a control, one of `撥號`, `其他功能`, `聊天選單`, `聊天室選單`, `Chat menu` and `Chat options`, or there is no such button or more than one `AXGrowArea`, the header SHALL give no name. Without an `AXGrowArea` the label SHALL be the only `AXStaticText` there. The text `AD` SHALL NOT be a name. A name SHALL be the label without a final `, N人`, where N is written with digits and digit-group commas; "Address an open LINE window by title" says when a `chat_title` is reduced the same way.
 
-The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. When a field after the first is a member count with at least two fields after it, the row SHALL be taken for the chat named by the fields before the first such count, and for no other. When that count is part of the last message of a chat with a shorter name, this is wrong: the chat is then not found by its name, and a chat of the same name in another row is not reported as a namesake; that chat is used instead, also as the one to return to. The README SHALL say so. Otherwise a row of three or more fields can be every chat named by its first fields that leaves at least two fields, and a shorter title only the chat equal to it. When a row and its cell both have a title, both SHALL fit.
-
-No row that can be the `chat_title` SHALL be `chat_window_not_found`. More than one SHALL be `chat_ambiguous`: the chats can have the same name. So SHALL be one row for both the requested chat and the open chat the server has to return to. These SHALL be decided before anything is pressed, for both chats. One row is accepted, and the header confirms it after the press.
+The title of a chat list row is `<name>, <last message>, <date>`, or for a group `<name>, N人, <last message>, <date>`, and both the name and the message may hold `, `. A row title SHALL be split at `, `. When a field after the first is a member count with at least two fields after it, the row SHALL be taken for the chat named by the fields before the first such count, and for no other. When that count is part of the last message of a chat with a shorter name, this is wrong: that row is then not reported as a namesake of another row with the shorter name. The README SHALL say so. Otherwise a row of three or more fields can be every chat named by its first fields that leaves at least two fields, and a shorter title only the chat equal to it, or to it without a final member count. When a row and its cell both have a title, both SHALL fit.
 
 A fragment stored under the title `AD` SHALL be treated as one without a title, and SHALL NOT be looked at when a capture that has a name matches the stored chat of that name. Otherwise a capture that matches such a fragment and another stored chat SHALL be `ambiguous_overlap`. It SHALL take the title of a capture that is verified against it, also when that capture adds no message.
 
@@ -927,15 +916,15 @@ A fragment stored under the title `AD` SHALL be treated as one without a title, 
 | text `AD`, button `讀書會` | none |
 | text `讀書會` | `讀書會` |
 
-#### Scenario: Find the row of a named chat
+#### Scenario: Compare a name with the rows of the chat list
 
-- **WHEN** a chat title is compared with the rows of the chat list
-- **THEN** the only row that can have that title is accepted
+- **WHEN** a name is compared with the rows of the chat list
+- **THEN** exactly the rows that can have that name count
 
-##### Example: Rows and the title they match
+##### Example: Rows and the names they can have
 
-| Row titles | `chat_title` | Result |
-| ---------- | ------------ | ------ |
+| Row titles | Name | Rows that can have it |
+| ---------- | ---- | --------------------- |
 | `讀書會, 明天見, 昨天` and `讀書會二, 好, 昨天` | `讀書會` | the first row |
 | `讀書會, 5人, 明天見, 昨天` | `讀書會` | that row |
 | `讀書會, 5人, 好, 明天見, 昨天` | `讀書會` | that row |
@@ -943,14 +932,14 @@ A fragment stored under the title `AD` SHALL be treated as one without a title, 
 | `小明, 小華, 3人, 好, 昨天` and `小明, 好, 昨天` | `小明` | the second row |
 | `小明, 小華, 3人, 好, 昨天` and `小明, 好, 明天見, 昨天` | `小明` | the second row |
 | `讀書會, 二, 好, 昨天` | `讀書會` or `讀書會, 二` | that row |
-| `讀書會, 明天見, 昨天` and `讀書會, 5人, 好, 昨天` | `讀書會` | `chat_ambiguous` |
-| `讀書會, 二, 好, 昨天` and `讀書會, 好, 昨天` | `讀書會` | `chat_ambiguous` |
-| a row without a title and `小明, 小華, 3人, 好, 昨天` | `小明` | `chat_window_not_found` |
-| `工作, 週會, 12人, 好, 昨天` | `工作` | `chat_window_not_found` |
-| `讀書會, 二, 好, 昨天` | `讀書會, 二, 好` | `chat_window_not_found` |
-| `讀書會, 明天見, 昨天` | `讀書` | `chat_window_not_found` |
-| `小明, 讀書會, 昨天` | `讀書會` | `chat_window_not_found` |
-| `讀書會, 預覽` | `讀書會` | `chat_window_not_found` |
+| `讀書會, 明天見, 昨天` and `讀書會, 5人, 好, 昨天` | `讀書會` | both rows |
+| `讀書會, 二, 好, 昨天` and `讀書會, 好, 昨天` | `讀書會` | both rows |
+| a row without a title and `小明, 小華, 3人, 好, 昨天` | `小明` | none |
+| `工作, 週會, 12人, 好, 昨天` | `工作` | none |
+| `讀書會, 二, 好, 昨天` | `讀書會, 二, 好` | none |
+| `讀書會, 明天見, 昨天` | `讀書` | none |
+| `小明, 讀書會, 昨天` | `讀書會` | none |
+| `讀書會, 預覽` | `讀書會` | none |
 
 #### Scenario: Continue a fragment stored under the advertisement label
 
@@ -981,12 +970,13 @@ A fragment stored under the title `AD` SHALL be treated as one without a title, 
 - **WHEN** a capture without a name holds messages 1 to 20
 - **THEN** the error is `ambiguous_overlap`, and both chats keep their five messages
 
+
 ---
 ### Requirement: Find a chat in the LINE chat list by part of its name
 
 The default private export mode SHALL expose the read-only tool `search_chat_list`, with a required `query` and an optional `limit` whose default is 20. The tool SHALL read the titles of the rows in the chat list of the only LINE window that shows one beside an open chat. It SHALL NOT press, select, scroll or focus anything, SHALL NOT read the message pane, and SHALL NOT ask LINE to be in the background. Other modes SHALL NOT list it.
 
-The titles of a row SHALL be its own and that of its only child, which SHALL be an `AXCell` or, as in LINE 26.7, an `AXButton`. A row of any other shape SHALL have no title. The download SHALL find and press rows by the same rule.
+The titles of a row SHALL be its own and that of its only child, which SHALL be an `AXCell` or, as in LINE 26.7, an `AXButton`. A row of any other shape SHALL have no title.
 
 LINE 26.7 replaces the button of a row while the row goes on listing the old one. When the only child no longer gives a role, the server SHALL ask the row itself which element is at the row's centre and use that one, provided that its parent is that same row. A row that LINE reports as removed SHALL be left out of every count. A row that does not answer in time SHALL count as unreadable. When only removed rows are left, the error SHALL be `chat_list_unavailable`.
 
@@ -994,7 +984,7 @@ A row SHALL give the name before the first `, ` of its title when the title has 
 
 A name SHALL match when it contains the query. Case, full and half width, and white space SHALL NOT matter. No part of the last message or the date SHALL be compared or returned.
 
-The result SHALL list the matching names in the order of the chat list, up to `limit`, each with `unique`, whether exactly one row with a title can be that `chat_title` by the rule of "Read a chat name from LINE 26.7 labels", and `whole_name`, which SHALL be false when more than the message and the date follow the name and the first of them is not a member count: the name may then go on, and the download has to confirm it in the header. It SHALL give the number of matches, of rows, and of rows without a readable name. `partial` SHALL be true when a row was unreadable, a match was left out, or the name of any row may go on. When nothing matches, `status` SHALL be `not_found` and the result SHALL NOT be an error; when a row was unreadable or its name may go on, a `message` SHALL say how many of each there are, that the chat may still exist, and that opening only that chat in LINE and downloading without a name works. When LINE has no chat list with 1 to 2048 rows, or finding and reading it takes more than 10 seconds, the error SHALL be `chat_list_unavailable`.
+The result SHALL list the matching names in the order of the chat list, up to `limit`, each with `unique`, which SHALL mean only that no other row of the list can have this name by the rule of "Read a chat name from LINE 26.7 labels", without a final member count of the name, and `whole_name`, which SHALL be false when more than the message and the date follow the name and the first of them is not a member count: the name may then go on, so it need not be the whole `chat_title`. A row without any title SHALL NOT count for `unique`; one whose titles give different names SHALL count when each of them can have the name. It SHALL give the number of matches, of rows, and of rows without a readable name. `partial` SHALL be true when a row was unreadable, a match was left out, or the name of any row may go on. When nothing matches, `status` SHALL be `not_found` and the result SHALL NOT be an error; when a row was unreadable or its name may go on, a `message` SHALL say how many of each there are, that the chat may still exist, and that opening only that chat in LINE and downloading without a name works. When LINE has no chat list with 1 to 2048 rows, or finding and reading it takes more than 10 seconds, the error SHALL be `chat_list_unavailable`. The description of the tool SHALL say that the user opens a chat in LINE before it is downloaded, and SHALL NOT promise that a result lets the download open it.
 
 #### Scenario: Search the rows of the chat list
 
@@ -1024,14 +1014,14 @@ The result SHALL list the matching names in the order of the chat list, up to `l
 ##### Example: Rows as LINE 26.7 builds them
 
 - **GIVEN** an `AXRow` whose only child is an `AXButton` titled `小晴🌻, 好, 昨天`
-- **WHEN** the query is `小晴`, and `小晴🌻` is then looked up for a download
-- **THEN** the search returns `小晴🌻`, and the download finds that button
+- **WHEN** the query is `小晴`
+- **THEN** the search returns `小晴🌻` with no unreadable row
 
 ##### Example: LINE has replaced the button of a row
 
 - **GIVEN** a row whose only child no longer gives a role, and which has a button titled `小晴🌻, 好, 昨天` at its centre
-- **WHEN** the query is `小晴`, and `小晴🌻` is then looked up for a download
-- **THEN** the search returns `小晴🌻` with no unreadable row, and the download finds that button
+- **WHEN** the query is `小晴`
+- **THEN** the search returns `小晴🌻` with no unreadable row
 
 ##### Example: Rows that LINE has removed
 
@@ -1045,11 +1035,27 @@ The result SHALL list the matching names in the order of the chat list, up to `l
 - **WHEN** the query is `讀書會`
 - **THEN** the names are `讀書會`, `讀書會` and `讀書會二`, and only `讀書會二` is `unique`
 
+##### Example: Only other rows make a name not unique
+
+| Row titles | `unique` of each `小晴` found |
+| ---------- | ----------------------------- |
+| `小晴, 晚餐, 3人, 7點, 昨天` | true |
+| `小晴, 晚餐, 3人, 7點, 昨天` and `小晴, 好, 昨天` | false, true |
+| `小晴, 5人` and `小晴, 5人` | false, false |
+| `小晴, 5人` and `小晴, 好, 昨天` | false, false |
+
+##### Example: Unreadable rows and a name's uniqueness
+
+| The row beside `讀書會, 二` | `unreadable_row_count` | `unique` of `讀書會, 二` |
+| --------------------------- | ---------------------- | ------------------------ |
+| its own title is `讀書會, 二, 好, 昨天`, that of its cell `讀書會, 二` | 1 | false |
+| no title | 1 | true |
+
 ##### Example: A message never passes for a name
 
 | Row title | `小晴` finds | `unique` | `whole_name` | `4321` finds |
 | --------- | ------------ | -------- | ------------ | ------------ |
-| `小晴, 會議密碼 4321, 5人, 請保密, 昨天` | `小晴` | false | false | none |
+| `小晴, 會議密碼 4321, 5人, 請保密, 昨天` | `小晴` | true | false | none |
 | `小晴, 會議密碼 4321, 請保密, 昨天` | `小晴` | true | false | none |
 | `小晴, 會議密碼 4321, 昨天` | `小晴` | true | true | none |
 | `小晴, 5人, 會議密碼 4321, 昨天` | `小晴` | true | true | none |
@@ -1067,6 +1073,6 @@ The result SHALL list the matching names in the order of the chat list, up to `l
 
 ##### Example: A caller that has only part of the name
 
-- **GIVEN** an open LINE whose chat list holds `小晴🌻`
+- **GIVEN** a LINE in which the user has opened the chat `小晴🌻`
 - **WHEN** `search_chat_list` is called with `小晴`
 - **THEN** the returned title is accepted as the `chat_title` of `download_chat_history`, and the message of `chat_window_not_found` names `search_chat_list`

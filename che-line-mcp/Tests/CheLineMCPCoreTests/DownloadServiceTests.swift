@@ -78,45 +78,33 @@ struct DownloadServiceTests {
         }
     }
 
-    // spectra-scenario: line-ax-export / The pressed row belongs to another name / What the caller is told
-    @Test(arguments: [("chat_ambiguous", "改名"), ("other_chat_opened", "已讀")])
-    func refusedTargetSaysWhatToDo(reason: String, hint: String) async throws {
+    // spectra-scenario: line-ax-export / Reject ambiguous or changed windows / What the caller is told
+    @Test(arguments: [
+        ("chat_window_not_found", ["沒有開著", "打開", "回到原本的 App", "不會自行切換", "前景", "已讀", "search_chat_list"]),
+        ("chat_ambiguous", ["兩個以上開著", "只留要下載的那一個"]),
+        ("chat_title_unavailable", ["有開著的聊天室讀不到名稱", "不指定名稱"]),
+    ])
+    func refusedTargetSaysWhatToDo(reason: String, hints: [String]) async throws {
         let service = LineService(exports: ExportReader(root: URL(fileURLWithPath: "/unused")),
                                   download: { _ in throw ReadFailure(reason) })
         let result = try await service.call("download_chat_history", arguments: ["chat_title": "讀書會"])
         let answer = try #require(result.structuredContent?.objectValue)
         #expect(result.isError == true && answer["type"] == "target_unavailable" && answer["reason"] == .string(reason))
-        #expect(answer["message"]?.stringValue?.contains(hint) == true)
-    }
-
-    private func ambiguityMessage(_ code: String) async throws -> String {
-        let service = LineService(exports: ExportReader(root: URL(fileURLWithPath: "/unused")),
-                                  download: { _ in throw ReadFailure(code) })
-        let result = try await service.call("download_chat_history", arguments: ["chat_title": "讀書會"])
-        let answer = try #require(result.structuredContent?.objectValue)
-        #expect(result.isError == true && answer["type"] == "target_unavailable" && answer["reason"] == "chat_ambiguous")
+        let message = try #require(answer["message"]?.stringValue)
+        for hint in hints { #expect(message.contains(hint)) }
         #expect(!String(describing: result).contains("讀書會"))
-        return try #require(answer["message"]?.stringValue)
     }
 
-    // spectra-scenario: line-ax-export / A name is not unique / Which chat to rename
-    @Test func theRequestedNameIsNotUnique() async throws {
-        let message = try await ambiguityMessage("chat_ambiguous")
-        #expect(message.contains("要下載的聊天室名稱不是唯一的") && message.contains("把其中一個改名"))
-        #expect(!message.contains("目前開著"))
-    }
-
-    // spectra-scenario: line-ax-export / A name is not unique / Which chat to rename
-    @Test func theNameOfTheOpenChatIsNotUnique() async throws {
-        let message = try await ambiguityMessage("open_chat_ambiguous")
-        #expect(message.contains("目前開著的聊天室名稱不是唯一的") && message.contains("把目前開著的聊天室改名"))
-        #expect(!message.contains("要下載"))
-    }
-
-    // spectra-scenario: line-ax-export / A name is not unique / Which chat to rename
-    @Test func oneRowFitsBothNames() async throws {
-        let message = try await ambiguityMessage("chat_shares_open_row")
-        #expect(message.contains("要下載的名稱一字不差") && message.contains("把目前開著的聊天室改名"))
+    // spectra-scenario: line-ax-export / A chat that is not open / What the tools say about themselves
+    @Test func noDescriptionPromisesASwitch() async throws {
+        let service = LineService(exports: ExportReader(root: URL(fileURLWithPath: "/unused")),
+                                  download: { _ in throw ReadFailure("unreachable") },
+                                  chatList: { _, _ in throw ReadFailure("unreachable") })
+        let tools = await service.tools
+        let download = try #require(tools.first { $0.name == "download_chat_history" }?.description)
+        #expect(download.contains("不會自行切換聊天室") && download.contains("打開") && !download.contains("還原"))
+        let search = try #require(tools.first { $0.name == "search_chat_list" }?.description)
+        #expect(search.contains("先在 LINE 裡打開") && search.contains("還有別的列可能是這個名稱"))
     }
 
     @Test func targetIsExactAndNotReflectedToTheCaller() async throws {

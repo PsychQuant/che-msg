@@ -29,9 +29,10 @@ def verify(exe):
         failure = subprocess.run([exe, *bad], capture_output=True, timeout=5, stdin=subprocess.DEVNULL)
         assert failure.returncode == 2 and not failure.stdout and b"sensitive" not in failure.stderr
 
-    # The server may perform AXPress, but cannot generate input events.
+    # The server cannot act on any control of LINE, a row of the chat list included.
+    # spectra-scenario: line-ax-export / A chat that is not open / No action is possible
     imports = subprocess.check_output(["/usr/bin/nm", "-u", exe], text=True, timeout=10)
-    for symbol in ("AXUIElementSetAttributeValue", "CGEventCreateKeyboardEvent", "CGEventPost", "AXUIElementPostKeyboardEvent",
+    for symbol in ("AXUIElementPerformAction", "AXUIElementSetAttributeValue", "CGEventCreateKeyboardEvent", "CGEventPost", "AXUIElementPostKeyboardEvent",
                    "CGEventCreateMouseEvent", "CGWarpMouseCursorPosition", "CGDisplayMoveCursorToPoint",
                    "NSPasteboard", "CGWindowListCreateImage", "NSAppleScript", "SCStream"):
         assert symbol not in imports, symbol
@@ -44,7 +45,7 @@ def verify(exe):
         assert not action["annotations"]["readOnlyHint"] and not action["annotations"]["idempotentHint"]
         assert not action["annotations"]["destructiveHint"]
         assert "已載入" in action["description"] and "已讀" in action["description"]
-        assert "儲存視窗" in action["description"]
+        assert "儲存視窗" in action["description"] and "不會自行切換" in action["description"]
         assert not action["inputSchema"]["additionalProperties"]
         assert not action["inputSchema"]["required"]
         assert set(action["inputSchema"]["properties"]) == {"chat_title"}

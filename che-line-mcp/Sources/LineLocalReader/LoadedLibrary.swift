@@ -240,8 +240,8 @@ package struct LoadedLibrary: Sendable {
         return (found, knownTitle)
     }
 
-    /// Serialize the visit as well as the write. The visit must return
-    /// after restoring the original chat. No AX interaction on query paths.
+    /// Serialize the read as well as the write. `validate` runs after the
+    /// read and again right before the write. No AX on query paths.
     package func update(at timestamp: Date? = nil, read: () throws -> LoadedTranscript,
                         validate: () throws -> Void = {}) throws -> LoadedSummary {
         let dir = try folder(create: true)

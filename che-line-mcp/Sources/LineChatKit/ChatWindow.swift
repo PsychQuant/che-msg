@@ -9,18 +9,42 @@ package enum ChatWindow {
             title.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
     }
 
+    /// `headerOf` gives the whole label, with a group's member count.
     package static func select<Node>(_ candidates: [Node], title: String?,
-                             titleOf: (Node) -> String?) throws -> Node {
+                             headerOf: (Node) -> String?) throws -> Node {
         guard let title else {
             guard candidates.count == 1, let target = candidates.first else { throw ReadFailure("chat_unconfirmed") }
             return target
         }
-        let wanted = name(from: title)
-        guard validTitle(wanted) else { throw ReadFailure("invalid_arguments") }
-        let matches = candidates.filter { titleOf($0) == wanted }
-        guard !matches.isEmpty else { throw ReadFailure("chat_window_not_found") }
-        guard matches.count == 1, let match = matches.first else { throw ReadFailure("chat_ambiguous") }
-        return match
+        return candidates[try match(title, in: candidates.map(headerOf))]
+    }
+
+    /// The index of the only header that can be meant by `title`: the chat
+    /// with this very name, or, when `title` ends with a member count, the
+    /// one with the name before it. A name can end like a member count too,
+    /// so beside the first a second one counts only when it is a group.
+    static func match(_ title: String, in headers: [String?]) throws -> Int {
+        guard validTitle(title) else { throw ReadFailure("invalid_arguments") }
+        let names = headers.map { $0.map(name) }
+        let shorter = name(from: title)
+        let literal = names.indices.filter { names[$0] == title }
+        let counted = shorter == title ? [] : names.indices.filter {
+            names[$0] == shorter && (literal.isEmpty || headers[$0] != shorter)
+        }
+        let found = literal + counted
+        guard let first = found.first else {
+            let named = names.allSatisfy { $0.map(validTitle) ?? false }
+            throw ReadFailure(named ? "chat_window_not_found" : "chat_title_unavailable")
+        }
+        guard found.count == 1 else { throw ReadFailure("chat_ambiguous") }
+        return first
+    }
+
+    /// LINE's windows, nil when they could not be read. No window at all
+    /// answers a request for a named chat: it is not open.
+    static func listed<Node>(_ windows: [Node]?, named: Bool) throws -> [Node] {
+        guard let windows, windows.count <= 12, named || !windows.isEmpty else { throw ReadFailure("window_unconfirmed") }
+        return windows
     }
 }
 
@@ -63,6 +87,7 @@ extension ChatControls {
 
 /// What the header of a chat window says about the open chat.
 enum HeaderName: Equatable {
+    /// The whole label, with a group's member count.
     case name(String)
     /// No label, or one that is not a chat's name.
     case none
@@ -78,7 +103,7 @@ extension ChatControls {
         guard let text = names.first else { return .none }
         guard names.count == 1 else { return .conflicting }
         guard !ChatWindow.notNames.contains(text) else { return .none }
-        return .name(ChatWindow.name(from: text))
+        return .name(text)
     }
 }
 
@@ -100,11 +125,10 @@ extension ChatWindow {
     /// Whether the title of a chat list row can be that of the chat
     /// `title`. It is `<name>, <last message>, <date>`, or for a group
     /// `<name>, N人, <last message>, <date>`. The name and the message may
-    /// hold `, ` too, so a row can fit more than one name: a match is a
-    /// guess that the header has to confirm after the press.
+    /// hold `, ` too, so a row can fit more than one name.
     static func row(_ label: String, canBe title: String) -> Bool {
         let fields = label.components(separatedBy: ", ")
-        guard fields.count >= 3 else { return label == title }
+        guard fields.count >= 3 else { return label == title || name(from: label) == title }
         if let count = memberCount(in: fields) { return fields[..<count].joined(separator: ", ") == title }
         return (1...(fields.count - 2)).contains { fields[..<$0].joined(separator: ", ") == title }
     }
@@ -130,12 +154,17 @@ extension ChatWindow {
     }
 
     package static func title(of window: AXUIElement) -> String? {
+        header(of: window).map(name)
+    }
+
+    /// The label that names the chat, with a group's member count.
+    package static func header(of window: AXUIElement) -> String? {
         switch ChatControls.live.headerName(in: window) {
         case .name(let name): return name
         case .conflicting: return nil
         case .none:
             let title = AX.string(window, kAXTitleAttribute)
-            return title.isEmpty || title == "LINE" ? nil : name(from: title)
+            return title.isEmpty || title == "LINE" ? nil : title
         }
     }
 }
