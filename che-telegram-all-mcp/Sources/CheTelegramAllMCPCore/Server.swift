@@ -587,6 +587,9 @@ public final class CheTelegramAllMCPServer: Sendable {
     private func handleWithTDLib(name: String, arguments args: [String: Value],
                                  tdlib: TDLibClient) async -> CallTool.Result {
         do {
+            if let call = try telegramCall(tool: name, arguments: args) {
+                return CallTool.Result(content: [.text(try await call.run(on: tdlib))], isError: false)
+            }
             let result: String
 
             switch name {
@@ -690,26 +693,10 @@ public final class CheTelegramAllMCPServer: Sendable {
                     client: tdlib, directory: URL(fileURLWithPath: TDLibClient.databaseDirectory), now: Date(),
                     discard: { await self.lifecycle.discardClosedClient() }, resetSync: { self.syncState.reset() })
 
-            // User Info
-            case "get_me":
-                result = try await tdlib.getMe()
-
-            case "get_user":
-                let userId = try requiredInt64(args, "user_id")
-                result = try await tdlib.getUser(userId: userId)
-
-            case "get_contacts":
-                let limit = try parseLimit(args, default: 200)
-                result = try await tdlib.getContacts(limit: limit)
-
             // Chat Operations
             case "get_chats":
                 let limit = try parseLimit(args, default: 50)
                 result = try await tdlib.getChats(limit: limit)
-
-            case "get_chat":
-                let chatId = try requiredInt64(args, "chat_id")
-                result = try await tdlib.getChat(chatId: chatId)
 
             case "search_chats":
                 guard let query = args["query"]?.stringValue else {
@@ -745,43 +732,6 @@ public final class CheTelegramAllMCPServer: Sendable {
                     return CallTool.Result(content: [.text(result), .text(note)], isError: false)
                 }
 
-            case "send_message":
-                let ids = try parseSendMessageIds(args)
-                guard let text = args["text"]?.stringValue else {
-                    return errorResult("text is required")
-                }
-                let wait = try parseSendWaitSeconds(args)
-                result = try await tdlib.sendMessage(chatId: ids.chatId, text: text, replyToMessageId: ids.replyToMessageId,
-                                                     timeout: .seconds(wait))
-
-            case "send_document", "send_photo":
-                let request = try parseSendFilesArgs(args, photo: name == "send_photo")
-                let files = try SendFileCheck.check(request.paths)
-                result = try await tdlib.sendFiles(
-                    chatId: request.chatId, files: files, kind: request.kind, caption: request.caption,
-                    replyToMessageId: request.replyToMessageId, timeout: .seconds(request.timeoutSeconds)
-                ).json()
-
-            case "edit_message":
-                let ids = try parseChatMessageIds(args)
-                guard let text = args["text"]?.stringValue else {
-                    return errorResult("text is required")
-                }
-                result = try await tdlib.editMessage(chatId: ids.chatId, messageId: ids.messageId, text: text)
-
-            case "delete_messages":
-                let chatId = try requiredInt64(args, "chat_id")
-                let msgIds = try requiredInt64List(args, "message_ids")
-                let revoke = args["revoke"]?.boolValue ?? true
-                result = try await tdlib.deleteMessages(chatId: chatId, messageIds: msgIds, revoke: revoke)
-
-            case "forward_messages":
-                let ids = try parseChatForwardIds(args)
-                let msgIds = try requiredInt64List(args, "message_ids")
-                let wait = try parseSendWaitSeconds(args)
-                result = try await tdlib.forwardMessages(chatId: ids.chatId, fromChatId: ids.fromChatId, messageIds: msgIds,
-                                                         timeout: .seconds(wait))
-
             case "search_messages":
                 let chatId = try requiredInt64(args, "chat_id")
                 guard let query = args["query"]?.stringValue else {
@@ -789,49 +739,6 @@ public final class CheTelegramAllMCPServer: Sendable {
                 }
                 let limit = try parseLimit(args, default: 50)
                 result = try await tdlib.searchMessages(chatId: chatId, query: query, limit: limit)
-
-            // Group Management
-            case "get_chat_members":
-                let chatId = try requiredInt64(args, "chat_id")
-                let limit = try parseLimit(args, default: 200)
-                result = try await tdlib.getChatMembers(chatId: chatId, limit: limit)
-
-            case "pin_message":
-                let ids = try parseChatMessageIds(args)
-                let silent = args["disable_notification"]?.boolValue ?? false
-                result = try await tdlib.pinMessage(chatId: ids.chatId, messageId: ids.messageId, disableNotification: silent)
-
-            case "unpin_message":
-                let ids = try parseChatMessageIds(args)
-                result = try await tdlib.unpinMessage(chatId: ids.chatId, messageId: ids.messageId)
-
-            case "set_chat_title":
-                let chatId = try requiredInt64(args, "chat_id")
-                guard let title = args["title"]?.stringValue else {
-                    return errorResult("title is required")
-                }
-                result = try await tdlib.setChatTitle(chatId: chatId, title: title)
-
-            case "set_chat_description":
-                let chatId = try requiredInt64(args, "chat_id")
-                guard let desc = args["description"]?.stringValue else {
-                    return errorResult("description is required")
-                }
-                result = try await tdlib.setChatDescription(chatId: chatId, description: desc)
-
-            case "mark_as_read":
-                let chatId = try requiredInt64(args, "chat_id")
-                let msgIds = try requiredInt64List(args, "message_ids")
-                result = try await tdlib.markAsRead(chatId: chatId, messageIds: msgIds)
-
-            // Group Creation
-            case "create_group":
-                let group = try parseCreateGroupArgs(args)
-                result = try await tdlib.createGroup(title: group.title, userIds: group.userIds)
-
-            case "add_chat_member":
-                let ids = try parseChatUserIds(args)
-                result = try await tdlib.addChatMember(chatId: ids.chatId, userId: ids.userId)
 
             // History Export
             case "dump_chat_to_markdown":

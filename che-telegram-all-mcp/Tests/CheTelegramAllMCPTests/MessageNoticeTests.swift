@@ -67,6 +67,11 @@ final class MessageNoticeTests: XCTestCase {
             let label = branch.prefix { $0 != ":" }.components(separatedBy: "\"")
             tools.formUnion(label.filter { $0.contains("_") })
         }
+        // The tools that are a `TelegramCall`: `case .getChatMembers(...): return try await client.getChatMembers(...)`.
+        for branch in try read("TelegramAllLib/TelegramCall.swift").components(separatedBy: "\n        case .").dropFirst()
+        where serializing.contains(where: { branch.contains("client.\($0)(") }) {
+            tools.insert(branch.prefix { $0.isLetter }.reduce(into: "") { $0 += $1.isUppercase ? "_\($1.lowercased())" : "\($1)" })
+        }
         XCTAssertTrue(tools.isSuperset(of: ["get_chats", "get_chat_history", "create_group"]), "the scan finds nothing: \(tools)")
         XCTAssertEqual(tools.intersection(Self.noMessageText), [])
     }

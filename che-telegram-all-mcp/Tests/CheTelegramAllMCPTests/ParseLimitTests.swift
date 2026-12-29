@@ -104,7 +104,7 @@ final class ParseLimitTests: XCTestCase {
         XCTAssertEqual(parsed.limit, 50)  // parseGetChatHistoryArgs default
     }
 
-    /// `parseLimit` default path flows through `validateLimitCap` (parity with
+    /// `parseLimit` default path flows through `TelegramCallRules.limit` (parity with
     /// `parseMaxMessagesWithDefault`, #23). A future callsite passing a default
     /// over the 10_000 cap must throw. Mutation-resistant: deleting the cap
     /// call on the default branch makes this test fail. Closes the #25 edge

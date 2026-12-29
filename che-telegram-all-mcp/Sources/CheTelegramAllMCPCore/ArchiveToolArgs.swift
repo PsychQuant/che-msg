@@ -72,8 +72,14 @@ private func archiveDirectoryArg(_ args: [String: Value], chatId: Int64) throws 
 }
 
 /// A rule the sync process checks too (#62), its error as that of a tool argument.
-private func argumentRule<T>(_ check: () throws -> T) throws -> T {
-    do { return try check() } catch let error as ArchiveParameterError { throw HandlerArgError(message: error.message) }
+internal func argumentRule<T>(_ check: () throws -> T) throws -> T {
+    do {
+        return try check()
+    } catch let error as ArchiveParameterError {
+        throw HandlerArgError(message: error.message)
+    } catch let error as TelegramCallError {
+        throw HandlerArgError(message: error.message)
+    }
 }
 
 /// Midnight of `text` (`YYYY-MM-DD`, a real calendar date) at `utcOffset`.

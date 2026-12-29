@@ -364,19 +364,6 @@ internal func validateMaxMessagesCap(_ value: Int) throws {
     }
 }
 
-/// Shared `limit` cap policy. Closes the #25 verify F4 inconsistency:
-/// `parseMaxMessages` enforced a 10_000 ceiling but `parseLimit` only
-/// checked `> 0`, letting MCP callers pass `limit: 999_999_999` straight
-/// to TDLib (`getChats` then iterates one `getChat` per id). Same 10_000
-/// ceiling for parity — limits beyond that should use pagination.
-internal func validateLimitCap(_ value: Int) throws {
-    if value > 10_000 {
-        throw HandlerArgError(
-            message: "limit exceeds 10_000 cap; got \(value). Use pagination instead of a single large request."
-        )
-    }
-}
-
 /// Strict throwing Int64 arg extraction — the single source of truth for
 /// scalar Int64 args (consolidated per #15-C1 DRY). Closes #22/#33: the former
 /// non-strict `int64ArgValue` (removed in #33) silently returned nil on
@@ -430,7 +417,7 @@ internal func int64ArgValueStrict(_ args: [String: Value], _ key: String) throws
 /// Then validates `limit > 0` — zero or negative limits would silently
 /// produce empty results upstream (debug hell).
 ///
-/// The `defaultValue` itself also flows through `validateLimitCap` (parity
+/// The `defaultValue` itself also flows through `TelegramCallRules.limit` (parity
 /// with `parseMaxMessagesWithDefault`, #23): a future callsite passing a
 /// default over the cap must throw, not silently bypass it. Mutation-resistant
 /// via `testLimitDefaultOverCapRejected`.
@@ -439,7 +426,7 @@ internal func parseLimit(_ args: [String: Value], default defaultValue: Int) thr
     // (see docstring + #23 design parity). The .null branch is mutation-guarded
     // by `testLimitNullUsesDefault`.
     func cappedDefault() throws -> Int {
-        try validateLimitCap(defaultValue)
+        try argumentRule { try TelegramCallRules.limit(defaultValue) }
         return defaultValue
     }
     guard let raw = args["limit"] else { return try cappedDefault() }
@@ -447,10 +434,7 @@ internal func parseLimit(_ args: [String: Value], default defaultValue: Int) thr
     guard let value = wholeNumber(raw) else {
         throw HandlerArgError(message: "limit must be an integer")
     }
-    if value <= 0 {
-        throw HandlerArgError(message: "limit must be positive; got \(value)")
-    }
-    try validateLimitCap(value)
+    try argumentRule { try TelegramCallRules.limit(value) }
     return value
 }
 
@@ -574,8 +558,6 @@ internal struct SendFilesArgs: Equatable {
     let kind: SendKind
 }
 
-internal let sendFilesTimeoutRange = 1...1800
-
 /// `timeout_seconds` of `send_message` / `forward_messages` (#130): how long
 /// to wait for the send results, 1 to 1800 (the range of the file tools),
 /// default 60 because a text message usually settles within seconds.
@@ -583,9 +565,7 @@ internal let sendWaitDefaultSeconds = 60
 
 internal func parseSendWaitSeconds(_ args: [String: Value]) throws -> Int {
     let seconds = try int64ArgValueStrict(args, "timeout_seconds").map(Int.init) ?? sendWaitDefaultSeconds
-    guard sendFilesTimeoutRange.contains(seconds) else {
-        throw HandlerArgError(message: "timeout_seconds must be between 1 and 1800; got \(seconds)")
-    }
+    try argumentRule { try TelegramCallRules.timeout(seconds) }
     return seconds
 }
 internal let sendFilesDefaultTimeout = 300
@@ -600,9 +580,7 @@ internal func parseSendFilesArgs(_ args: [String: Value], photo: Bool) throws ->
         return path
     }
     let timeout = try int64ArgValueStrict(args, "timeout_seconds").map(Int.init) ?? sendFilesDefaultTimeout
-    guard sendFilesTimeoutRange.contains(timeout) else {
-        throw HandlerArgError(message: "timeout_seconds must be between 1 and 1800; got \(timeout)")
-    }
+    try argumentRule { try TelegramCallRules.timeout(timeout) }
     var compress = true
     if photo, let value = args["compress"], value != .null {
         guard let flag = value.boolValue else { throw HandlerArgError(message: "compress must be a boolean") }
