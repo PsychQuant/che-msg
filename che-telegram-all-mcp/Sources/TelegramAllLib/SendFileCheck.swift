@@ -61,24 +61,36 @@ public enum SendFileCheck {
     /// own symlinks resolved on its longest existing prefix (a directory that
     /// does not exist is compared by what it would resolve to).
     static func protectedDirectories(home: String, environment: [String: String]) -> [String] {
-        var directories = protectedHomeDirectories.map { home + "/" + $0 }
-        if let gh = environment["GH_CONFIG_DIR"], !gh.isEmpty {
-            directories.append(ScalarPath.isAbsolute(gh) ? gh : FileManager.default.currentDirectoryPath + "/" + gh)
-        }
+        let directories = protectedHomeDirectories.map { home + "/" + $0 } + [ghConfigDirectory(environment)].compactMap { $0 }
         return directories.map { resolvedOnLongestExistingPrefix($0) ?? $0 }
+    }
+
+    /// The protected directories this process knows from its environment and another one may not: launchd starts the
+    /// sync process without the session's variables, so the server names them in the call (#216).
+    public static func sessionProtectedDirectories(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String] {
+        ghConfigDirectory(environment).map { [resolvedOnLongestExistingPrefix($0) ?? $0] } ?? []
+    }
+
+    private static func ghConfigDirectory(_ environment: [String: String]) -> String? {
+        guard let gh = environment["GH_CONFIG_DIR"], !gh.isEmpty else { return nil }
+        return ScalarPath.isAbsolute(gh) ? gh : FileManager.default.currentDirectoryPath + "/" + gh
     }
 
     /// Checks every entry of `paths`, in order, and returns them as checked
     /// files, or throws for the first entry that is not an absolute path to an
     /// existing regular file outside the protected directories, other than the
     /// protected files, and without a protected name. Nothing is read from the
-    /// files.
+    /// files. `alsoProtected` can only forbid more: it is added to the rules above.
     public static func check(
         _ paths: [String],
+        alsoProtected: [String] = [],
         home: String = NSHomeDirectory(),
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) throws -> [CheckedFile] {
         let protected = protectedDirectories(home: home, environment: environment)
+            + alsoProtected.map { resolvedOnLongestExistingPrefix($0) ?? $0 }
         let identities = Set(protected.compactMap(fileIdentity))
         let files = protectedHomeFiles.map { home + "/" + $0 }.map { resolvedOnLongestExistingPrefix($0) ?? $0 }
         let fileIdentities = Set(files.compactMap(fileIdentity))

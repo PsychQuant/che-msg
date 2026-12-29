@@ -58,7 +58,8 @@ public enum SendSettle {
 
     /// The outcome of each of `messages` (in order): a sent or failed message
     /// at once, a pending one from `waiter`, all pending ones within
-    /// `timeout` in all. Nothing is cancelled when the wait is over.
+    /// `timeout` in all. Nothing is cancelled when the wait is over, also when
+    /// it is because the call was cancelled.
     public static func settle(
         messages: [(key: SendKey, state: SendState)],
         waiter: SendResultWaiter,
@@ -74,7 +75,7 @@ public enum SendSettle {
         let waiting = messages.indices.filter { outcomes[$0] == nil }
         guard !waiting.isEmpty else { return outcomes.map { $0 ?? .unconfirmed } }
         let keys = waiting.map { messages[$0].key }
-        let results = await waiter.results(for: keys, timeout: timeout)
+        let results = await waiter.results(for: keys, timeout: timeout, endsWhenCancelled: true)
         for (index, key) in zip(waiting, keys) { outcomes[index] = results[key] ?? .unconfirmed }
         return outcomes.map { $0 ?? .unconfirmed }
     }

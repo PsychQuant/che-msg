@@ -64,8 +64,13 @@ public enum SyncRelayClient {
             return .notTaken("its socket belongs to a process of another user")
         }
         guard connection.begin(stream) else { return .notTaken("the call was cancelled") }
+        guard let line = try? request.line() else { return .notTaken("the request could not be sent") }
+        guard line.count <= SyncRequest.longestLine else {
+            return .notTaken("the request has \(line.count) bytes and the limit is \(SyncRequest.longestLine) bytes, so it was "
+                + "not sent and nothing was done")
+        }
         // A line that did not go out whole has no newline, so the sync process does not take it for a request.
-        guard let line = try? request.line(), (try? stream.write(line)) != nil else {
+        guard (try? stream.write(line)) != nil else {
             return .notTaken("the request could not be sent")
         }
         guard let answer = stream.readLine(limit: .max).flatMap({ try? SyncAnswer(line: $0) }) else { return .lost }

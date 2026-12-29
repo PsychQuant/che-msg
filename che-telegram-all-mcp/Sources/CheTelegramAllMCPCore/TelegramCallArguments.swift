@@ -13,12 +13,15 @@ internal func telegramCall(tool: String, arguments args: [String: Value]) throws
                             timeoutSeconds: try parseSendWaitSeconds(args))
     case "send_document", "send_photo":
         let files = try parseSendFilesArgs(args, photo: tool == "send_photo")
+        let protected = SendFileCheck.sessionProtectedDirectories()
         guard case .photo(let compress) = files.kind else {
             return .sendDocument(chatId: files.chatId, paths: files.paths, caption: files.caption,
-                                 replyToMessageId: files.replyToMessageId, timeoutSeconds: files.timeoutSeconds)
+                                 replyToMessageId: files.replyToMessageId, timeoutSeconds: files.timeoutSeconds,
+                                 protectedDirectories: protected)
         }
         return .sendPhoto(chatId: files.chatId, paths: files.paths, caption: files.caption,
-                          replyToMessageId: files.replyToMessageId, timeoutSeconds: files.timeoutSeconds, compress: compress)
+                          replyToMessageId: files.replyToMessageId, timeoutSeconds: files.timeoutSeconds, compress: compress,
+                          protectedDirectories: protected)
     case "edit_message":
         let ids = try parseChatMessageIds(args)
         return .editMessage(chatId: ids.chatId, messageId: ids.messageId, text: try requiredString(args, "text"))

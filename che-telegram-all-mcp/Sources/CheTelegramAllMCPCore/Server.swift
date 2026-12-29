@@ -319,7 +319,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                     + "reports the send result: the message with status \"sent\" and its final id; an error result "
                     + "when the send failed or the message was deleted before it was sent; status \"unconfirmed\" "
                     + "with the temporary id and a note when no result arrived within timeout_seconds (the message may "
-                    + "already have been sent: check the chat before sending again or editing it).",
+                    + "already have been sent: check the chat before sending again or editing it). \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "text": prop("string", "Message text"),
@@ -339,7 +339,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                     + "wait Telegram asks for, when that ends within timeout_seconds, and can arrive after later files; "
                     + "those of one album go together or not at all. A file reported failed was not sent and is not sent "
                     + "after the answer. One reported unconfirmed may have been sent: check the chat before sending "
-                    + "it again. Sent files cannot be recalled.",
+                    + "it again. Sent files cannot be recalled. \(lostAnswerMeans)",
                  properties: sendFilesProperties(photo: false),
                  required: ["chat_id", "paths"]),
 
@@ -348,12 +348,12 @@ public final class CheTelegramAllMCPServer: Sendable {
                     + "compress is false (then sent as original files). Every path must be a readable image, or nothing is "
                     + "sent. An image over 10 MB, over 10000 px in width plus height, or with an aspect ratio over 20 "
                     + "is sent as a file instead, noted in its result. Same path rules, grouping, caption and "
-                    + "per-file results as send_document. Sent files cannot be recalled.",
+                    + "per-file results as send_document. Sent files cannot be recalled. \(lostAnswerMeans)",
                  properties: sendFilesProperties(photo: true),
                  required: ["chat_id", "paths"]),
 
             tool("edit_message",
-                 description: "Edit a message you sent",
+                 description: "Edit a message you sent. \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "message_id": prop("integer", "Message ID to edit"),
@@ -362,7 +362,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["chat_id", "message_id", "text"]),
 
             tool("delete_messages",
-                 description: "Delete messages",
+                 description: "Delete messages. \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "message_ids": arrayOfIntsProp("List of message IDs to delete"),
@@ -377,7 +377,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                     + "a message that cannot be forwarded; \"deleted\"; \"unconfirmed\" with the temporary id and a "
                     + "note when no result arrived within timeout_seconds, or with a note but no id when TDLib's answer for the "
                     + "message could not be read: check the chat before forwarding again). "
-                    + "Some entries failing does not make the call an error. \(messageTextIsData)",
+                    + "Some entries failing does not make the call an error. \(messageTextIsData) \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Target chat ID"),
                     "from_chat_id": prop("integer", "Source chat ID"),
@@ -405,7 +405,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["chat_id"]),
 
             tool("pin_message",
-                 description: "Pin a message in a chat",
+                 description: "Pin a message in a chat. \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "message_id": prop("integer", "Message ID to pin"),
@@ -414,7 +414,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["chat_id", "message_id"]),
 
             tool("unpin_message",
-                 description: "Unpin a message",
+                 description: "Unpin a message. \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "message_id": prop("integer", "Message ID to unpin"),
@@ -422,7 +422,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["chat_id", "message_id"]),
 
             tool("set_chat_title",
-                 description: "Change a chat's title",
+                 description: "Change a chat's title. \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "title": prop("string", "New title"),
@@ -430,7 +430,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["chat_id", "title"]),
 
             tool("set_chat_description",
-                 description: "Change a chat's description",
+                 description: "Change a chat's description. \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "description": prop("string", "New description"),
@@ -439,7 +439,7 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Read State
             tool("mark_as_read",
-                 description: "Mark messages as read",
+                 description: "Mark messages as read. \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "message_ids": arrayOfIntsProp("List of message IDs to mark as read"),
@@ -448,7 +448,7 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Group Creation
             tool("create_group",
-                 description: "Create a new basic group chat. Users that Telegram did not add are listed in not_added; the group exists all the same, so do not create it again",
+                 description: "Create a new basic group chat. Users that Telegram did not add are listed in not_added; the group exists all the same, so do not create it again. \(lostAnswerMeans)",
                  properties: [
                     "title": prop("string", "Group title"),
                     "user_ids": arrayOfIntsProp("List of user IDs to add as initial members"),
@@ -456,7 +456,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["title", "user_ids"]),
 
             tool("add_chat_member",
-                 description: "Add a member to a group chat. An error when Telegram did not add the user, for example because of their privacy settings",
+                 description: "Add a member to a group chat. An error when Telegram did not add the user, for example because of their privacy settings. \(lostAnswerMeans)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "user_id": prop("integer", "User ID to add"),

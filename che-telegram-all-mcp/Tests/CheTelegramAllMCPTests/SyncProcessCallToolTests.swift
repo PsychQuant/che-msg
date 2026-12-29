@@ -35,10 +35,13 @@ final class SyncProcessCallToolTests: XCTestCase {
     }
 
     private func writeState(connection: String = "connectionStateReady", unsynced: Int = 0) throws {
-        try SyncStateFile(cacheDirectory: root).write(
-            SyncProcessState(pid: 4242, status: .syncing, tdlibVersion: "1.8.60", tdlibCommit: "cb863c16", userVersion: 14,
-                             authorizationState: "ready", connectionState: connection, unsyncedSeconds: unsynced,
-                             updatingSeconds: unsynced, heartbeatAt: Int64(Date().timeIntervalSince1970) - 3))
+        try SyncStateFile(cacheDirectory: root).write(Self.state(connection: connection, unsynced: unsynced))
+    }
+
+    private static func state(connection: String, unsynced: Int) -> SyncProcessState {
+        SyncProcessState(pid: 4242, status: .syncing, tdlibVersion: "1.8.60", tdlibCommit: "cb863c16", userVersion: 14,
+                         authorizationState: "ready", connectionState: connection, unsyncedSeconds: unsynced,
+                         updatingSeconds: unsynced, heartbeatAt: Int64(Date().timeIntervalSince1970) - 3)
     }
 
     /// The sync process's end of the socket; `before` runs when a request has arrived.
@@ -111,6 +114,15 @@ final class SyncProcessCallToolTests: XCTestCase {
         XCTAssertTrue(stalled.contains("logout") && stalled.contains("The sync process (PID 4242) has to be ended first"), stalled)
     }
 
+    // spectra-scenario: telegram-tdlib-lifecycle / A read during which the sync process loses its connection / the state after the answer
+    func testTheNoteTellsTheStateAfterTheAnswer() async throws {
+        let states = SyncStateFile(cacheDirectory: root)
+        let later = Self.state(connection: "connectionStateUpdating", unsynced: 40)
+        try serve { try states.write(later) }
+        let notes = texts(await server.handleToolCall(name: "get_me", arguments: [:])).dropFirst()
+        XCTAssertTrue(notes.contains { $0.hasPrefix("sync: not-synced\n") }, "\(notes)")
+    }
+
     // MARK: - Checked before and after
 
     // spectra-scenario: telegram-file-sending / Files of a call that is handed over / refused by the server and by the sync process
@@ -126,9 +138,11 @@ final class SyncProcessCallToolTests: XCTestCase {
         let missing = await server.handleToolCall(name: "send_document", arguments: args)
         XCTAssertEqual(texts(missing), ["Error: not found: \(link.path)"], "the server itself; nobody listens on the socket")
 
-        // The link names another file by the time the sync process looks at it.
+        // The link names another file by the time the sync process looks at it, and that process does not have the
+        // session's environment: launchd starts it.
         try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/etc/hosts")
         try serve {
+            unsetenv("GH_CONFIG_DIR")
             try FileManager.default.removeItem(at: link)
             try FileManager.default.createSymbolicLink(at: link, withDestinationURL: secrets.appendingPathComponent("hosts.yml"))
         }
@@ -160,6 +174,27 @@ final class SyncProcessCallToolTests: XCTestCase {
         XCTAssertEqual(refused["type"] as? String, "tdlib_in_use")
         XCTAssertTrue((refused["message"] as? String)?.contains("update telegram-all and run telegram-all sync install again") == true, "\(refused)")
         XCTAssertFalse((sent["message"] as? String)?.contains("sync install again") == true, "only for an older process")
+    }
+
+    // spectra-scenario: telegram-tdlib-lifecycle / A call the sync process does not know / a name of a later version
+    func testAnUnknownCallAdvisesAnUpdate() async throws {
+        let place = SyncSocket(cacheDirectory: root)
+        try serve()
+        let stream = try place.connect()
+        stream.setTimeout(seconds: 20)
+        try stream.write(Data((#"{"kind":"call","call":{"future_call":{}}}"# + "\n").utf8))
+        let line = await Task.detached { stream.readLine(limit: 1 << 20) }.value
+        guard case .refused(let reason) = try SyncAnswer(line: try XCTUnwrap(line)) else { return XCTFail("taken") }
+        XCTAssertTrue(reason.contains(SyncRequest.unknownKind), "the text for which the server gives the advice: \(reason)")
+    }
+
+    func testEachToolThatWritesSaysWhatALostAnswerMeans() throws {
+        let tools = Dictionary(uniqueKeysWithValues: CheTelegramAllMCPServer.defineTools().map { ($0.name, $0.description ?? "") })
+        for (tool, _, call) in TelegramCallArgumentsTests.least {
+            let text = try XCTUnwrap(tools[tool])
+            XCTAssertEqual(text.components(separatedBy: "sync_process_unavailable").count, call.changesTelegram ? 2 : 1, tool)
+            XCTAssertEqual(text.contains("look at the chat before repeating"), call.changesTelegram, tool)
+        }
     }
 
     // spectra-scenario: telegram-tdlib-lifecycle / A call without an answer / a write and a read

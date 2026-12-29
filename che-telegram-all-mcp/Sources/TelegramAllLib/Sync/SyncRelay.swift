@@ -8,8 +8,6 @@ import os
 /// them and beside other calls, and is cancelled when its client goes away, as the server cancels its own. It has
 /// nothing to do with the loop that writes heartbeats.
 final class SyncRelay: Sendable {
-    /// A request is a handful of fields; the longest is a list of message ids.
-    private static let longestRequest = 1 << 20
     /// Seconds a client gets to send its request, or to take a part of its answer.
     private static let patience = 5
 
@@ -96,7 +94,7 @@ final class SyncRelay: Sendable {
         guard peerUserID(client.descriptor) == owner else { return }
         client.setTimeout(seconds: Self.patience)
         do {
-            guard let line = client.readLine(limit: Self.longestRequest) else {
+            guard let line = client.readLine(limit: SyncRequest.longestLine) else {
                 throw SyncRequest.Refusal(reason: "the request cannot be read")
             }
             let request = try SyncRequest(line: line)

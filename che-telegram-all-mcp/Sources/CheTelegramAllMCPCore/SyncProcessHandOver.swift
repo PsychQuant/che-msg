@@ -49,6 +49,9 @@ internal func handOver(_ request: SyncRequest, to process: SyncProcessState, at 
     }
 }
 
+/// In the description of each tool that changes something and can be handed over.
+internal let lostAnswerMeans = "Error type sync_process_unavailable: it may have been done, so look at the chat before repeating it."
+
 /// For the source note and for `tdlib_in_use`.
 internal func notTakenSentence(_ reason: String) -> String { "The sync process did not run this: \(reason)." }
 

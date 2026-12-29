@@ -238,11 +238,24 @@ public final class SendResultWaiter: @unchecked Sendable {
     }
 
     /// The outcome of every key in `keys`, waiting at most `timeout` in all. With `untilFirst` it
-    /// answers as soon as one of them has a result, and the others are `unconfirmed` for now.
-    public func results(for keys: [SendKey], timeout: Duration, untilFirst: Bool = false) async -> [SendKey: SendOutcome] {
-        let wanted = Set(keys)
+    /// answers as soon as one of them has a result, and the others are `unconfirmed` for now. With
+    /// `endsWhenCancelled` a cancelled task waits no longer (#216); uploads need the wait, see `FileSends`.
+    public func results(for keys: [SendKey], timeout: Duration, untilFirst: Bool = false,
+                        endsWhenCancelled: Bool = false) async -> [SendKey: SendOutcome] {
         let id = UUID()
-        return await withCheckedContinuation { continuation in
+        return await withTaskCancellationHandler {
+            await results(of: id, for: Set(keys), timeout: timeout, untilFirst: untilFirst, endsWhenCancelled: endsWhenCancelled)
+        } onCancel: {
+            if endsWhenCancelled { end(id) }
+        }
+    }
+
+    /// Answers the wait `id` now, unless it is over.
+    private func end(_ id: UUID) { lock.withLock { waits.removeValue(forKey: id) }?.finish() }
+
+    private func results(of id: UUID, for wanted: Set<SendKey>, timeout: Duration, untilFirst: Bool,
+                         endsWhenCancelled: Bool) async -> [SendKey: SendOutcome] {
+        await withCheckedContinuation { continuation in
             let known = lock.withLock { () -> [SendKey: SendOutcome]? in
                 let known = stored.filter { wanted.contains($0.key) }.mapValues(\.outcome)
                 let missing = wanted.subtracting(known.keys)
@@ -253,11 +266,13 @@ public final class SendResultWaiter: @unchecked Sendable {
                 return nil
             }
             if let known { return continuation.resume(returning: known) }
+            // Cancelled before there was a wait to end.
+            if endsWhenCancelled, Task.isCancelled { return end(id) }
             // Started only now, so that the deadline always finds the wait.
             let deadline = Task { [self, sleep] in
                 await sleep(timeout)
                 guard !Task.isCancelled else { return }
-                lock.withLock { waits.removeValue(forKey: id) }?.finish()
+                end(id)
             }
             let isOver = lock.withLock { () -> Bool in
                 waits[id]?.deadline = deadline

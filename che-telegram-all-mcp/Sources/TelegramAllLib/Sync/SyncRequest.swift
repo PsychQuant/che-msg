@@ -19,7 +19,11 @@ public enum SyncRequest: Equatable, Sendable {
     private static let archiveKind = "archive"
     private static let mediaKind = "media"
     private static let callKind = "call"
-    /// The answer of a process that is older than the kind it is asked for.
+    /// The longest line that is taken for a request, in bytes. A request is a handful of fields; the longest are a
+    /// text and a list of message ids.
+    static let longestLine = 1 << 20
+    /// The answer of a process that is older than the kind or the call it is asked for. Processes that are installed
+    /// give it as it is here, and the server knows it by this text.
     public static let unknownKind = "the kind of the request is unknown"
 
     /// Reads a request and checks it under the rules the tools have for their parameters, although the server has
@@ -32,7 +36,13 @@ public enum SyncRequest: Equatable, Sendable {
         switch try fields(KindField.self).kind {
         case Self.archiveKind: self = .archive(try fields(ArchiveFields.self).checked())
         case Self.mediaKind: self = try fields(MediaFields.self).checked()
-        case Self.callKind: self = .call(try fields(CallFields.self).call.checked())
+        case Self.callKind:
+            // The decoder of the call skips names it does not know, so they are looked at first. A call of a later
+            // version is told apart from one that is broken, so that the server can advise an update.
+            let names = try fields(CallNames.self).call.names
+            guard names.count == 1 else { throw Refusal(reason: "the request cannot be read") }
+            guard TelegramCall.isKnown(names[0]) else { throw Refusal(reason: Self.unknownKind) }
+            self = .call(try fields(CallFields.self).call.checked())
         default: throw Refusal(reason: Self.unknownKind)
         }
     }
@@ -124,6 +134,23 @@ public enum SyncRequest: Equatable, Sendable {
     private struct CallFields: Codable {
         var kind = SyncRequest.callKind
         let call: TelegramCall
+    }
+
+    /// The names in `call`, without their fields.
+    private struct CallNames: Decodable {
+        struct Name: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+            init?(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
+        }
+        struct Call: Decodable {
+            let names: [String]
+            init(from decoder: Decoder) throws {
+                names = try decoder.container(keyedBy: Name.self).allKeys.map(\.stringValue)
+            }
+        }
+        let call: Call
     }
 }
 

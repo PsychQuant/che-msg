@@ -66,10 +66,15 @@ extension TDLibClient: TelegramCallClient {}
 /// of the cases and fields are what crosses the socket, in snake case, and the two ends can be of different
 /// versions. An older process skips a field it does not know without a word, so a call that gets a new field or a
 /// new meaning gets a new case.
+///
+/// `protectedDirectories` are directories whose files may not be sent, besides those `SendFileCheck` knows itself:
+/// the ones only the session's environment names. They can forbid a file and never allow one.
 public enum TelegramCall: Codable, Equatable, Sendable {
     case sendMessage(chatId: Int64, text: String, replyToMessageId: Int64?, timeoutSeconds: Int)
-    case sendDocument(chatId: Int64, paths: [String], caption: String?, replyToMessageId: Int64?, timeoutSeconds: Int)
-    case sendPhoto(chatId: Int64, paths: [String], caption: String?, replyToMessageId: Int64?, timeoutSeconds: Int, compress: Bool)
+    case sendDocument(chatId: Int64, paths: [String], caption: String?, replyToMessageId: Int64?, timeoutSeconds: Int,
+                      protectedDirectories: [String])
+    case sendPhoto(chatId: Int64, paths: [String], caption: String?, replyToMessageId: Int64?, timeoutSeconds: Int, compress: Bool,
+                   protectedDirectories: [String])
     case editMessage(chatId: Int64, messageId: Int64, text: String)
     case deleteMessages(chatId: Int64, messageIds: [Int64], revoke: Bool)
     case forwardMessages(chatId: Int64, fromChatId: Int64, messageIds: [Int64], timeoutSeconds: Int)
@@ -86,6 +91,9 @@ public enum TelegramCall: Codable, Equatable, Sendable {
     case getChat(chatId: Int64)
     case getChatMembers(chatId: Int64, limit: Int)
 
+    /// Whether `name`, as a decoder reads it from the socket, is one of these calls.
+    static func isKnown(_ name: String) -> Bool { CodingKeys(stringValue: name) != nil }
+
     /// False for the calls that only read, which can be repeated without harm.
     public var changesTelegram: Bool {
         switch self {
@@ -100,7 +108,7 @@ public enum TelegramCall: Codable, Equatable, Sendable {
         switch self {
         case .sendMessage(_, _, _, let timeout):
             try TelegramCallRules.timeout(timeout)
-        case .sendDocument(_, let paths, _, _, let timeout), .sendPhoto(_, let paths, _, _, let timeout, _):
+        case .sendDocument(_, let paths, _, _, let timeout, _), .sendPhoto(_, let paths, _, _, let timeout, _, _):
             try TelegramCallRules.paths(paths)
             try TelegramCallRules.timeout(timeout)
         case .forwardMessages(_, _, let messageIds, let timeout):
@@ -123,7 +131,8 @@ public enum TelegramCall: Codable, Equatable, Sendable {
     @discardableResult
     public func checkedFiles() throws -> [CheckedFile] {
         switch self {
-        case .sendDocument(_, let paths, _, _, _), .sendPhoto(_, let paths, _, _, _, _): return try SendFileCheck.check(paths)
+        case .sendDocument(_, let paths, _, _, _, let protected), .sendPhoto(_, let paths, _, _, _, _, let protected):
+            return try SendFileCheck.check(paths, alsoProtected: protected)
         default: return []
         }
     }
@@ -133,10 +142,10 @@ public enum TelegramCall: Codable, Equatable, Sendable {
         switch self {
         case .sendMessage(let chatId, let text, let replyTo, let timeout):
             return try await client.sendMessage(chatId: chatId, text: text, replyToMessageId: replyTo, timeout: .seconds(timeout))
-        case .sendDocument(let chatId, _, let caption, let replyTo, let timeout):
+        case .sendDocument(let chatId, _, let caption, let replyTo, let timeout, _):
             return try await client.sendFiles(chatId: chatId, files: try checkedFiles(), kind: .document, caption: caption,
                                               replyToMessageId: replyTo, timeout: .seconds(timeout)).json()
-        case .sendPhoto(let chatId, _, let caption, let replyTo, let timeout, let compress):
+        case .sendPhoto(let chatId, _, let caption, let replyTo, let timeout, let compress, _):
             return try await client.sendFiles(chatId: chatId, files: try checkedFiles(), kind: .photo(compress: compress),
                                               caption: caption, replyToMessageId: replyTo, timeout: .seconds(timeout)).json()
         case .editMessage(let chatId, let messageId, let text):

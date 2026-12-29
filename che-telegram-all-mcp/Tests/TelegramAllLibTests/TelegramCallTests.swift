@@ -8,9 +8,9 @@ final class TelegramCallTests: XCTestCase {
     static let samples: [(tool: String, call: TelegramCall, asked: String)] = [
         ("send_message", .sendMessage(chatId: -100, text: "one\ntwo", replyToMessageId: 7, timeoutSeconds: 60),
          "sendMessage -100 one\ntwo 7 60.0 seconds"),
-        ("send_document", .sendDocument(chatId: 1, paths: ["/etc/hosts"], caption: "c", replyToMessageId: nil, timeoutSeconds: 300),
+        ("send_document", .sendDocument(chatId: 1, paths: ["/etc/hosts"], caption: "c", replyToMessageId: nil, timeoutSeconds: 300, protectedDirectories: []),
          "sendFiles 1 [\"/etc/hosts\"] document c nil 300.0 seconds"),
-        ("send_photo", .sendPhoto(chatId: 1, paths: ["/etc/hosts"], caption: nil, replyToMessageId: 8, timeoutSeconds: 1800, compress: false),
+        ("send_photo", .sendPhoto(chatId: 1, paths: ["/etc/hosts"], caption: nil, replyToMessageId: 8, timeoutSeconds: 1800, compress: false, protectedDirectories: []),
          "sendFiles 1 [\"/etc/hosts\"] photo(compress: false) nil 8 1800.0 seconds"),
         ("edit_message", .editMessage(chatId: 1, messageId: 2, text: "t"), "editMessage 1 2 t"),
         ("delete_messages", .deleteMessages(chatId: 1, messageIds: [2, 3], revoke: false), "deleteMessages 1 [2, 3] false"),
@@ -58,10 +58,10 @@ final class TelegramCallTests: XCTestCase {
         let broken: [(TelegramCall, String)] = [
             (.sendMessage(chatId: 1, text: "t", replyToMessageId: nil, timeoutSeconds: 0), timeout + "0"),
             (.forwardMessages(chatId: 1, fromChatId: 2, messageIds: [3], timeoutSeconds: 1801), timeout + "1801"),
-            (.sendDocument(chatId: 1, paths: ["/a"], caption: nil, replyToMessageId: nil, timeoutSeconds: -1), timeout + "-1"),
-            (.sendPhoto(chatId: 1, paths: ["/a"], caption: nil, replyToMessageId: nil, timeoutSeconds: 1801, compress: true), timeout + "1801"),
-            (.sendDocument(chatId: 1, paths: [], caption: nil, replyToMessageId: nil, timeoutSeconds: 1), paths),
-            (.sendPhoto(chatId: 1, paths: [], caption: nil, replyToMessageId: nil, timeoutSeconds: 1, compress: true), paths),
+            (.sendDocument(chatId: 1, paths: ["/a"], caption: nil, replyToMessageId: nil, timeoutSeconds: -1, protectedDirectories: []), timeout + "-1"),
+            (.sendPhoto(chatId: 1, paths: ["/a"], caption: nil, replyToMessageId: nil, timeoutSeconds: 1801, compress: true, protectedDirectories: []), timeout + "1801"),
+            (.sendDocument(chatId: 1, paths: [], caption: nil, replyToMessageId: nil, timeoutSeconds: 1, protectedDirectories: []), paths),
+            (.sendPhoto(chatId: 1, paths: [], caption: nil, replyToMessageId: nil, timeoutSeconds: 1, compress: true, protectedDirectories: []), paths),
             (.forwardMessages(chatId: 1, fromChatId: 2, messageIds: [], timeoutSeconds: 1), ids),
             (.deleteMessages(chatId: 1, messageIds: [], revoke: true), ids),
             (.markAsRead(chatId: 1, messageIds: []), ids),
@@ -81,13 +81,41 @@ final class TelegramCallTests: XCTestCase {
     func testFilesAreCheckedBeforeTheClientIsAsked() async throws {
         for path in ["relative.txt", "/nowhere-\(UUID().uuidString)", NSHomeDirectory() + "/.ssh"] {
             let client = CallRecorder()
-            let call = TelegramCall.sendDocument(chatId: 1, paths: ["/etc/hosts", path], caption: nil, replyToMessageId: nil, timeoutSeconds: 1)
+            let call = TelegramCall.sendDocument(chatId: 1, paths: ["/etc/hosts", path], caption: nil, replyToMessageId: nil, timeoutSeconds: 1, protectedDirectories: [])
             do {
                 _ = try await call.run(on: client)
                 XCTFail("\(path) was sent")
             } catch { XCTAssertEqual((error as? SendFileCheckError)?.path, path, "\(error)") }
             XCTAssertEqual(client.asked, [])
         }
+    }
+
+    /// The directories of the call are added to the rules and take none away.
+    func testTheDirectoriesOfACallOnlyForbid() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("a.txt").path
+        try Data("a".utf8).write(to: URL(fileURLWithPath: file))
+        func check(_ path: String, _ directories: [String]) throws {
+            for call in [TelegramCall.sendDocument(chatId: 1, paths: [path], caption: nil, replyToMessageId: nil, timeoutSeconds: 1,
+                                                   protectedDirectories: directories),
+                         .sendPhoto(chatId: 1, paths: [path], caption: nil, replyToMessageId: nil, timeoutSeconds: 1, compress: true,
+                                    protectedDirectories: directories)] {
+                try decoded(TelegramCall.self, from: try jsonLine(call)).checkedFiles()
+            }
+        }
+        XCTAssertNoThrow(try check(file, []))
+        XCTAssertNoThrow(try check(file, [folder.path + "-other"]))
+        XCTAssertThrowsError(try check(file, [folder.path]))
+        XCTAssertThrowsError(try check(NSHomeDirectory() + "/.ssh", [folder.path]), "its own rules stay")
+    }
+
+    func testTheSessionNamesItsDirectoryResolved() {
+        XCTAssertEqual(SendFileCheck.sessionProtectedDirectories(environment: [:]), [])
+        XCTAssertEqual(SendFileCheck.sessionProtectedDirectories(environment: ["GH_CONFIG_DIR": ""]), [])
+        XCTAssertEqual(SendFileCheck.sessionProtectedDirectories(environment: ["GH_CONFIG_DIR": "/tmp/gh-x"]), ["/private/tmp/gh-x"])
+        XCTAssertEqual(SendFileCheck.sessionProtectedDirectories(environment: ["GH_CONFIG_DIR": "gh-x"]).first?.hasSuffix("/gh-x"), true)
     }
 
     func testOnlyFiveCallsChangeNothing() {

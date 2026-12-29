@@ -120,10 +120,31 @@ final class SyncRelayCallTests: XCTestCase {
         XCTAssertEqual(answer, .result("sent to 1"))
     }
 
+    // spectra-scenario: telegram-sync-process / A field the sync process does not know / one in the request and one in the call
+    func testUnknownFieldsAreIgnored() async throws {
+        let stream = try place.connect()
+        try stream.write(Data((#"{"kind":"call","later":1,"call":{"send_message":{"chat_id":5,"text":"x","timeout_seconds":60,"later":[2]}}}"# + "\n").utf8))
+        _ = try await answer(on: stream)
+        XCTAssertEqual(backend.started, [5])
+    }
+
+    // spectra-scenario: telegram-sync-process / A request over the size limit / a text of 1,048,576 bytes
+    func testARequestOverTheLimitIsNotSentAndSaysSo() async throws {
+        let long = SyncRequest.call(.sendMessage(chatId: 1, text: String(repeating: "x", count: 1 << 20), replyToMessageId: nil,
+                                                 timeoutSeconds: 60))
+        let outcome = await outcome(ask(long))
+        guard case .notTaken(let reason) = outcome else { return XCTFail("\(String(describing: outcome))") }
+        XCTAssertTrue(reason.contains("1048576 bytes") && reason.contains("nothing was done"), reason)
+        XCTAssertEqual(backend.started, [])
+    }
+
     // spectra-scenario: telegram-sync-process / A call that is not taken / what the socket refuses
     func testAnUnknownCallAndABrokenRuleRunNothing() async throws {
         let rows: [(String, SyncAnswer)] = [
-            (#"{"kind":"call","call":{"log_out":{}}}"#, .refused("the request cannot be read")),
+            (#"{"kind":"call","call":{"log_out":{}}}"#, .refused("the kind of the request is unknown")),
+            (#"{"kind":"call","call":{"future_call":{"chat_id":1}}}"#, .refused("the kind of the request is unknown")),
+            (#"{"kind":"call","call":{"get_me":{},"future_call":{}}}"#, .refused("the request cannot be read")),
+            (#"{"kind":"call","call":{"send_document":{"chat_id":1,"paths":["/etc/hosts"],"timeout_seconds":60}}}"#, .refused("the request cannot be read")),
             (#"{"kind":"call","call":{}}"#, .refused("the request cannot be read")),
             (#"{"kind":"call","call":{"get_me":{},"get_chat":{"chat_id":1}}}"#, .refused("the request cannot be read")),
             (#"{"kind":"call","call":{"send_message":{"chat_id":1,"timeout_seconds":60}}}"#, .refused("the request cannot be read")),

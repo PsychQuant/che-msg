@@ -27,6 +27,25 @@ final class SendSettleTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ContinuousClock.now - start, .milliseconds(900))
     }
 
+    /// The client of the sync process that left must not keep the call for up to 1800 seconds (#216).
+    // spectra-scenario: telegram-all-lib / A cancelled call stops waiting for the result / cancelled while it waits and before
+    func testACancelledCallStopsWaiting() async throws {
+        for before in [false, true] {
+            let waiter = SendResultWaiter(), start = ContinuousClock.now
+            let messages = [(key: key(301), state: SendState(.messageSendingStatePending(MessageSendingStatePending(sendingId: 0))))]
+            let call = Task {
+                if before { withUnsafeCurrentTask { $0?.cancel() } }
+                return await SendSettle.settle(messages: messages, waiter: waiter, timeout: .seconds(10))
+            }
+            while !before, waiter.waitingCount == 0, ContinuousClock.now - start < .seconds(5) { try await Task.sleep(for: .milliseconds(5)) }
+            call.cancel()
+            let outcomes = await call.value
+            XCTAssertEqual(outcomes, [.unconfirmed])
+            XCTAssertLessThan(ContinuousClock.now - start, .seconds(8), "cancelled before: \(before)")
+            XCTAssertEqual(waiter.waitingCount, 0)
+        }
+    }
+
     func testAMessageReturnedFailedNeedsNoWait() async {
         let failed = SendState.failed(code: 400, message: "PEER_ID_INVALID")
         let got = await SendSettle.settle(messages: [(key(204), failed)],
