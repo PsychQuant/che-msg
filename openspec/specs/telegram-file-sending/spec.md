@@ -45,7 +45,7 @@ Before any upload, every entry of `paths` SHALL be checked. An entry SHALL be ac
 
 When any entry is not accepted, the call SHALL fail with an error naming that entry and the reason (`not absolute`, `not found`, `not a regular file`, `in a protected directory`, or `protected file` for a protected file or file name), and no file of the call SHALL be sent.
 
-When the call is handed to the sync process, as the `telegram-tdlib-lifecycle` capability defines, the server SHALL check the entries before it hands the call over, and the sync process SHALL check the same entries, as they were given, again before it sends anything.
+When the call is handed to the sync process, as the `telegram-tdlib-lifecycle` capability defines, the server SHALL check the entries before it hands the call over, and the sync process SHALL check the same entries, as they were given, again before it sends anything. The sync process does not have the environment of the session, so with every such call the server SHALL send the directory `GH_CONFIG_DIR` names, made absolute and with its symlinks resolved, or an empty list, in a field of its own. The sync process SHALL add these directories to its own protected directories for that call only; they can forbid a file and never allow one. A call without the field SHALL be refused. A program that uses the socket itself can leave the directory out; this rule does not cover it.
 
 #### Scenario: A file inside a protected directory refuses the whole call
 
@@ -147,7 +147,7 @@ When the call is handed to the sync process, as the `telegram-tdlib-lifecycle` c
 | The entry `report.txt` | Result |
 | --- | --- |
 | does not exist | the error `not found` from the server; the sync process is not asked |
-| is a link to an accepted file for the server, and then a link into the directory `GH_CONFIG_DIR` names | the error `in a protected directory` from the sync process, and nothing is sent |
+| is a link to an accepted file for the server, and then a link into the directory that `GH_CONFIG_DIR` names for the server and not for the sync process | the error `in a protected directory` from the sync process, and nothing is sent |
 
 ---
 ### Requirement: send_photo accepts only images

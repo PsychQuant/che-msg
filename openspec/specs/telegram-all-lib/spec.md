@@ -258,6 +258,8 @@ After TDLib creates a text message, `send_message` SHALL answer only once the me
 - deleted before it was sent: the tool SHALL return an error result saying the message was deleted before it was sent;
 - no result within `timeout_seconds`: `status` SHALL be `unconfirmed`, `id` SHALL stay the temporary id, and `note` SHALL say that the message may already have been sent, that its id will change, and that the chat is to be checked before sending again or editing. An unconfirmed message SHALL NOT be reported as an error, and nothing SHALL be cancelled.
 
+When the call is cancelled, `send_message` and `forward_messages` SHALL wait no longer for a result; the message is still sent.
+
 A `timeout_seconds` that is not an integer from 1 to 1800 SHALL be rejected before anything is sent.
 
 #### Scenario: A pending text message is answered with its new id
@@ -328,6 +330,17 @@ code:
   - plugins/che-telegram-mcp/skills/send/SKILL.md
   - plugins/che-telegram-mcp/skills/telegram-messaging/SKILL.md
 -->
+
+#### Scenario: A cancelled call stops waiting for the result
+
+- **WHEN** a call that sends a text or forwards messages is cancelled before the send result is known
+- **THEN** it ends at once, and the messages without a result count as `unconfirmed`
+
+##### Example: cancelled while it waits and before
+
+- **GIVEN** a pending message 301 without a result, and a timeout of 10 seconds
+- **WHEN** the call is cancelled while it waits, and in a second run before it begins to wait
+- **THEN** each time it ends before the timeout with `unconfirmed`
 
 ---
 ### Requirement: forward_messages reports each message's result

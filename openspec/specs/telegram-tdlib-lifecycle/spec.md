@@ -777,6 +777,17 @@ When one of the read tools — `get_chats`, `search_chats`, `get_chat_history`, 
 | each other call of the list | `connectionStateUpdating` for 40 s | none |
 | `get_me` | `connectionStateUpdating` for 400 s | names `logout`, and that the sync process with its PID has to be ended first |
 
+#### Scenario: A read during which the sync process loses its connection
+
+- **WHEN** the state of the sync process changes while it runs a read
+- **THEN** the item tells the state after the answer
+
+##### Example: the state after the answer
+
+- **GIVEN** a synced sync process that is in `connectionStateUpdating` for 40 seconds by the time it answers `get_me`
+- **WHEN** the server returns the result
+- **THEN** the result has an item that begins with `sync: not-synced`
+
 ---
 ### Requirement: Logout resets the local session without a log-out request
 
@@ -907,9 +918,9 @@ This race was inferred from a crash report of version 0.5.0 and from the source 
 
 While the sync process holds TDLib, as the `telegram-sync-process` capability defines, each tool that is a call in the closed list of that capability SHALL check its arguments in the server as always, and the files of `send_document` and `send_photo` as the `telegram-file-sending` capability defines, and SHALL then be run by the sync process with its TDLib. The parameters, the result and the errors SHALL be those the tool has when the server uses its own TDLib, apart from the two errors below. The server SHALL ask for a call once: it SHALL NOT repeat it, and SHALL NOT open TDLib for it.
 
-When the sync process did not take the call, in the cases the `telegram-chat-archive` capability lists for an archive and only in these, the tool SHALL return the error it returns while any other process holds TDLib, and the message SHALL say why the sync process did not run it. When the reason is that the sync process does not know the kind of the request, the message SHALL say that it is older than the server, and to update `telegram-all` and run `telegram-all sync install` again.
+When the sync process did not take the call, in the cases the `telegram-chat-archive` capability lists for an archive and only in these, the tool SHALL return the error it returns while any other process holds TDLib, and the message SHALL say why the sync process did not run it. When the reason is that the sync process does not know the kind of the request or the call, the message SHALL say that it is older than the server, and to update `telegram-all` and run `telegram-all sync install` again.
 
-When the call was sent and the connection ends without an answer, the tool SHALL return `isError: true` with a JSON object whose `type` is `sync_process_unavailable`. For a call that changes something, the message SHALL say that it may have been done, in whole or in part, or may still be done later, and to check the chat before repeating it, and SHALL NOT say that repeating is safe. The calls that change nothing are `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members`, and only these; their message SHALL say that they can be repeated.
+When the call was sent and the connection ends without an answer, the tool SHALL return `isError: true` with a JSON object whose `type` is `sync_process_unavailable`. For a call that changes something, the message SHALL say that it may have been done, in whole or in part, or may still be done later, and to check the chat before repeating it, and SHALL NOT say that repeating is safe. The calls that change nothing are `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members`, and only these; their message SHALL say that they can be repeated. The description of each tool that changes something SHALL name this error and say to look at the chat before repeating.
 
 Two errors of TDLib name a next step that only helps with a TDLib of the server's own, so they SHALL have another one when the sync process answers: an unknown chat SHALL keep its code and message, and its hint SHALL say that `get_chats` does not load the chat while the sync process holds TDLib, and how to end that process; a TDLib that is closed or not logged in SHALL be answered with an error that says the request was not sent and names `auth_status`.
 
@@ -939,6 +950,17 @@ Two errors of TDLib name a next step that only helps with a TDLib of the server'
 | `get_me` | no socket | `local_reader_unsupported` | that its socket is not there |
 | `send_message` | does not know the kind | `tdlib_in_use` | to update `telegram-all` and run `telegram-all sync install` again |
 
+#### Scenario: A call the sync process does not know
+
+- **WHEN** the sync process refuses a call because it is not in its list
+- **THEN** its answer has the words for which the server advises an update
+
+##### Example: a name of a later version
+
+- **GIVEN** a sync process that does not know `future_call`
+- **WHEN** it receives a request of the kind `call` with `future_call`
+- **THEN** it refuses it as an unknown kind of request, and nothing is run
+
 #### Scenario: A call without an answer
 
 - **WHEN** the sync process takes a call and the connection ends without an answer
@@ -962,3 +984,5 @@ Two errors of TDLib name a next step that only helps with a TDLib of the server'
 | --- | --- |
 | `Chat not found` with code 400 for chat 777 | the same code and message, and a hint that names how to end the sync process |
 | that TDLib is closed, or that nobody is logged in | an error that names `auth_status`, and neither `/mcp` nor `auth_send_phone` |
+
+---

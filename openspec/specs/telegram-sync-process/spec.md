@@ -270,11 +270,13 @@ A message of the server or of `telegram-all` that says TDLib is in use SHALL say
 
 While the sync process holds an authorized TDLib, it SHALL serve the Unix domain socket `relay.sock` in the directory `che-telegram-all-mcp.sync` next to the state file. The directory SHALL belong to the user, have the permissions 0700 and no access list entries, and not be reached through a symbolic link of that name; the socket SHALL have the permissions 0600 before it accepts a connection. A path longer than the 103 bytes a Unix domain socket address can hold SHALL NOT be cut short, and SHALL be refused before anything is made. What is at the place of the socket SHALL be removed only when it is a socket. When the socket cannot be made, the sync process SHALL say why on standard error, go on without it, and try again at each heartbeat.
 
-For each connection the sync process SHALL ask the operating system for the user ID of the peer, and SHALL close the connection without reading from it when that is not its own. A connection carries one request and one answer, each one line of JSON. The socket SHALL accept exactly three kinds of request, all with typed fields: `archive`, with the parameters of `archive_chat_to_markdown`; `media`, with those of `download_message_media`; and `call`, with exactly one call and its parameters. The calls are a closed list, and nothing is added to it by similarity: `send_message`, `send_document`, `send_photo`, `edit_message`, `delete_messages`, `forward_messages`, `pin_message`, `unpin_message`, `set_chat_title`, `set_chat_description`, `mark_as_read`, `create_group`, `add_chat_member`, `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members`. Anything else SHALL be refused and SHALL have no effect; no request logs in or out.
+For each connection the sync process SHALL ask the operating system for the user ID of the peer, and SHALL close the connection without reading from it when that is not its own. A connection carries one request and one answer, each one line of JSON. The socket SHALL accept exactly three kinds of request, all with typed fields: `archive`, with the parameters of `archive_chat_to_markdown`; `media`, with those of `download_message_media`; and `call`, with exactly one call and its parameters. The calls are a closed list, and nothing is added to it by similarity: `send_message`, `send_document`, `send_photo`, `edit_message`, `delete_messages`, `forward_messages`, `pin_message`, `unpin_message`, `set_chat_title`, `set_chat_description`, `mark_as_read`, `create_group`, `add_chat_member`, `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members`. Anything else SHALL be refused and SHALL have no effect; no request logs in or out. A single call that is not in the list SHALL be refused with the same words as an unknown kind of request, because a later version can have added it. A field the sync process does not know, in a known request or call, SHALL be ignored.
+
+A request SHALL have at most 1,048,576 bytes, the newline included. The server SHALL NOT send a longer one, and SHALL say its length, the limit, and that nothing was done.
 
 Before it runs a request, the sync process SHALL check it again under the rules the tools have for their parameters, including where `output_dir` may be and which files may be sent, and SHALL answer a violation with the message the tool gives. When a request starts, which can be long after it arrived, the sync process SHALL ask once more where its `output_dir` leads. It SHALL run a request with its own TDLib, under the rules of the capability that defines the tool, and SHALL answer with the tool's own result or error. A request SHALL NOT be cut off because it takes long, and heartbeats SHALL go on while it runs.
 
-Archives and media downloads SHALL be run one after the other. When the client of one goes away, it SHALL still run to its end, and only the answer is dropped. A call SHALL be started when it arrives, and SHALL wait neither for an archive or a media download nor for another call. When the client of a call goes away before the answer, the call SHALL be cancelled, as the server cancels a call of its own; when the client has gone before the call starts, the call SHALL NOT be started. Input after the request SHALL NOT cancel it.
+Archives and media downloads SHALL be run one after the other. When the client of one goes away, it SHALL still run to its end, and only the answer is dropped. A call SHALL be started when it arrives, and SHALL wait neither for an archive or a media download nor for another call. When the client of a call goes away before the answer, the call SHALL be cancelled, as the server cancels a call of its own: `send_message` and `forward_messages` then wait no longer for the send result, and a call that sends files makes no further request, but goes on until the uploads under way have a result or its `timeout_seconds` has passed, as the `telegram-file-sending` capability defines; when the client has gone before the call starts, the call SHALL NOT be started. Input after the request SHALL NOT cancel it.
 
 As soon as the sync process sees that TDLib is no longer authorized, also while TDLib is still closing, and before it closes TDLib for whatever reason, it SHALL accept no new request and SHALL refuse those that have not started. Before it closes TDLib it SHALL give the requests that run up to 5 seconds together to end. For those that run longer it SHALL first end the connections to their clients, so that no answer can follow, and then cancel them. It SHALL NOT release the lock before an archive or a media download has ended; its day files are complete ones, because each is replaced in one step. A call that has not ended SHALL NOT keep the lock once TDLib is closed, because it writes no files and can do nothing without TDLib. When TDLib is authorized again without having been closed, the sync process SHALL serve the socket again at the next heartbeat at which no request from before still runs.
 
@@ -457,12 +459,35 @@ As soon as the sync process sees that TDLib is no longer authorized, also while 
 
 | Request | Answer |
 | --- | --- |
-| `call` with `log_out` | a refusal that says the request cannot be read |
-| `call` without a call, or with an empty one | the same |
-| `call` with both `get_me` and `get_chat` | the same |
+| `call` with `log_out`, or with `future_call` | a refusal that says the kind is unknown |
+| `call` without a call, or with an empty one | a refusal that says the request cannot be read |
+| `call` with both `get_me` and `get_chat`, or with both `get_me` and `future_call` | the same |
 | `call` with `send_message` without a text | the same |
+| `call` with `send_document` without `protected_directories` | the same |
 | the kind `calls` | a refusal that says the kind is unknown |
 | `call` with `mark_as_read` and no message ids | the error `message_ids is required` |
+
+#### Scenario: A field the sync process does not know
+
+- **WHEN** a known request has a field the sync process does not know
+- **THEN** the request is run as if the field were not there
+
+##### Example: one in the request and one in the call
+
+- **GIVEN** a request of the kind `call` with the field `later`, and in it `send_message` to chat 5 with another field `later`
+- **WHEN** the socket receives it
+- **THEN** the message to chat 5 is sent
+
+#### Scenario: A request over the size limit
+
+- **WHEN** a request is longer than the limit
+- **THEN** the server does not send it and says why
+
+##### Example: a text of 1,048,576 bytes
+
+- **GIVEN** a `send_message` whose text alone has 1,048,576 bytes
+- **WHEN** the server hands it over
+- **THEN** nothing is run, and the reason names `1048576 bytes` and says that nothing was done
 
 #### Scenario: The sync process ends while a call runs
 
