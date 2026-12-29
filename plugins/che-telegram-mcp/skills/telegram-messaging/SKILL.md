@@ -47,7 +47,10 @@ Auth state persists in `~/Library/Application Support/che-telegram-all-mcp/tdlib
 
 Answers from read tools may carry a second text item starting `sync: not-synced` (TDLib not synced) or `source: local-cache` (another session holds TDLib, or with binaries after 0.11.0 the resident sync process does). Both mean the data can be older than what Telegram shows; pass that on.
 
-An error that says TDLib is in use by **the sync process** (binaries after 0.11.0) does not go away by waiting: sending and the other tools that need TDLib work again only when the user ends that process, with `telegram-all sync uninstall` when it was installed, and starts it again afterwards with `telegram-all sync install`. Say so and let the user do it; do not run either command, and do not end the process yourself. `telegram-all sync status` only reads, and shows how it is doing.
+While the resident sync process holds TDLib (binaries after 0.11.0), it sends, edits and looks things up for this session, and the tools answer as usual. Two errors are different:
+
+- `sync_process_unavailable`: the process took the request and did not answer. After sending, editing, deleting or any other change, **do not repeat the call**: it may have been done, or may still be done. Look at the chat with `get_chat_history`, tell the user what you found, and repeat it only when they say so. That chat history comes from the local cache, so a message missing there is no proof that it was not sent. A lookup, an archive or a download can simply be repeated.
+- An error that says TDLib is in use by **the sync process** does not go away by waiting. When it says `The sync process did not run this: …`, nothing was sent or changed; pass the reason on. Logging in and out works only when the user ends that process, with `telegram-all sync uninstall` when it was installed, and starts it again afterwards with `telegram-all sync install`. Say so and let the user do it; do not run either command, and do not end the process yourself. `telegram-all sync status` only reads, and shows how it is doing.
 
 `remember_as`, `since_last_read` and `allow_gap` below need a binary newer than 0.11.0. An older one ignores them without an error: when the answer has no text item starting `cache:`, the parameter had no effect, so do not tell the user that a name was remembered or that these are only the new messages.
 
