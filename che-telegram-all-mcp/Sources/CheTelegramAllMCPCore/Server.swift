@@ -789,22 +789,28 @@ public final class CheTelegramAllMCPServer: Sendable {
     /// answered from TDLib's local cache with a source note, the other read tools
     /// report `local_reader_unsupported`, and every other tool reports
     /// `tdlib_in_use`. When the holder is the sync process (#62), `auth_status` is
-    /// answered from the state file, and that process is asked to run an archive
-    /// or a media download. Arguments are checked as in TDLib mode.
+    /// answered from the state file, and that process is asked to run an archive,
+    /// a media download or a `TelegramCall` (#216); only what it does not take goes
+    /// the way above, with the reason. A call is asked for once, and never with a
+    /// TDLib of the server's own. Arguments are checked as in TDLib mode.
     private func handleWhileTDLibIsHeld(name: String, arguments args: [String: Value],
                                         holderPid: Int32?) async -> CallTool.Result {
         let holder = TDLibHolder(pid: holderPid, syncProcess: syncHolder.state(ofHolder: holderPid))
-        if localReaderUnsupportedTools.contains(name) {
-            return localReaderUnsupportedResult(tool: name, holder: holder)
-        }
         if name == "auth_status", let syncProcess = holder.syncProcess { return authStatusResult(syncProcess: syncProcess) }
         var notTaken: String?
         do {
             if let syncProcess = holder.syncProcess, let request = try syncRequest(tool: name, arguments: args) {
                 switch await handOver(request, to: syncProcess, at: syncSocket) {
-                case .done(let result): return result
+                case .done(let result):
+                    // The state now, not the one from before the call, which can take long.
+                    let now = syncHolder.state(ofHolder: holderPid) ?? syncProcess
+                    return withSyncNote(result, tool: name, authReady: now.authorizationState == TDLibClient.AuthState.ready.rawValue,
+                                        snapshot: now.sync, syncProcess: now.pid)
                 case .notTaken(let reason): notTaken = reason
                 }
+            }
+            if localReaderUnsupportedTools.contains(name) {
+                return localReaderUnsupportedResult(tool: name, holder: holder, notTaken: notTaken)
             }
             guard localReaderTools.contains(name) else { return tdlibInUseResult(holder: holder, notTaken: notTaken) }
             let answer: LocalTDLibReader.Result

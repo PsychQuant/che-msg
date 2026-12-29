@@ -11,7 +11,7 @@ internal let localReaderTools: Set<String> = [
     "archive_chat_to_markdown",
 ]
 
-/// Read tools the local reader does not answer; every other tool needs TDLib.
+/// Read tools the local reader does not answer; every other tool needs TDLib. The sync process answers them (#216).
 internal let localReaderUnsupportedTools: Set<String> = [
     "get_me", "get_user", "get_contacts", "get_chat", "get_chat_members",
 ]
@@ -28,11 +28,13 @@ internal func tdlibInUseResult(holder: TDLibHolder, notTaken: String? = nil) -> 
 }
 
 /// `{"type":"local_reader_unsupported","tool":<name>,"message":...}`
-internal func localReaderUnsupportedResult(tool: String, holder: TDLibHolder) -> CallTool.Result {
+/// `notTaken` as in `tdlibInUseResult`.
+internal func localReaderUnsupportedResult(tool: String, holder: TDLibHolder, notTaken: String? = nil) -> CallTool.Result {
     jsonErrorResult([
         "type": "local_reader_unsupported",
         "tool": tool,
-        "message": "\(tool) needs TDLib, which is in use by \(holder). While another "
+        "message": "\(tool) needs TDLib, which is in use by \(holder). " + (notTaken.map { notTakenSentence($0) + " " } ?? "")
+            + "While another "
             + "process holds TDLib, only \(localReaderTools.sorted().joined(separator: ", ")) are answered "
             + "from its local cache." + (holder.syncProcess == nil ? "" : " " + holder.releaseHint),
     ])

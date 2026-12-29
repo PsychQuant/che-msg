@@ -4,6 +4,7 @@ import TelegramAllLib
 final class TDLibStandIn: TelegramCallClient, @unchecked Sendable {
     private(set) var asked: [String] = []
     var error: Error?
+    func forget() { asked = [] }
 
     private func answer(_ parts: Any?...) throws -> String {
         asked.append(parts.map { $0.map { "\($0)" } ?? "nil" }.joined(separator: " "))

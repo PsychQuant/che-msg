@@ -22,8 +22,9 @@ internal func shouldAttachSyncNote(tool: String) -> Bool { syncNoteTools.contain
 /// Without a network the note says so. A session Telegram has invalidated
 /// keeps TDLib `ready` and updating forever, so past the stall threshold the
 /// note names that likely cause and the remedy — after asking the user, as
-/// `logout` resets the local session and a new login needs a code.
-internal func syncNote(_ state: TDLibSyncState.Snapshot) -> String? {
+/// `logout` resets the local session and a new login needs a code. `syncProcess` is the PID of the sync process when
+/// it gave the answer: it holds the TDLib that `logout` needs (#216).
+internal func syncNote(_ state: TDLibSyncState.Snapshot, syncProcess: Int32? = nil) -> String? {
     guard !state.isSynced else { return nil }
     let connection = state.connectionState ?? "no connection state reported yet"
     var lines = [
@@ -38,7 +39,8 @@ internal func syncNote(_ state: TDLibSyncState.Snapshot) -> String? {
     if state.isStalled() {
         lines.append("Updating for \(state.updatingSeconds) s without finishing: a session invalidated by Telegram "
                      + "(for example, the same session used in two places at once) is the likely cause. "
-                     + "To recover, ask the user first; then call logout (it resets the local session) and log in again with auth_run.")
+                     + "To recover, ask the user first; then call logout (it resets the local session) and log in again with auth_run."
+                     + (syncProcess.map { " The sync process (PID \($0)) has to be ended first, because logout needs TDLib." } ?? ""))
     }
     return lines.joined(separator: "\n")
 }
@@ -46,9 +48,9 @@ internal func syncNote(_ state: TDLibSyncState.Snapshot) -> String? {
 /// Adds the sync note to a successful read-tool answer, as its second item, while
 /// authorization is ready and TDLib is not synced; returns every other result unchanged.
 internal func withSyncNote(_ result: CallTool.Result, tool: String, authReady: Bool,
-                           snapshot: TDLibSyncState.Snapshot) -> CallTool.Result {
+                           snapshot: TDLibSyncState.Snapshot, syncProcess: Int32? = nil) -> CallTool.Result {
     guard result.isError != true, authReady, shouldAttachSyncNote(tool: tool),
-          let note = syncNote(snapshot) else { return result }
+          let note = syncNote(snapshot, syncProcess: syncProcess) else { return result }
     return CallTool.Result(content: result.content.prefix(1) + [.text(note)]
                            + result.content.dropFirst(), isError: result.isError)
 }

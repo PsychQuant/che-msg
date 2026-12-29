@@ -178,28 +178,30 @@ final class SyncProcessArchiveToolTests: XCTestCase {
 
     /// The column for the sync process; `ToolRoutingTests` has the one for every other holder.
     // spectra-scenario: telegram-tdlib-lifecycle / Archive tool while TDLib is held elsewhere / routing table
-    func testOnlyTheTwoToolsAreHandedOver() async throws {
+    func testOnlyToolsThatNeedNothingButTDLibAreHandedOver() async throws {
         let relay = try serve()
-        let arguments: [String: [String: Value]] = [
-            "archive_chat_to_markdown": archiveArgs, "download_message_media": mediaArgs,
-            "send_document": ["chat_id": .int(777), "paths": .array([.string("/etc/hosts")])],
-            "send_photo": ["chat_id": .int(777), "paths": .array([.string("/etc/hosts")])],
-        ]
+        var arguments = Dictionary(uniqueKeysWithValues: TelegramCallArgumentsTests.least.map { ($0.tool, $0.args) })
+        arguments["archive_chat_to_markdown"] = archiveArgs
+        arguments["download_message_media"] = mediaArgs
         var routes: [String: Set<String>] = [:]
         for tool in CheTelegramAllMCPServer.defineTools().map(\.name) where !localReaderTools.contains(tool) || arguments[tool] != nil {
             let result = await server.handleToolCall(name: tool, arguments: arguments[tool] ?? [:])
             let payload = try json(result)
-            routes[payload["type"] as? String ?? payload["source"] as? String ?? "", default: []].insert(tool)
+            let isCall = payload["asked"] != nil || payload["summary"] != nil
+            routes[isCall ? "call" : payload["type"] as? String ?? payload["source"] as? String ?? "", default: []].insert(tool)
         }
         XCTAssertEqual(routes["tdlib"], ["archive_chat_to_markdown"])
         XCTAssertEqual(routes["photo"], ["download_message_media"], "the result of a download has the type of the media")
-        XCTAssertEqual(routes["local_reader_unsupported"], localReaderUnsupportedTools)
-        XCTAssertEqual(routes[""], ["auth_status"])
-        XCTAssertEqual(routes["tdlib_in_use"], [
+        XCTAssertEqual(routes["call"], [
             "send_message", "send_document", "send_photo", "edit_message", "delete_messages", "forward_messages", "pin_message",
             "unpin_message", "set_chat_title", "set_chat_description", "mark_as_read", "create_group", "add_chat_member",
+            "get_me", "get_user", "get_contacts", "get_chat", "get_chat_members",
+        ])
+        XCTAssertEqual(routes[""], ["auth_status"])
+        XCTAssertEqual(routes["tdlib_in_use"], [
             "auth_set_parameters", "auth_send_phone", "auth_send_code", "auth_send_password", "auth_run", "logout",
         ])
+        XCTAssertNil(routes["local_reader_unsupported"])
         withExtendedLifetime(relay) {}
     }
 

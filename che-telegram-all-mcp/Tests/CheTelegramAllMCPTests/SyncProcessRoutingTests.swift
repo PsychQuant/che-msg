@@ -180,7 +180,7 @@ final class SyncProcessRoutingTests: XCTestCase {
         try SyncStateFile(cacheDirectory: cache).write(state(now: Date()))
         let server = try await makeServer()
 
-        let sent = try json(await server.handleToolCall(name: "send_message", arguments: [:]))
+        let sent = try json(await server.handleToolCall(name: "send_message", arguments: ["chat_id": .int(1), "text": "x"]))
         XCTAssertEqual(sent["type"] as? String, "tdlib_in_use")
         XCTAssertEqual(sent["lock_holder_pid"] as? Int, 4242)
         let command = try XCTUnwrap(TDLibCommandSession.acquire(TDLibProcessLock(cacheDirectory: cache, pid: getpid())))

@@ -18,6 +18,14 @@ internal struct TDLibHolder: CustomStringConvertible {
     var releaseHint: String { syncProcess == nil ? TDLibProcessLock.holderReleaseHint : SyncHolder.releaseHint }
 }
 
+extension SyncProcessState {
+    /// What the server knows of its own TDLib, here for that of the sync process.
+    var sync: TDLibSyncState.Snapshot {
+        TDLibSyncState.Snapshot(connectionState: connectionState, isSynced: connectionState == TDLibSyncState.readyState,
+                                unsyncedSeconds: unsyncedSeconds, updatingSeconds: updatingSeconds)
+    }
+}
+
 /// The line of the source note that says how current the sync process is.
 internal func syncProcessLine(_ state: SyncProcessState, now: Date) -> String {
     let age = state.heartbeatAge(now: now)
@@ -33,9 +41,7 @@ internal func syncProcessLine(_ state: SyncProcessState, now: Date) -> String {
 /// ones the server answers for its own TDLib, and `sync_process`.
 internal func authStatusResult(syncProcess: SyncProcessState, now: Date = Date()) -> CallTool.Result {
     let state = syncProcess.authorizationState.flatMap(TDLibClient.AuthState.init) ?? .waitingForParameters
-    let sync = TDLibSyncState.Snapshot(connectionState: syncProcess.connectionState,
-                                       isSynced: syncProcess.connectionState == TDLibSyncState.readyState,
-                                       unsyncedSeconds: syncProcess.unsyncedSeconds, updatingSeconds: syncProcess.updatingSeconds)
+    let sync = syncProcess.sync
     let stalled = state == .ready && sync.isStalled()
     return authStatusResult(payload: [
         "keychain_lookup": NSNull(),

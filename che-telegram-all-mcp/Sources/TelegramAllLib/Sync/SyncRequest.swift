@@ -142,6 +142,10 @@ public enum SyncAnswer: Codable, Equatable, Sendable {
         switch error {
         case let refusal as SyncRequest.Refusal: self = .refused(refusal.reason)
         case TDLibClient.TDError.tdlibError(let code, let message): self = .tdlibError(code: code, message: message, hint: nil)
+        // Their own texts name the next step of a process that opens TDLib itself.
+        case TDLibClient.TDError.sessionClosed, TDLibClient.TDError.notAuthenticated:
+            self = .failure("The TDLib of the sync process takes no requests now, so the request was not sent. "
+                            + "Call auth_status, which says what to do next.")
         case let unknown as TDLibClient.TDError:
             guard case .unknownChat(_, let code, let message) = unknown else { fallthrough }
             self = .tdlibError(code: code, message: message, hint: unknown.hint)
