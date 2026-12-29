@@ -31,7 +31,7 @@ public struct SyncClock: Sendable {
 /// loop sends no requests; it keeps TDLib open and says in the state file how it is doing.
 ///
 /// Opening, closing and the lock are `TDLibLifecycle`'s, without an idle close. While TDLib is logged in, a
-/// `SyncRelay` takes archive requests of the MCP server, on tasks of its own.
+/// `SyncRelay` takes requests of the MCP server, on tasks of its own.
 public actor SyncProcess<Client: SyncClient> {
     /// Seconds between two heartbeats, and between two tries while another process holds TDLib.
     static var beat: TimeInterval { 10 }
@@ -39,9 +39,9 @@ public actor SyncProcess<Client: SyncClient> {
     static var settleTimeout: TimeInterval { 60 }
     /// How long TDLib stays closed while a login is needed, so that a session or a command can log in.
     static var loginRetry: TimeInterval { 300 }
-    /// How long the request that runs may go on before it is cancelled and TDLib is closed.
+    /// How long the requests that run may go on before they are cancelled and TDLib is closed.
     static var requestGrace: TimeInterval { 5 }
-    /// How long a cancelled request gets to end once TDLib has closed. With the 30 seconds a close may take, this
+    /// How long a cancelled archive gets to end once TDLib has closed. With the 30 seconds a close may take, this
     /// and `requestGrace` stay below the 40 after which launchd kills a process it has asked to end.
     static var requestEnd: TimeInterval { 2 }
 
@@ -84,7 +84,7 @@ public actor SyncProcess<Client: SyncClient> {
         self.archive = archive
     }
 
-    /// Requests that wait behind the one that runs.
+    /// Archives and downloads that wait behind the one that runs.
     var waitingRequests: Int { relay?.waitingCount ?? 0 }
 
     /// Runs until the task is cancelled, then closes TDLib and returns true. Returns false as soon as TDLib cannot
@@ -172,22 +172,23 @@ public actor SyncProcess<Client: SyncClient> {
             self.relay = relay
             said["socket"] = nil
         } catch {
-            say("socket", "archives of other sessions cannot be taken over: \(error.localizedDescription)")
+            say("socket", "requests of other sessions cannot be taken over: \(error.localizedDescription)")
         }
     }
 
-    /// Takes no more requests, gives the one that runs `requestGrace` seconds, closes TDLib, writes `status` and
-    /// only then releases the lock. Told to end before that, it writes `stopped`. Does nothing without the lock.
+    /// Takes no more requests, gives those that run `requestGrace` seconds, closes TDLib, writes `status` and only
+    /// then releases the lock. Told to end before that, it writes `stopped`. Does nothing without the lock.
     ///
-    /// Returns false when TDLib does not close, or a request goes on that could still write files. The lock is then
-    /// kept, and only the end of the process frees it.
+    /// Returns false when TDLib does not close, or an archive or a download goes on that could still write files. The
+    /// lock is then kept, and only the end of the process frees it. A call that goes on is not waited for: all it does
+    /// is ask TDLib, which is closed.
     private func release(_ status: SyncProcessState.Status, authorization: TDLibClient.AuthState?) async -> Bool {
         let relay = relay, clock = clock
         self.relay = nil
         if let relay {
             relay.stopAccepting()
             // A task of its own: this one can be cancelled, and then its sleeps return at once.
-            await Task.detached { await Self.wait(Self.requestGrace, for: relay, clock) }.value
+            await Task.detached { await Self.wait(Self.requestGrace, clock) { relay.isRunning } }.value
             relay.abandon()
         }
         // The step before the release runs in a task of the lifecycle, which is not the one that is cancelled.
@@ -195,8 +196,8 @@ public actor SyncProcess<Client: SyncClient> {
         await withTaskCancellationHandler {
             await lifecycle.shutdown {
                 if let relay {
-                    await Self.wait(Self.requestEnd, for: relay, clock)
-                    guard !relay.isRunning else {
+                    await Self.wait(Self.requestEnd, clock) { relay.isArchiving }
+                    guard !relay.isArchiving else {
                         await self.say("request", "the archive of another session did not end")
                         return false
                     }
@@ -222,9 +223,9 @@ public actor SyncProcess<Client: SyncClient> {
         write(ends ? .stopped : status, authorization: ends ? nil : authorization)
     }
 
-    private static func wait(_ seconds: TimeInterval, for relay: SyncRelay, _ clock: SyncClock) async {
+    private static func wait(_ seconds: TimeInterval, _ clock: SyncClock, while goesOn: () -> Bool) async {
         let end = clock.uptime() + seconds
-        while relay.isRunning, clock.uptime() < end { await clock.sleep(0.1) }
+        while goesOn(), clock.uptime() < end { await clock.sleep(0.1) }
     }
 
     // MARK: - State file

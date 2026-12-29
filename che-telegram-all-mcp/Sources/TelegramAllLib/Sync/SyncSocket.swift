@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Where the sync process listens for the two requests it takes (telegram-sync-process, PsychQuant/che-msg#62): a
+/// Where the sync process listens for the requests it takes (telegram-sync-process, PsychQuant/che-msg#62): a
 /// Unix domain socket in a directory of its own next to the state file, because the directory of the state file,
 /// `~/.cache`, can be open to others.
 public struct SyncSocket: Sendable {
@@ -150,6 +150,16 @@ final class UnixStream: Sendable {
             line += buffer[..<count]
         }
         return nil
+    }
+
+    /// Whether the peer has ended the connection. Does not wait, and drops what the peer has sent.
+    func peerHasEnded() -> Bool {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = recv(descriptor, &buffer, buffer.count, MSG_DONTWAIT)
+            if count > 0 || (count < 0 && errno == EINTR) { continue }
+            return count == 0 || errno != EAGAIN
+        }
     }
 
     func write(_ data: Data) throws {

@@ -1,21 +1,26 @@
 import Foundation
 
-/// The two things another process may ask the sync process to do with its TDLib (telegram-sync-process,
-/// PsychQuant/che-msg#62). A closed list with typed fields: nothing here names a tool, so nothing that sends or
-/// changes anything on Telegram can be asked for. On the socket each is one line of JSON.
+/// What another process may ask the sync process to do with its TDLib (telegram-sync-process,
+/// PsychQuant/che-msg#62, #216). Closed lists with typed fields: nothing can be asked for that is not a case here or
+/// in `TelegramCall`, and nothing here logs in or out. On the socket each is one line of JSON.
 public enum SyncRequest: Equatable, Sendable {
     /// `archive_chat_to_markdown`.
     case archive(ChatArchiver.Request)
     /// `download_message_media`.
     case media(chatId: Int64, messageId: Int64, outputDir: URL)
+    /// One of the tools that only ask TDLib for something.
+    case call(TelegramCall)
 
-    /// Why a line is neither request. It never repeats what was sent.
+    /// Why a line is no request. It never repeats what was sent.
     struct Refusal: Error, Equatable {
         let reason: String
     }
 
     private static let archiveKind = "archive"
     private static let mediaKind = "media"
+    private static let callKind = "call"
+    /// The answer of a process that is older than the kind it is asked for.
+    public static let unknownKind = "the kind of the request is unknown"
 
     /// Reads a request and checks it under the rules the tools have for their parameters, although the server has
     /// done so: other programs of the user can write to the socket too.
@@ -27,7 +32,8 @@ public enum SyncRequest: Equatable, Sendable {
         switch try fields(KindField.self).kind {
         case Self.archiveKind: self = .archive(try fields(ArchiveFields.self).checked())
         case Self.mediaKind: self = try fields(MediaFields.self).checked()
-        default: throw Refusal(reason: "the kind of the request is unknown")
+        case Self.callKind: self = .call(try fields(CallFields.self).call.checked())
+        default: throw Refusal(reason: Self.unknownKind)
         }
     }
 
@@ -36,6 +42,7 @@ public enum SyncRequest: Equatable, Sendable {
         case .archive(let request): return try jsonLine(ArchiveFields(request))
         case .media(let chatId, let messageId, let outputDir):
             return try jsonLine(MediaFields(chatId: chatId, messageId: messageId, outputDir: outputDir.path))
+        case .call(let call): return try jsonLine(CallFields(call: call))
         }
     }
 
@@ -44,17 +51,20 @@ public enum SyncRequest: Equatable, Sendable {
         switch self {
         case .archive(let request): _ = try ArchiveParameters.outputDirectory(request.outputDir.path, chatId: request.chatId)
         case .media(let chatId, _, let outputDir): _ = try ArchiveParameters.outputDirectory(outputDir.path, chatId: chatId)
+        case .call: break
         }
     }
 
     /// Does what is asked for; the tool's own result.
-    func result(archiver: ChatArchiver, downloader: ArchiveMediaDownloading) async throws -> String {
+    func result(archiver: ChatArchiver, downloader: ArchiveMediaDownloading, client: some TelegramCallClient) async throws -> String {
         switch self {
         case .archive(let request):
             return try await archiver.archive(request).manifestJSON()
         case .media(let chatId, let messageId, let outputDir):
             return try await ArchiveMedia.downloadOne(chatId: chatId, messageId: messageId, outputDir: outputDir,
                                                       downloader: downloader)
+        case .call(let call):
+            return try await call.run(on: client)
         }
     }
 
@@ -109,6 +119,11 @@ public enum SyncRequest: Equatable, Sendable {
             return .media(chatId: chatId, messageId: messageId,
                           outputDir: try ArchiveParameters.outputDirectory(outputDir, chatId: chatId))
         }
+    }
+
+    private struct CallFields: Codable {
+        var kind = SyncRequest.callKind
+        let call: TelegramCall
     }
 }
 

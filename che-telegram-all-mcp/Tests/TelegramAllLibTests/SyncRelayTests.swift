@@ -330,6 +330,8 @@ final class FakeBackend: @unchecked Sendable {
         let (chatId, result): (Int64, String) = switch request {
         case .archive(let archive): (archive.chatId, "archive \(archive.chatId)")
         case .media(let chatId, let messageId, _): (chatId, "media \(chatId)/\(messageId)")
+        case .call(.sendMessage(let chatId, let text, _, _)): (chatId, "sent \(text)")
+        case .call(let call): (0, "\(call)")
         }
         lock.withLock { _started.append(chatId); running += 1; _mostAtOnce = max(_mostAtOnce, running) }
         defer { lock.withLock { _ended.append(chatId) } }

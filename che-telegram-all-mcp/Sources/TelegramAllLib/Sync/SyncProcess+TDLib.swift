@@ -9,7 +9,7 @@ extension SyncProcess where Client == TDLibClient {
         return SyncProcess(lock: TDLibProcessLock(), syncState: syncState, userVersion: { userVersion.read() }, log: log,
                            archive: { client, request in
                                try await request.result(archiver: .tdlib(client, isSynced: { syncState.snapshot.isSynced }),
-                                                        downloader: client)
+                                                        downloader: client, client: client)
                            }) {
             let credentials = try await TelegramAPICredentials.find(environment: ProcessInfo.processInfo.environment,
                                                                    keychain: SecurityCLICredentialSource())

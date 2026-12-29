@@ -1,8 +1,9 @@
 import Darwin
 import Foundation
+import os
 
-/// The MCP server's end of the socket (telegram-chat-archive, "The sync process archives for the server";
-/// PsychQuant/che-msg#62).
+/// The MCP server's end of the socket (telegram-sync-process, "Requests are handed to the sync process";
+/// PsychQuant/che-msg#62, #216).
 public enum SyncRelayClient {
     public enum Outcome: Equatable, Sendable {
         case answered(SyncAnswer)
@@ -13,20 +14,46 @@ public enum SyncRelayClient {
     }
 
     /// Hands `request` to the sync process and waits for the answer, however long that takes. The end of the sync
-    /// process ends the connection, and with it the wait.
+    /// process ends the connection, and with it the wait. So does a cancelled task: the sync process then cancels a
+    /// call, and goes on with an archive.
     public static func ask(_ request: SyncRequest, at socket: SyncSocket,
                            peerUserID: @escaping @Sendable (Int32) -> uid_t? = SyncSocket.peerUserID,
                            owner: uid_t = getuid()) async -> Outcome {
-        await withCheckedContinuation { done in
-            // A thread of its own: the wait would keep one of the few that run every other task.
-            Thread.detachNewThread {
-                done.resume(returning: outcome(of: request, at: socket, peerUserID: peerUserID, owner: owner))
+        let connection = Connection()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                // A thread of its own: the wait would keep one of the few that run every other task.
+                Thread.detachNewThread {
+                    done.resume(returning: outcome(of: request, at: socket, connection, peerUserID: peerUserID, owner: owner))
+                }
+            }
+        } onCancel: {
+            connection.cancel()
+        }
+    }
+
+    /// The connection of one request, which a cancelled task ends from another thread.
+    private final class Connection: Sendable {
+        private let state = OSAllocatedUnfairLock(initialState: (stream: UnixStream?.none, isCancelled: false))
+
+        /// False when the task was cancelled before.
+        func begin(_ stream: UnixStream) -> Bool {
+            state.withLock { state in
+                state.stream = stream
+                return !state.isCancelled
+            }
+        }
+
+        func cancel() {
+            state.withLock { state in
+                state.isCancelled = true
+                if let stream = state.stream { shutdown(stream.descriptor, SHUT_RDWR) }
             }
         }
     }
 
-    private static func outcome(of request: SyncRequest, at socket: SyncSocket, peerUserID: (Int32) -> uid_t?,
-                                owner: uid_t) -> Outcome {
+    private static func outcome(of request: SyncRequest, at socket: SyncSocket, _ connection: Connection,
+                                peerUserID: (Int32) -> uid_t?, owner: uid_t) -> Outcome {
         let stream: UnixStream
         do {
             stream = try socket.connect()
@@ -36,6 +63,7 @@ public enum SyncRelayClient {
         guard peerUserID(stream.descriptor) == owner else {
             return .notTaken("its socket belongs to a process of another user")
         }
+        guard connection.begin(stream) else { return .notTaken("the call was cancelled") }
         // A line that did not go out whole has no newline, so the sync process does not take it for a request.
         guard let line = try? request.line(), (try? stream.write(line)) != nil else {
             return .notTaken("the request could not be sent")

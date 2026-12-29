@@ -46,8 +46,15 @@ final class SyncProcessRelayTests: XCTestCase {
         }
 
         func ask(_ chatId: Int64) -> Task<SyncRelayClient.Outcome, Never> {
-            let request = SyncRequest.archive(.init(chatId: chatId, outputDir: cache, utcOffset: "+08:00"))
-            return Task { [socket] in await SyncRelayClient.ask(request, at: socket) }
+            hand(.archive(.init(chatId: chatId, outputDir: cache, utcOffset: "+08:00")))
+        }
+
+        func send(_ chatId: Int64) -> Task<SyncRelayClient.Outcome, Never> {
+            hand(.call(.sendMessage(chatId: chatId, text: "to \(chatId)", replyToMessageId: nil, timeoutSeconds: 60)))
+        }
+
+        private func hand(_ request: SyncRequest) -> Task<SyncRelayClient.Outcome, Never> {
+            Task { [socket] in await SyncRelayClient.ask(request, at: socket) }
         }
     }
 
@@ -156,6 +163,48 @@ final class SyncProcessRelayTests: XCTestCase {
             XCTAssertTrue(world.log.contains { $0.contains("did not end") }, "\(world.log)")
             world.backend.release(777)
             try await eventually { world.backend.ended == [777] }
+        }
+    }
+
+    // spectra-scenario: telegram-sync-process / The sync process ends while a call runs / a send that ends in time and one that does not end
+    func testTheEndWaitsFiveSecondsForARunningCallAndThenReleasesTDLib() async throws {
+        for endsInTime in [true, false] {
+            let world = try world()
+            world.backend.ignoresCancellation = true
+            world.backend.hold(1)
+            var running: Task<SyncRelayClient.Outcome, Never>?
+            var endedAt: TimeInterval?, closedAt: TimeInterval?
+            world.client.onClose = { closedAt = world.uptime }
+            world.onSleep = { world in
+                guard let ended = endedAt else {
+                    running = world.send(1)
+                    try await eventually { world.backend.started == [1] }
+                    endedAt = world.uptime + 10
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return
+                }
+                if endsInTime, world.uptime >= ended + 2, world.backend.finished.isEmpty {
+                    world.backend.release(1)
+                    _ = await running?.value
+                    // The relay forgets the call a little later, on another thread, for which this clock does not wait.
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+            let closed = await world.start().value
+            XCTAssertTrue(closed, "without TDLib the call can do nothing any more, so it does not keep the lock")
+            XCTAssertTrue(SyncFixture.lockIsFree(in: world.cache))
+            let outcome = await running?.value
+            let waited = try XCTUnwrap(closedAt) - (try XCTUnwrap(endedAt))
+            if endsInTime {
+                XCTAssertEqual(outcome, .answered(.result("sent to 1")))
+                XCTAssertLessThan(waited, 3)
+            } else {
+                XCTAssertEqual(outcome, .lost)
+                XCTAssertEqual(waited, 5, accuracy: 0.2)
+                XCTAssertEqual(world.uptime, try XCTUnwrap(closedAt), accuracy: 0.05, "nothing is waited for after the close")
+            }
+            world.backend.release(1)
+            try await eventually { world.backend.ended == [1] }
         }
     }
 

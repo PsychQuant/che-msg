@@ -79,7 +79,7 @@ final class SyncProcessArchiveToolTests: XCTestCase {
         let telegram = telegram
         let relay = SyncRelay { request in
             try await request.result(archiver: ChatArchiver(source: telegram, sourceKind: .tdlib, isSynced: { isSynced }),
-                                     downloader: telegram)
+                                     downloader: telegram, client: TDLibStandIn())
         }
         try relay.start(at: SyncSocket(cacheDirectory: root))
         addTeardownBlock { relay.stopAccepting() }
