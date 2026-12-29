@@ -332,8 +332,15 @@ A release of the binaries SHALL carry `telegram-all` next to the MCP servers: a 
 - **WHEN** a release is built
 - **THEN** the release directory holds `telegram-all` and its SHA-256 file
 
-##### Example: the twelve files
+##### Example: every file of the release
 
-- **GIVEN** a commit with the four binaries of three packages, two of which have an `mcpb` directory
+- **GIVEN** a commit with the released packages, only some of which have an `mcpb` directory
 - **WHEN** the release is built in full
-- **THEN** its directory holds exactly the binaries `CheTelegramAllMCP`, `telegram-all`, `CheTelegramBotMCP` and `CheSlackMCP`, the bundles `che-telegram-all-mcp.mcpb` and `che-telegram-bot-mcp.mcpb`, and a `.sha256` file for each of the six, and four notarizations were asked for
+- **THEN** its directory holds exactly every released binary, `telegram-all` among them, a `.mcpb` bundle for each package that has an `mcpb` directory, and a `.sha256` file for each of these, and one notarization was asked for per binary
+
+<!-- @trace
+source: idd-112-slack-all-released
+updated: 2026-12-29
+code:
+  - tests/release/test-build-release.sh
+-->

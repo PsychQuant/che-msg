@@ -486,7 +486,7 @@ expect_no_build "$R"
 if printf '%s' "$OUT" | grep -q mcpb; then pass "names mcpb"; else fail "no mcpb message: $OUT"; fi
 
 # --------------------------------------------------------------- full mode
-# spectra-scenario: telegram-all-cli / The files of a release / the twelve files
+# spectra-scenario: telegram-all-cli / The files of a release / every file of the release
 test_case "full mode"
 R=$(make_repo full)
 build "$R" "${SIGN_ENV[@]}" --
