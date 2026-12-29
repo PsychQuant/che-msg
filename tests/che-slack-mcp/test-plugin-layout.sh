@@ -44,7 +44,8 @@
 #        spelling hides a pre-approval). The plugin ships no skills today;
 #        this keeps a future one from pre-approving either tool.
 #   (g)  the README keeps the notes users need: how to get slack-all
-#        (swift build), the import, status and remove commands, the two
+#        (the release download with its .sha256, and swift build), the
+#        import, status and remove commands, the two
 #        pacing variables, "Always Allow", Enterprise Grid and Slack's API
 #        Terms.
 #   (h)  che-msg is a public repository: no plugin file, che-slack-mcp/README.md,
@@ -320,6 +321,10 @@ for phrase in ("swift build -c release", "slack-all auth import", "slack-all aut
                "SLACK_MCP_MAX_CONCURRENCY", "Always Allow", "Enterprise Grid", "API Terms"):
     if phrase not in readme:
         bad("g", f"README no longer mentions {phrase!r}")
+for asset in ("slack-all", "slack-all.sha256"):
+    url = r"https://github\.com/PsychQuant/che-msg/releases/download/v\d+\.\d+\.\d+/" + re.escape(asset) + r"(?=[\s\"])"
+    if not re.search(url, readme):
+        bad("g", f"README no longer gives the release download of {asset}")
 
 # ---------- (h) public-repository hygiene ----------
 public = [os.path.join(dp, f) for dp, _, fs in os.walk(root) for f in fs]

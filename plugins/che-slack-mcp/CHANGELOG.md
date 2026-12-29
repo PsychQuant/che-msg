@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Changed
+- The wrapper installs `CheSlackMCP` 0.12.0, which ships with the che-msg release v0.12.0.
+- README: `slack-all` is downloaded from the che-msg release, with its sha256 checked, instead of built; the releases carry it from v0.12.0 on. Building it from source stays as the alternative. The plugin neither installs nor updates it ([#112](https://github.com/PsychQuant/che-msg/issues/112)).
 - README: what `CheSlackMCP` 0.11.0 does: the request budget of an archive call and how to continue, `limit` and `oldest` of `get_thread_replies`, the 300-second limit on a wait Slack asks for, `_notice` in the read answers, and the refusal and the warning for an archive in `.claude` or in a git work tree. It also said that the binary runs on macOS 13; 0.11.0 needs macOS 15 ([#163](https://github.com/PsychQuant/che-msg/issues/163)).
 
 ## [0.2.0] - 2026-12-26

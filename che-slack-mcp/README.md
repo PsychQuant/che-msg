@@ -16,7 +16,7 @@ cd che-msg/che-slack-mcp
 swift build -c release
 ```
 
-Binaries: `.build/release/CheSlackMCP` (the MCP server) and `.build/release/slack-all` (the CLI).
+Binaries: `.build/release/CheSlackMCP` (the MCP server) and `.build/release/slack-all` (the CLI). Building is optional: the che-msg releases carry `CheSlackMCP`, and from v0.12.0 on `slack-all` too. How to download and check `slack-all` is in the [plugin README](../plugins/che-slack-mcp/README.md#get-slack-all).
 
 ## Import workspaces (`slack-all`)
 
@@ -76,7 +76,7 @@ claude plugin marketplace add PsychQuant/che-msg
 claude plugin install che-slack-mcp@che-msg
 ```
 
-The plugin's wrapper downloads `CheSlackMCP` from the che-msg release it pins, or uses a build at `~/Developer/che-msg/che-slack-mcp/.build/release/CheSlackMCP`. See [plugins/che-slack-mcp](../plugins/che-slack-mcp/).
+The plugin's wrapper downloads `CheSlackMCP` from the che-msg release it pins, or uses a build at `~/Developer/che-msg/che-slack-mcp/.build/release/CheSlackMCP`. It neither installs nor updates `slack-all`; [download it](../plugins/che-slack-mcp/README.md#get-slack-all) yourself. See [plugins/che-slack-mcp](../plugins/che-slack-mcp/).
 
 ### Option B: Claude Code CLI
 

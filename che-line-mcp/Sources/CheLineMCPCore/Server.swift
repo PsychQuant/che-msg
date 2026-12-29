@@ -5,7 +5,7 @@ import CheMCPKit
 
 public enum LineServer {
     public static let name = "che-line-mcp"
-    public static let version = "0.6.0-dev"
+    public static let version = "0.12.0"
 
     public static func check() throws -> Data {
         try lineJSON(LineService().localStatus())

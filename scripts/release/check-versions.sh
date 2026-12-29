@@ -4,30 +4,30 @@
 # because nothing checked this.
 #
 # The binary version comes from CLIBootstrap.swift (or --expect) and is the
-# version of all three binaries (CheTelegramAllMCP, CheTelegramBotMCP,
-# CheSlackMCP); the che-telegram-mcp plugin version from
+# version of every server (CheTelegramAllMCP, CheTelegramBotMCP, CheSlackMCP,
+# CheLineMCP); the che-telegram-mcp plugin version from
 # plugins/che-telegram-mcp/.claude-plugin/plugin.json (or --expect-plugin).
-# The che-slack-mcp plugin has a version of its own: its plugin.json and its
-# marketplace entry have to agree, and the section of that version in the
-# plugin's CHANGELOG has to name the binary version it pins, as the
-# che-telegram-mcp plugin's does (#164): a new pin reaches installed users only
-# with a new plugin version. The places checked are exactly the ones below. A
+# The che-slack-mcp and che-line-mcp plugins each have a version of their own:
+# plugin.json and the marketplace entry have to agree, and the section of that
+# version in the plugin's CHANGELOG has to name the binary version it pins, as
+# the che-telegram-mcp plugin's does (#164): a new pin reaches installed users
+# only with a new plugin version. The places checked are exactly the ones below. A
 # version written anywhere else is not a pin and is not checked: a feature's
 # minimum version ("Needs … 0.8.0 or later" in the plugin README), the versions
-# in the Slack plugin README's prose, and the history in a CHANGELOG stay as
+# in the prose of the Slack and LINE plugin READMEs, and the history in a CHANGELOG stay as
 # they are.
 #
-# Each of the three wrappers also pins the sha256 of its binary
-# (PsychQuant/che-msg#50, #107): SHA256_PIN_VERSION, which must be X, and SHA256_PIN, 64 lowercase hex digits,
-# equal to .build/dist/vX/<Binary>.sha256 when that file exists. A wrapper
+# Each wrapper also pins the sha256 of its binary (PsychQuant/che-msg#50, #107,
+# #207): SHA256_PIN_VERSION, which must be X, and SHA256_PIN, 64 lowercase hex
+# digits, equal to .build/dist/vX/<Binary>.sha256 when that file exists. A wrapper
 # without a pin for its version downloads nothing. --require-sha256 also
 # requires that file, to compare with.
 #
-# The pins can only come from the release build, so both plugins are bumped to
+# The pins can only come from the release build, so the plugins are bumped to
 # X, and pinned, after it (RELEASING.md). --before-build checks what the build
 # needs: the binaries' own places and that tag vX is unused, not the
-# che-telegram-mcp plugin nor the che-slack-mcp plugin's pins (its wrapper and
-# README), which still name the previous version then.
+# che-telegram-mcp plugin nor the pins of the che-slack-mcp and che-line-mcp
+# plugins (wrapper and README), which still name the previous version then.
 #
 # Usage:
 #   scripts/release/check-versions.sh [--expect X.Y.Z] [--expect-plugin X.Y.Z]
@@ -42,8 +42,8 @@
 #   --require-sha256 .build/dist/vX/<Binary>.sha256 must exist, and the pins
 #                    equal it
 #   --before-build   only the binaries' places (sources, manifests, binary
-#                    CHANGELOGs) and the tag, and that the che-slack-mcp
-#                    plugin version agrees; not the plugins' pins
+#                    CHANGELOGs) and the tag, and that the che-slack-mcp and
+#                    che-line-mcp plugin versions agree; not the plugins' pins
 #
 # Exit: 0 every place agrees; 1 something does not (every problem is listed);
 #       2 usage error or the binary version cannot be read.
@@ -104,7 +104,7 @@ json() {
 import json, sys
 try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
-    v = eval(sys.argv[2])  # the expression is one of the fixed literals in this script
+    v = eval(sys.argv[2])  # the expression is built from fixed strings in this script only
 except Exception:
     v = None
 print(v if isinstance(v, str) else "")' "$1" "$2"
@@ -160,30 +160,38 @@ for pkg in che-telegram-all-mcp che-telegram-bot-mcp; do
     f=$pkg/CHANGELOG.md
     if has_section "$f" "$X"; then ok "$f" "section ## [$X]"; else bad "$f: no section ## [$X]"; fi
 done
-# che-slack-mcp ships CheSlackMCP in the same release (#114); slack-all is not
-# released (#112) but reports the same version.
+# che-slack-mcp ships CheSlackMCP (#114) and slack-all (#112) in the same release.
 f=che-slack-mcp/Sources/CheSlackMCPCore/Server.swift
 expect "$f" "CheSlackMCPServer.version" "$X" "$(found "$f" 's/^[[:space:]]*public static let version = "([^"]*)".*/\1/p')"
 f=che-slack-mcp/Sources/slack-all/main.swift
 expect "$f" "slack-all version" "$X" "$(found "$f" 's/^[[:space:]]*version: "([^"]*)".*/\1/p')"
-f=che-slack-mcp/CHANGELOG.md
-if has_section "$f" "$X"; then ok "$f" "section ## [$X]"; else bad "$f: no section ## [$X]"; fi
+# che-line-mcp ships CheLineMCP (#207); its other tools report no version.
+f=che-line-mcp/Sources/CheLineMCPCore/Server.swift
+expect "$f" "LineServer.version" "$X" "$(found "$f" 's/^[[:space:]]*public static let version = "([^"]*)".*/\1/p')"
+for pkg in che-slack-mcp che-line-mcp; do
+    f=$pkg/CHANGELOG.md
+    if has_section "$f" "$X"; then ok "$f" "section ## [$X]"; else bad "$f: no section ## [$X]"; fi
+done
 
 if [ "$BEFORE_BUILD" = 1 ]; then
     echo ""
     echo "The che-telegram-mcp plugin is not checked (--before-build): it is bumped to $X and pinned after the build."
-    echo "The che-slack-mcp plugin's pins (its wrapper and README) are not checked, for the same reason."
+    for plugin in che-slack-mcp che-line-mcp; do
+        echo "The $plugin plugin's pins (its wrapper and README) are not checked, for the same reason."
+    done
 else
 echo ""
 echo "Plugin pins of binary $X"
-for f in plugins/che-telegram-mcp/bin/che-telegram-{all,bot}-mcp-wrapper.sh plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh; do
+for f in plugins/che-telegram-mcp/bin/che-telegram-{all,bot}-mcp-wrapper.sh plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh \
+         plugins/che-line-mcp/bin/che-line-mcp-wrapper.sh; do
     expect "$f" "DESIRED_VERSION" "$X" "$(found "$f" 's/^DESIRED_VERSION="([^"]*)"$/\1/p')"
 done
 # The sha256 pins (#50, #107). An empty pin is a value here, so the assignments are
 # counted instead of read with found.
 for pair in che-telegram-mcp/bin/che-telegram-all-mcp:CheTelegramAllMCP \
             che-telegram-mcp/bin/che-telegram-bot-mcp:CheTelegramBotMCP \
-            che-slack-mcp/bin/che-slack-mcp:CheSlackMCP; do
+            che-slack-mcp/bin/che-slack-mcp:CheSlackMCP \
+            che-line-mcp/bin/che-line-mcp:CheLineMCP; do
     f=plugins/${pair%%:*}-wrapper.sh; b=${pair#*:}
     built=".build/dist/v$X/$b.sha256"
     [ -f "$f" ] || { bad "$f: not found"; continue; }
@@ -218,9 +226,16 @@ done
 for p in che-telegram-all-mcp che-telegram-bot-mcp; do
     expect "$README" "Version section pin ($p)" "$X" "$(found "$README" "/^Plugin version: /s/.*\`$p\` v([0-9][^ ]*).*/\\1/p")"
 done
-SLACK_README=plugins/che-slack-mcp/README.md
-expect "$SLACK_README" "download URL (CheSlackMCP)" "$X" "$(found "$SLACK_README" "s#.*releases/download/v([^/]*)/CheSlackMCP( .*|\$)#\\1#p")"
-expect "$SLACK_README" "version record line (CheSlackMCP)" "$X" "$(found "$SLACK_README" "s#^echo ([^ ]*) > ~/bin/\\.CheSlackMCP\\.version\$#\\1#p")"
+# No wrapper downloads slack-all: the Slack README gives both addresses (#112).
+f=plugins/che-slack-mcp/README.md
+for a in slack-all slack-all.sha256; do
+    expect "$f" "download URL ($a)" "$X" "$(found "$f" "s#.*releases/download/v([^/]*)/$a( .*|\$)#\\1#p")"
+done
+for pair in che-slack-mcp:CheSlackMCP che-line-mcp:CheLineMCP; do
+    f=plugins/${pair%%:*}/README.md; b=${pair#*:}
+    expect "$f" "download URL ($b)" "$X" "$(found "$f" "s#.*releases/download/v([^/]*)/$b( .*|\$)#\\1#p")"
+    expect "$f" "version record line ($b)" "$X" "$(found "$f" "s#^echo ([^ ]*) > ~/bin/\\.$b\\.version\$#\\1#p")"
+done
 
 # ------------------------------------------------------------ plugin version
 P_JSON=$(json "$PLUGIN_JSON" 'd["version"]')
@@ -252,38 +267,42 @@ else
 fi
 fi
 
-# ------------------------------------------------- che-slack-mcp plugin version
+# ------------------------------------ che-slack-mcp and che-line-mcp plugin versions
 # Independent of the che-telegram-mcp plugin version: plugin.json and the
 # marketplace entry agree, and the CHANGELOG section of that version names $X.
-SLACK_PLUGIN_JSON=plugins/che-slack-mcp/.claude-plugin/plugin.json
 MARKETPLACE=.claude-plugin/marketplace.json
-SP=$(json "$SLACK_PLUGIN_JSON" 'd["version"]')
-SP_MARKET=$(json "$MARKETPLACE" 'next(p["version"] for p in d["plugins"] if p["name"] == "che-slack-mcp")')
-echo ""
-echo "che-slack-mcp plugin version ${SP:-?}"
-if [ -z "$SP" ]; then
-    bad "$SLACK_PLUGIN_JSON: plugin version not found"
-elif ! [[ "$SP" =~ $XYZ ]]; then
-    bad "$SLACK_PLUGIN_JSON: plugin version \"$SP\" is not x.y.z"
-fi
-if [ -z "$SP_MARKET" ]; then
-    bad "$MARKETPLACE: che-slack-mcp version not found"
-elif [ -n "$SP" ] && [ "$SP" != "$SP_MARKET" ]; then
-    bad "che-slack-mcp plugin version: $SLACK_PLUGIN_JSON says $SP, $MARKETPLACE says $SP_MARKET"
-elif [ -n "$SP" ]; then
-    ok "$SLACK_PLUGIN_JSON" "che-slack-mcp plugin version $SP, as in $MARKETPLACE"
-    # Before the build the plugin still pins the previous version.
-    SLACK_PLUGIN_CHANGELOG=plugins/che-slack-mcp/CHANGELOG.md
-    if [ "$BEFORE_BUILD" = 0 ] && [[ "$SP" =~ $XYZ ]]; then
-        if ! has_section "$SLACK_PLUGIN_CHANGELOG" "$SP"; then
-            bad "$SLACK_PLUGIN_CHANGELOG: no section ## [$SP]"
-        elif section_mentions "$SLACK_PLUGIN_CHANGELOG" "$SP" "$X"; then
-            ok "$SLACK_PLUGIN_CHANGELOG" "section ## [$SP] names $X"
-        else
-            bad "$SLACK_PLUGIN_CHANGELOG: section ## [$SP] does not mention $X — raise the che-slack-mcp plugin version with a new pin, and name $X in its section"
-        fi
+OWN_VERSIONS=""  # for the last line
+check_own_version() { # <plugin>
+    local plugin=$1 manifest=plugins/$1/.claude-plugin/plugin.json changelog=plugins/$1/CHANGELOG.md v market
+    v=$(json "$manifest" 'd["version"]')
+    # $plugin is one of the two fixed names below.
+    market=$(json "$MARKETPLACE" "next(p[\"version\"] for p in d[\"plugins\"] if p[\"name\"] == \"$plugin\")")
+    OWN_VERSIONS="$OWN_VERSIONS, $plugin plugin $v"
+    echo ""
+    echo "$plugin plugin version ${v:-?}"
+    if [ -z "$v" ]; then
+        bad "$manifest: plugin version not found"
+    elif ! [[ "$v" =~ $XYZ ]]; then
+        bad "$manifest: plugin version \"$v\" is not x.y.z"
     fi
-fi
+    if [ -z "$market" ]; then bad "$MARKETPLACE: $plugin version not found"; return; fi
+    [ -n "$v" ] || return
+    if [ "$v" != "$market" ]; then
+        bad "$plugin plugin version: $manifest says $v, $MARKETPLACE says $market"
+        return
+    fi
+    ok "$manifest" "$plugin plugin version $v, as in $MARKETPLACE"
+    # Before the build the plugin still pins the previous version.
+    if [ "$BEFORE_BUILD" = 1 ] || ! [[ "$v" =~ $XYZ ]]; then return; fi
+    if ! has_section "$changelog" "$v"; then
+        bad "$changelog: no section ## [$v]"
+    elif section_mentions "$changelog" "$v" "$X"; then
+        ok "$changelog" "section ## [$v] names $X"
+    else
+        bad "$changelog: section ## [$v] does not mention $X — raise the $plugin plugin version with a new pin, and name $X in its section"
+    fi
+}
+for plugin in che-slack-mcp che-line-mcp; do check_own_version "$plugin"; done
 
 # ---------------------------------------------------------------------- tags
 # A version that was released is never released again: wrappers download only
@@ -318,7 +337,7 @@ fi
 echo ""
 if [ "$PROBLEMS" -eq 0 ]; then
     if [ "$BEFORE_BUILD" = 1 ]; then echo "The binaries' places agree on $X (the plugins' pins were not checked)."
-    else echo "All versions agree: binary $X, che-telegram-mcp plugin $P, che-slack-mcp plugin $SP."; fi
+    else echo "All versions agree: binary $X, che-telegram-mcp plugin $P$OWN_VERSIONS."; fi
     exit 0
 fi
 echo "$PROBLEMS problem(s) above; fix them before releasing v$X."

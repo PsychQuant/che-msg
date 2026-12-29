@@ -37,12 +37,14 @@ Changes can be parked（暫存）— temporarily moved out of `openspec/changes/
 | `che-telegram-bot-mcp` | Telegram Bot API | Swift + MCP SDK |
 | `che-telegram-all-mcp` | Telegram 個人帳號 (MTProto/TDLib) | Swift + TDLibKit |
 | `che-slack-mcp` | Slack，以本人的瀏覽器 session（`xoxc` token + cookie `d`）連上每個匯入的 workspace；含 CLI `slack-all` | Swift + MCP SDK |
+| `che-line-mcp` | LINE（Mac）：查詢存好的聊天文字檔，並擷取 LINE 已載入的訊息；不傳送訊息 | Swift + MCP SDK |
 | `plugins/che-telegram-mcp` | Claude Code plugin：包上面兩個 Telegram MCP server（wrapper 從本 repo 的 release 下載 binary） | bash wrapper + skills |
 | `plugins/che-slack-mcp` | Claude Code plugin：包 `CheSlackMCP`（server 名 `slack`；wrapper 從本 repo 的 release 下載 binary，不讀也不 export 憑證） | bash wrapper |
+| `plugins/che-line-mcp` | Claude Code plugin：包 `CheLineMCP`（wrapper 以 `--exports` 啟動，從本 repo 的 release 下載 binary） | bash wrapper |
 | `plugins/che-archive-lines` | Claude Code plugin：LINE macOS「儲存聊天」自動化 | bash + cliclick |
 | `plugins/che-archive-instagram` | Claude Code plugin：把 Safari 裡一段 Instagram 對話存成 Markdown。頁面腳本是 JavaScript，經 `safari-browser js` 執行；其餘在 `instagram-archive/`（從原始碼建置，沒有 binary release）。只在合成頁面上測過（#129） | Swift + JavaScript + bash |
-| `.claude-plugin/marketplace.json` | marketplace `che-msg`，用相對路徑列出上面的 plugin（加上 `plugins/che-line-mcp`） | — |
-| `tests/` | plugin 的結構、wrapper、設定檔測試（`tests/che-telegram-mcp/`、`tests/che-slack-mcp/`、`tests/che-archive-lines/`、`tests/che-archive-instagram/`）；`tests/release/` 是發布腳本的測試，`tests/frontmatter-subset-fuzz/` 比對兩種 YAML 解析器，`tests/lib/` 是共用 helper | bash + python3 |
+| `.claude-plugin/marketplace.json` | marketplace `che-msg`，用相對路徑列出上面的 plugin | — |
+| `tests/` | plugin 的結構、wrapper、設定檔測試（`tests/che-telegram-mcp/`、`tests/che-slack-mcp/`、`tests/che-line-mcp/`、`tests/che-archive-lines/`、`tests/che-archive-instagram/`）；`tests/release/` 是發布腳本的測試，`tests/frontmatter-subset-fuzz/` 比對兩種 YAML 解析器，`tests/lib/` 是共用 helper | bash + python3 |
 | `scripts/release/` | 發布腳本：版號一致性檢查、universal build、簽章與 notarize、打包（#40） | bash |
 | `Makefile` | 發布入口：`check-build-versions`、`sign-check`、`release-signed`、`check-sha256`、`release-status`、`check-pins`、`check-versions`、`test-release`；`make help` 列出每個目標做什麼 | make |
 | `RELEASING.md` | 發布 binary 的步驟與順序；只寫在那裡，這份檔案不重述 | — |
@@ -84,10 +86,11 @@ Telegram 的兩個 MCP 都拆為三層，共用一個底層 library：
 che-telegram-mcp 與 che-archive-lines 原本在 PsychQuant/psychquant-claude-plugins，`06d073e` 時原樣搬進來（#42）。舊歷史留在那個 repo。che-slack-mcp 與 che-archive-instagram 從一開始就在這裡（#99、#129）。
 
 - 安裝：`claude plugin marketplace add PsychQuant/che-msg`，再 `claude plugin install <plugin>@che-msg`
-- 改版：`plugins/<name>/.claude-plugin/plugin.json` 與 `.claude-plugin/marketplace.json` 的 `version` 一起改，CHANGELOG 同步；che-telegram-mcp 還要改 README 的 "Plugin version"，CHANGELOG 的 `## [P]` 段要寫出它 pin 的 binary 版本（`check-versions.sh` 會查，見 `RELEASING.md`）。che-slack-mcp 的 plugin 版號獨立，`check-versions.sh` 只查 plugin.json 與 marketplace 一致（#114）
+- 改版：`plugins/<name>/.claude-plugin/plugin.json` 與 `.claude-plugin/marketplace.json` 的 `version` 一起改，CHANGELOG 同步；che-telegram-mcp 還要改 README 的 "Plugin version"，CHANGELOG 的 `## [P]` 段要寫出它 pin 的 binary 版本（`check-versions.sh` 會查，見 `RELEASING.md`）。che-slack-mcp 與 che-line-mcp 的 plugin 版號各自獨立，`check-versions.sh` 查 plugin.json 與 marketplace 一致，以及 CHANGELOG 那一段有寫出 pin 的 binary 版本（#114、#164、#207）
 - binary 版本：wrapper 用 `DESIRED_VERSION` pin 本 repo 的 release（Telegram 目前 0.11.0）。`scripts/release/check-versions.sh` 從這一行讀 pin（找「目前」接一個半形空格再接數字的地方），所以這句的寫法要保留，這份檔案的其他地方也不要出現「目前」加空格再接數字
-- 發新 binary 時，三支 wrapper 的 pin 都在 build **之後**才改，因為 sha256 pin 只能從 build 產物來（#50、#107）；GitHub release 先存在，pin 才用 merge commit 進 `main`。改哪些檔案、什麼順序、哪個 make 目標檢查什麼，見 `RELEASING.md`
-- che-slack-mcp 的 wrapper pin 0.11.0，只下載這個 tag 的 asset `CheSlackMCP`（不退回 `releases/latest`），sha256 等於 `SHA256_PIN` 才安裝（#107）。`plugins/che-slack-mcp/lib/` 是 `plugins/che-telegram-mcp/lib/` 的逐位元組副本，改一邊就把檔案複製到另一邊（結構測試 (a2) 把關）。pin 必須等於 `CheSlackMCPServer.version` 與 `slack-all` 的 `version`（結構測試 (b2) 把關）；發版時 pin 在 build 之後才跟上，這段期間 (b2) 會失敗。`CheSlackMCP` 跟 Telegram 的兩支 binary 同一個 release、同一個版號，`check-versions.sh` 要求這些 pin 等於 Telegram 的 binary 版本（#114）。`slack-all` 不經 wrapper 下載，也不放進 release（#112），README 教使用者從原始碼 build
+- 發新 binary 時，每支 wrapper 的 pin 都在 build **之後**才改，因為 sha256 pin 只能從 build 產物來（#50、#107）；GitHub release 先存在，pin 才用 merge commit 進 `main`。改哪些檔案、什麼順序、哪個 make 目標檢查什麼，見 `RELEASING.md`
+- che-slack-mcp 的 wrapper pin 0.11.0，只下載這個 tag 的 asset `CheSlackMCP`（不退回 `releases/latest`），sha256 等於 `SHA256_PIN` 才安裝（#107）。`plugins/che-slack-mcp/lib/` 是 `plugins/che-telegram-mcp/lib/` 的逐位元組副本，改一邊就把檔案複製到另一邊（結構測試 (a2) 把關）。pin 必須等於 `CheSlackMCPServer.version` 與 `slack-all` 的 `version`（結構測試 (b2) 把關）；發版時 pin 在 build 之後才跟上，這段期間 (b2) 會失敗。`CheSlackMCP` 跟 Telegram 的兩支 binary 同一個 release、同一個版號，`check-versions.sh` 要求這些 pin 等於 Telegram 的 binary 版本（#114）。`slack-all` 也在同一個 release（#112），不經 wrapper 下載；plugin README 教使用者自己下載並核對 sha256，那兩個網址的版本 `check-versions.sh` 也會查
+- `CheLineMCP` 也跟它們同一個 release、同一個版號（`LineServer.version`），che-line-mcp 的 wrapper 與 `lib/` 照 che-slack-mcp 的同一套規則（#207）。沒有 `.mcpb`；`line-capture` 與 `line-background` 不放進 release。編譯需要 macOS 27.3 的 SDK
 - 結構測試的 check (j) 把關使用者會被導向哪個 marketplace，規則在 `tests/lib/install_refs.py`。它防的是不小心留下的舊引用，不防蓄意規避（能改 README 的人也能改這支測試）：
   - plugin 目錄內除最上層 CHANGELOG.md 以外的所有檔案、根 README.md、`.claude-plugin/marketplace.json` 裡，舊 marketplace 名稱只能出現在三種地方：uninstall 那一行的 install id、舊 repo 某個 issue／PR 的連結（`/issues/<n>`、`/pull/<n>`，不接受 `Owner/repo#N` 簡寫）、一般字詞。其他形式（`owner/舊名`，例如 `GITHUB_REPO`、`marketplace add` 的參數、plugin 的 `source`，以及任何指進舊 repo 的連結）都算錯
   - plugin README 的 `<plugin>@X` 都要是 `@che-msg`（uninstall 那行除外），而且至少要有一次 `install <plugin>@che-msg` 和一次 `marketplace add …/che-msg`。這兩項是「至少出現一次」，不擋另外再寫一行指向第三個 marketplace 的 `marketplace add`
@@ -150,8 +153,8 @@ cd che-line-mcp && swift test
 Plugin 測試（repo 根目錄執行，需要 python3 + PyYAML；全部用 scratch 目錄與 stub，不會點擊滑鼠、不會碰真的 TDLib lock）：
 
 ```bash
-for t in tests/che-telegram-mcp/*.sh tests/che-slack-mcp/*.sh tests/che-archive-lines/*.sh tests/che-archive-instagram/*.sh; do bash "$t" >/dev/null || echo "FAIL: $t"; done
-claude plugin validate . && claude plugin validate plugins/che-telegram-mcp && claude plugin validate plugins/che-slack-mcp && claude plugin validate plugins/che-archive-lines && claude plugin validate plugins/che-archive-instagram
+for t in tests/che-telegram-mcp/*.sh tests/che-slack-mcp/*.sh tests/che-line-mcp/*.sh tests/che-archive-lines/*.sh tests/che-archive-instagram/*.sh; do bash "$t" >/dev/null || echo "FAIL: $t"; done
+claude plugin validate . && claude plugin validate plugins/che-telegram-mcp && claude plugin validate plugins/che-slack-mcp && claude plugin validate plugins/che-line-mcp && claude plugin validate plugins/che-archive-lines && claude plugin validate plugins/che-archive-instagram
 bash tests/frontmatter-subset-fuzz/run.sh   # 另需 bun：比對 PyYAML 與 Bun.YAML 對 frontmatter 的讀法
 ```
 
@@ -175,6 +178,6 @@ telegram-all auth-status   # 應顯示 "Authenticated ✓"
 
 ## 未來擴展
 
-- LINE MCP（目前 `che-archive-lines` 是純腳本自動化，待升級為 MCP；見 #41）
+- `che-archive-lines` 仍是純腳本自動化，沒有用到 `che-line-mcp`（見 #41）
 - Discord 等即時通訊整合
 - che-telegram-all-mcp 簡化：以讀取 local 對話記錄為主

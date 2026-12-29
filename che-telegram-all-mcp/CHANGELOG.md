@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
 ### Added
 
 - `search_chats` keeps aliases ([#100](https://github.com/PsychQuant/che-msg/issues/100)). A query that is sure to have found exactly one chat is recorded as an alias of it, and `remember_as` (new) records a further name, such as a nickname or a handle on another site; a later search that finds nothing is answered with the chat the alias names, and a text item starting `cache: alias` gives the title it had then and whether it has changed. A search that finds a chat answers as before; when an alias of the same name leads to another chat, an item starting `cache: conflicting-alias` says so. Only `remember_as` moves an alias to another chat.

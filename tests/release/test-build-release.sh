@@ -17,10 +17,10 @@
 #   3. Versions disagree: refused before any build, naming the place, in the
 #      full mode, with --sign-only and unsigned.
 #   4. Tag vX already on origin, full mode: refused before any build.
-#   5. Full mode: each of the four binaries is built for arm64 and x86_64,
-#      combined, and built once more for the host; all four are
+#   5. Full mode: each of the six binaries is built for arm64 and x86_64,
+#      combined, and built once more for the host; all are
 #      signed with hardened runtime and notarized; .build/dist/vX holds exactly
-#      the 12 release files (four binaries, the two Telegram .mcpb bundles,
+#      the release files (the binaries, the two Telegram .mcpb bundles,
 #      and a .sha256 for each), the binaries in it are the signed ones and equal
 #      the ones inside the .mcpb bundles, which hold the manifest, PRIVACY.md
 #      and the binary only; each .sha256 is its file's hash; the commit is
@@ -63,25 +63,28 @@
 #      build does not reach its bundles.
 #  17. The checkout changes during a full build (a commit, an edit to a tracked
 #      file, an untracked file in Sources), while the bot package builds or
-#      during the first notarization: refused after all four notarizations,
+#      during the first notarization: refused after every notarization,
 #      naming the change, with no .build/dist/vX and no staging left (#94).
 #  18. A git ls-tree that starts listing and then fails, for the symlink scan
 #      or for packing: refused, nothing in dist, no temporary file left (#94).
-#  19. che-slack-mcp (#114): a package with no mcpb directory at the commit
-#      gets no .mcpb bundle and no error, in every mode, and an untracked
-#      che-slack-mcp/mcpb is not packed; a CheSlackMCP that reports another
-#      version, or never answers --version, is refused before signing, and
-#      one that reports another version once signed is refused after signing;
-#      its Package.resolved, its Sources and a symlink in it are checked like
-#      the Telegram packages'; a Slack server version that disagrees with X
-#      stops the build before anything is built, and a Slack wrapper that
+#  19. che-slack-mcp (#114) and che-line-mcp (#207), each: a package with no
+#      mcpb directory at the commit gets no .mcpb bundle and no error, in every
+#      mode, and an untracked mcpb directory is not packed; a server that
+#      reports another version, or never answers --version, is refused before
+#      signing, and one that reports another version once signed is refused
+#      after signing; its Package.resolved, its Sources and a symlink in it are
+#      checked like the Telegram packages'; a server version that disagrees
+#      with X stops the build before anything is built, and a wrapper that
 #      still pins the previous version does not (#107: it is pinned after).
+#      The slack-all command-line tool (#112) answers --version with X alone:
+#      another version, any other line, no answer, and another version once
+#      signed are refused in the same way.
 #  20. A binary that needs, at launch, a library without a system library path
 #      (#91):
 #      @rpath/libswiftCompatibilitySpan.dylib loaded with LC_LOAD_DYLIB, though
 #      the binary starts on this machine and answers --version, by telegram-all
-#      in the full mode, with --sign-only and unsigned, by the bot binary, and
-#      by the x86_64 slice alone of the bot binary; the same library re-exported
+#      in the full mode, with --sign-only and unsigned, by the bot binary, by
+#      slack-all, by CheLineMCP (the last one built), and by the x86_64 slice alone of the bot binary; the same library re-exported
 #      (LC_REEXPORT_DYLIB) by telegram-all; and, in the bot binary,
 #      @rpath/libswiftCompatibility56.dylib, an absolute path outside
 #      /usr/lib and /System/Library (with a space in it), an @loader_path
@@ -128,9 +131,9 @@ X=$(git -C "$ROOT" show HEAD:che-telegram-all-mcp/Sources/CheTelegramAllMCPCore/
     sed -nE 's/^[[:space:]]*public static let version = "([^"]*)".*/\1/p')
 [ -n "$X" ] || { echo "ERROR: cannot read the version at HEAD" >&2; exit 1; }
 
-# Thin Mach-O programs standing in for the built products. The telegram-all and
-# Slack ones answer --version like the real binaries; Hang and SlackHang never
-# answer.
+# Thin Mach-O programs standing in for the built products. All servers but
+# the bot, and slack-all, answer --version like the real binaries (NAME is what
+# comes before the version); the ones named Hang never answer.
 PROGS="$SCRATCH/progs"; mkdir -p "$PROGS"
 cat > "$PROGS/all.c" <<'EOF'
 #include <stdio.h>
@@ -142,7 +145,7 @@ cat > "$PROGS/all.c" <<'EOF'
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--version") == 0) {
         if (HANG) { sleep(300); }
-        printf("%s %s\n", NAME, VERSION);
+        printf("%s%s\n", NAME, VERSION);
         fflush(stdout);
     }
     return EXIT;
@@ -187,7 +190,7 @@ NEEDS_OTHERS=("-Wl,-rpath,$PROGS/swiftlib" "$PROGS/swiftlib/libswiftCompatibilit
               "$OTHER_LIB" "$PROGS/swiftlib/libnext.dylib"
               "$PROGS/swiftlib/libswiftCompatibilitySpan-abs.dylib" "$PROGS/swiftlib/libclimb.dylib")
 for arch in arm64 x86_64; do
-    ALL=-DNAME='"che-telegram-all-mcp"' SLACK=-DNAME='"che-slack-mcp"'
+    ALL=-DNAME='"che-telegram-all-mcp "' SLACK=-DNAME='"che-slack-mcp "' LINE=-DNAME='"che-line-mcp "' SLACK_ALL=-DNAME='""'
     if ! { cc -arch "$arch" "$ALL" -DHANG=0 -DVERSION="\"$X\"" -o "$PROGS/CheTelegramAllMCP-$arch" "$PROGS/all.c" &&
            cc -arch "$arch" "$ALL" -DHANG=0 -DVERSION="\"0.0.1\"" -o "$PROGS/WrongVersion-$arch" "$PROGS/all.c" &&
            cc -arch "$arch" "$ALL" -DHANG=1 -DVERSION="\"$X\"" -o "$PROGS/Hang-$arch" "$PROGS/all.c" &&
@@ -198,6 +201,15 @@ for arch in arm64 x86_64; do
            cc -arch "$arch" "$SLACK" -DHANG=0 -DVERSION="\"$X\"" -o "$PROGS/CheSlackMCP-$arch" "$PROGS/all.c" &&
            cc -arch "$arch" "$SLACK" -DHANG=0 -DVERSION="\"0.0.1\"" -o "$PROGS/SlackWrongVersion-$arch" "$PROGS/all.c" &&
            cc -arch "$arch" "$SLACK" -DHANG=1 -DVERSION="\"$X\"" -o "$PROGS/SlackHang-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" "$SLACK_ALL" -DHANG=0 -DVERSION="\"$X\"" -o "$PROGS/slack-all-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" "$SLACK_ALL" -DHANG=0 -DVERSION="\"0.0.1\"" -o "$PROGS/SlackAllWrongVersion-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" -DNAME='"slack-all "' -DHANG=0 -DVERSION="\"$X\"" -o "$PROGS/SlackAllOtherLine-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" "$SLACK_ALL" -DHANG=1 -DVERSION="\"$X\"" -o "$PROGS/SlackAllHang-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" "$SLACK_ALL" -DHANG=0 -DVERSION="\"$X\"" -o "$PROGS/SlackAllNeedsSpan-$arch" "$PROGS/all.c" "${NEEDS_SPAN[@]}" &&
+           cc -arch "$arch" "$LINE" -DHANG=0 -DVERSION="\"$X\"" -o "$PROGS/CheLineMCP-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" "$LINE" -DHANG=0 -DVERSION="\"0.0.1\"" -o "$PROGS/LineWrongVersion-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" "$LINE" -DHANG=1 -DVERSION="\"$X\"" -o "$PROGS/LineHang-$arch" "$PROGS/all.c" &&
+           cc -arch "$arch" "$LINE" -DHANG=0 -DVERSION="\"$X\"" -o "$PROGS/LineNeedsSpan-$arch" "$PROGS/all.c" "${NEEDS_SPAN[@]}" &&
            cc -arch "$arch" -DEXIT=0 -DUSAGE='"USAGE: telegram-all <subcommand>"' -o "$PROGS/telegram-all-$arch" "$PROGS/cli.c" &&
            cc -arch "$arch" -DEXIT=6 -DUSAGE='"USAGE: telegram-all <subcommand>"' -o "$PROGS/CliFails-$arch" "$PROGS/cli.c" &&
            cc -arch "$arch" -DEXIT=0 -DUSAGE='"nothing of use"' -o "$PROGS/CliOther-$arch" "$PROGS/cli.c" &&
@@ -239,6 +251,13 @@ PINNED=(
     plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh
     plugins/che-slack-mcp/README.md
     plugins/che-slack-mcp/.claude-plugin/plugin.json
+    che-line-mcp/Sources/CheLineMCPCore/Server.swift
+    che-line-mcp/CHANGELOG.md
+    che-line-mcp/Package.resolved
+    plugins/che-line-mcp/bin/che-line-mcp-wrapper.sh
+    plugins/che-line-mcp/README.md
+    plugins/che-line-mcp/CHANGELOG.md
+    plugins/che-line-mcp/.claude-plugin/plugin.json
 )
 
 # make_repo <name> [variant]: a scratch repository with the release scripts
@@ -254,12 +273,19 @@ PINNED=(
 #                           answer wrongly once signed
 #            slack-wrong-version, slack-hang-version, slack-signed-wrong-version
 #                           the same for the CheSlackMCP build
+#            line-wrong-version, line-hang-version, line-signed-wrong-version
+#                           the same for the CheLineMCP build
+#            slack-all-wrong-version, slack-all-hang-version,
+#            slack-all-signed-wrong-version  the same for the slack-all build
+#            slack-all-other-line  slack-all answers "slack-all X"
 #            cli-fails, cli-other  the telegram-all command-line tool exits 6
 #                           after its help, or answers --help with something else
 #            cli-signed-fails  signing turns it into one that exits 6
 #            all-needs-span  the telegram-all build loads
 #                           @rpath/libswiftCompatibilitySpan.dylib, not weakly
 #            bot-needs-span  the bot build does
+#            line-needs-span, slack-all-needs-span  the CheLineMCP or the
+#                           slack-all build does
 #            bot-x86-needs-span  only the x86_64 build of the bot binary does
 #            all-reexports-span  the telegram-all build re-exports it
 #            bot-needs-others  the bot build loads
@@ -270,7 +296,7 @@ PINNED=(
 #            weak-span      both builds load it weakly
 # FAKE_MODE, when set, is passed to the fake signing tools.
 make_repo() {
-    local base="$SCRATCH/$1" repo="$SCRATCH/$1/repo" f all_prog=CheTelegramAllMCP bot_prog=CheTelegramBotMCP slack_prog=CheSlackMCP cli_prog=telegram-all same_arch=0
+    local base="$SCRATCH/$1" repo="$SCRATCH/$1/repo" f all_prog=CheTelegramAllMCP bot_prog=CheTelegramBotMCP slack_prog=CheSlackMCP line_prog=CheLineMCP slack_all_prog=slack-all cli_prog=telegram-all same_arch=0
     local signed_bin="" signed_prog=""
     case "${2:-}" in
         wrong-version) all_prog=WrongVersion ;;
@@ -281,6 +307,15 @@ make_repo() {
         slack-wrong-version) slack_prog=SlackWrongVersion ;;
         slack-hang-version) slack_prog=SlackHang ;;
         slack-signed-wrong-version) signed_bin=CheSlackMCP; signed_prog=SlackWrongVersion ;;
+        line-wrong-version) line_prog=LineWrongVersion ;;
+        line-hang-version) line_prog=LineHang ;;
+        line-signed-wrong-version) signed_bin=CheLineMCP; signed_prog=LineWrongVersion ;;
+        line-needs-span) line_prog=LineNeedsSpan ;;
+        slack-all-wrong-version) slack_all_prog=SlackAllWrongVersion ;;
+        slack-all-other-line) slack_all_prog=SlackAllOtherLine ;;
+        slack-all-hang-version) slack_all_prog=SlackAllHang ;;
+        slack-all-signed-wrong-version) signed_bin=slack-all; signed_prog=SlackAllWrongVersion ;;
+        slack-all-needs-span) slack_all_prog=SlackAllNeedsSpan ;;
         cli-fails) cli_prog=CliFails ;;
         cli-other) cli_prog=CliOther ;;
         cli-signed-fails) signed_bin=telegram-all; signed_prog=CliFails ;;
@@ -344,7 +379,7 @@ if [ "\$product" = CheTelegramBotMCP ] && [ -x "$base/hook" ]; then "$base/hook"
 if [ \$show = 1 ]; then echo "$base/swiftbin"; exit 0; fi
 [ -z "\$arch" ] && arch=arm64             # a build without --arch is for the host
 [ $same_arch = 1 ] && arch=arm64
-src=$bot_prog; [ "\$product" = CheTelegramAllMCP ] && src=$all_prog; [ "\$product" = CheSlackMCP ] && src=$slack_prog; [ "\$product" = telegram-all ] && src=$cli_prog
+src=$bot_prog; [ "\$product" = CheTelegramAllMCP ] && src=$all_prog; [ "\$product" = CheSlackMCP ] && src=$slack_prog; [ "\$product" = CheLineMCP ] && src=$line_prog; [ "\$product" = slack-all ] && src=$slack_all_prog; [ "\$product" = telegram-all ] && src=$cli_prog
 cp "$PROGS/\$src-\$arch" "$base/swiftbin/\$product"
 EOF
     cat > "$base/fakebin/mcpb" <<EOF
@@ -457,7 +492,7 @@ R=$(make_repo full)
 build "$R" "${SIGN_ENV[@]}" --
 if [ "$RC" -eq 0 ]; then pass "exit 0"; else fail "exit $RC: $(printf '%s' "$OUT" | tail -5)"; fi
 DIST="$R/.build/dist/v$X"
-for p in CheTelegramAllMCP telegram-all CheTelegramBotMCP CheSlackMCP; do
+for p in CheTelegramAllMCP telegram-all CheTelegramBotMCP CheSlackMCP slack-all CheLineMCP; do
     builds=$(calls "$R" "swift build" | grep -v -- --show-bin-path | grep -- "--product $p")
     for a in arm64 x86_64; do
         if printf '%s\n' "$builds" | grep -q -- "--arch $a"; then pass "$p built for $a"; else fail "$p not built for $a"; fi
@@ -468,11 +503,11 @@ for p in CheTelegramAllMCP telegram-all CheTelegramBotMCP CheSlackMCP; do
     if signed "$DIST/$p"; then pass "dist/$p is the signed file"; else fail "dist/$p is not the signed file"; fi
 done
 n=$(calls "$R" "xcrun notarytool submit" | wc -l | tr -d ' ')
-if [ "$n" -eq 4 ]; then pass "four notarization submissions"; else fail "$n notarization submissions"; fi
+if [ "$n" -eq 6 ]; then pass "one notarization submission per binary"; else fail "$n notarization submissions"; fi
 FILES=$(cd "$DIST" 2>/dev/null && for f in *; do echo "$f"; done | sort | tr '\n' ' ')
-WANT="CheSlackMCP CheSlackMCP.sha256 CheTelegramAllMCP CheTelegramAllMCP.sha256 CheTelegramBotMCP CheTelegramBotMCP.sha256 che-telegram-all-mcp.mcpb che-telegram-all-mcp.mcpb.sha256 che-telegram-bot-mcp.mcpb che-telegram-bot-mcp.mcpb.sha256 telegram-all telegram-all.sha256 "
-if [ "$FILES" = "$WANT" ]; then pass "dist holds exactly the 12 release files"; else fail "dist holds: $FILES"; fi
-for f in CheTelegramAllMCP telegram-all CheTelegramBotMCP CheSlackMCP che-telegram-all-mcp.mcpb che-telegram-bot-mcp.mcpb; do
+WANT="CheLineMCP CheLineMCP.sha256 CheSlackMCP CheSlackMCP.sha256 CheTelegramAllMCP CheTelegramAllMCP.sha256 CheTelegramBotMCP CheTelegramBotMCP.sha256 che-telegram-all-mcp.mcpb che-telegram-all-mcp.mcpb.sha256 che-telegram-bot-mcp.mcpb che-telegram-bot-mcp.mcpb.sha256 slack-all slack-all.sha256 telegram-all telegram-all.sha256 "
+if [ "$FILES" = "$WANT" ]; then pass "dist holds exactly the 16 release files"; else fail "dist holds: $FILES"; fi
+for f in CheTelegramAllMCP telegram-all CheTelegramBotMCP CheSlackMCP slack-all CheLineMCP che-telegram-all-mcp.mcpb che-telegram-bot-mcp.mcpb; do
     if [ "$(cat "$DIST/$f.sha256" 2>/dev/null)" = "$(shasum -a 256 "$DIST/$f" 2>/dev/null | awk '{print $1}')" ]; then pass "$f.sha256 is its hash"; else fail "$f.sha256 does not match"; fi
 done
 for pkg in che-telegram-all-mcp:CheTelegramAllMCP che-telegram-bot-mcp:CheTelegramBotMCP; do
@@ -484,7 +519,7 @@ done
 n=$(calls "$R" "mcpb validate" | wc -l | tr -d ' ')
 if [ "$n" -eq 2 ]; then pass "both Telegram manifests validated before packing"; else fail "$n mcpb validate calls"; fi
 builds=$(calls "$R" "swift build" | grep -c .); unpinned=$(calls "$R" "swift build" | grep -v -- --force-resolved-versions)
-if [ "$builds" -ge 4 ] && [ -z "$unpinned" ]; then pass "every swift build ($builds) uses the versions in Package.resolved (#92)"; else fail "$builds swift builds; without --force-resolved-versions: ${unpinned:-none}"; fi
+if [ "$builds" -ge 6 ] && [ -z "$unpinned" ]; then pass "every swift build ($builds) uses the versions in Package.resolved (#92)"; else fail "$builds swift builds; without --force-resolved-versions: ${unpinned:-none}"; fi
 if ! git -C "$R" status --porcelain -- che-telegram-all-mcp/mcpb che-telegram-bot-mcp/mcpb | grep -qv stale.mcpb; then pass "tracked mcpb directories untouched"; else fail "mcpb directories changed: $(git -C "$R" status --porcelain)"; fi
 if printf '%s' "$OUT" | grep -qF "$(git -C "$R" rev-parse HEAD)"; then pass "prints the commit it was built from"; else fail "commit not printed"; fi
 if ! ls -d "$R"/.build/release-stage* >/dev/null 2>&1; then pass "staging directory removed"; else fail "staging left: $(ls -d "$R"/.build/release-stage*)"; fi
@@ -578,13 +613,15 @@ for prog in AllNeedsSpan AllReexportsSpan; do
     if [ "$("$PROGS/$prog-arm64" --version 2>&1)" = "che-telegram-all-mcp $X" ]; then pass "fixture: $prog starts here"; else fail "fixture: $prog does not start: $("$PROGS/$prog-arm64" --version 2>&1 | head -2)"; fi
 done
 if otool -l "$PROGS/AllReexportsSpan-arm64" | grep -q 'cmd LC_REEXPORT_DYLIB'; then pass "fixture: AllReexportsSpan re-exports it"; else fail "fixture: no LC_REEXPORT_DYLIB in AllReexportsSpan"; fi
-for run in all-needs-span:full all-needs-span:sign-only all-needs-span:unsigned bot-needs-span:full bot-x86-needs-span:full \
+for run in all-needs-span:full all-needs-span:sign-only all-needs-span:unsigned bot-needs-span:full line-needs-span:full slack-all-needs-span:full bot-x86-needs-span:full \
            all-reexports-span:full bot-needs-others:full; do
     variant=${run%%:*}; mode=${run#*:}
     # named: "<library>|<load command>|<architectures>", one per library
     case "$variant" in
         all-needs-span)     bin=CheTelegramAllMCP; named=("$SPAN|LC_LOAD_DYLIB|arm64 x86_64"); clean="" ;;
         bot-needs-span)     bin=CheTelegramBotMCP; named=("$SPAN|LC_LOAD_DYLIB|arm64 x86_64"); clean="" ;;
+        slack-all-needs-span) bin=slack-all; named=("$SPAN|LC_LOAD_DYLIB|arm64 x86_64"); clean="" ;;
+        line-needs-span)    bin=CheLineMCP; named=("$SPAN|LC_LOAD_DYLIB|arm64 x86_64"); clean="" ;;
         bot-x86-needs-span) bin=CheTelegramBotMCP; named=("$SPAN|LC_LOAD_DYLIB|x86_64"); clean=arm64 ;;
         all-reexports-span) bin=CheTelegramAllMCP; named=("$SPAN|LC_REEXPORT_DYLIB|arm64 x86_64"); clean="" ;;
         bot-needs-others)   bin=CheTelegramBotMCP; clean=""
@@ -610,8 +647,8 @@ for run in all-needs-span:full all-needs-span:sign-only all-needs-span:unsigned 
     for a in $clean; do
         if printf '%s' "$OUT" | grep -qF "$SPAN (LC_LOAD_DYLIB, $a)"; then fail "$variant, $mode: names $a, which does not load it"; else pass "$variant, $mode: does not name $a"; fi
     done
-    # Both binaries are checked before either is signed, so a refusal of the
-    # bot binary comes before telegram-all is signed or notarized as well.
+    # Every binary is checked before any is signed, so a refusal of a later
+    # one comes before telegram-all is signed or notarized as well.
     if calls "$R" "codesign --force" >/dev/null; then fail "$variant, $mode: something was signed"; else pass "$variant, $mode: nothing was signed"; fi
     if calls "$R" "xcrun notarytool submit" >/dev/null; then fail "$variant, $mode: something was sent to Apple"; else pass "$variant, $mode: nothing was sent to Apple"; fi
     if [ -e "$DIST" ]; then fail "$variant, $mode: left ${DIST#"$R/"}"; else pass "$variant, $mode: nothing in dist"; fi
@@ -650,7 +687,7 @@ if [ "$RC" -eq 0 ]; then pass "exit 0 even though tag v$X exists"; else fail "ex
 if calls "$R" "xcrun notarytool" >/dev/null; then fail "notarytool ran"; else pass "notarytool never ran"; fi
 if [ -f "$R/.build/dist/v$X-sign-only/CheTelegramBotMCP" ] && [ ! -e "$R/.build/dist/v$X" ]; then pass "written to .build/dist/v$X-sign-only"; else fail "dist: $(ls "$R/.build/dist" 2>&1)"; fi
 n=$(calls "$R" "codesign --force" | wc -l | tr -d ' ')
-if [ "$n" -eq 4 ]; then pass "all four binaries signed"; else fail "$n codesign calls"; fi
+if [ "$n" -eq 6 ]; then pass "every binary signed"; else fail "$n codesign calls"; fi
 if signed "$R/.build/dist/v$X-sign-only/CheTelegramAllMCP"; then pass "dist holds the signed file"; else fail "dist holds an unsigned file"; fi
 # spectra-scenario: release-status / The release build finishes / the last line of each build mode
 case "$OUT" in *"not released yet"*) fail "a build that is never released speaks of a release" ;; *"Do not release these files."*) pass "says only that these files are not for release" ;; *) fail "last line: $(printf '%s\n' "$OUT" | tail -1)" ;; esac
@@ -820,91 +857,110 @@ for change in commit edit untracked; do
     if [ -e "$R/../hook" ] || [ -e "$R/../hook-notarize" ]; then fail "$when, $change: the change was never made"; else pass "$when, $change: the change was made"; fi
     # Every binary was notarized, so the refusal is the check at the end.
     n=$(calls "$R" "xcrun notarytool submit" | wc -l | tr -d ' ')
-    if [ "$n" -eq 4 ]; then pass "$when, $change: refused after all four notarizations"; else fail "$when, $change: $n notarization submissions: $(printf '%s' "$OUT" | tail -3)"; fi
+    if [ "$n" -eq 6 ]; then pass "$when, $change: refused after every notarization"; else fail "$when, $change: $n notarization submissions: $(printf '%s' "$OUT" | tail -3)"; fi
     if printf '%s' "$OUT" | grep -q 'changed while' && printf '%s' "$OUT" | grep -qF "$want"; then pass "$when, $change: says what changed ($want)"; else fail "$when, $change: no message: $(printf '%s' "$OUT" | tail -4)"; fi
     if [ -e "$R/.build/dist/v$X" ]; then fail "$when, $change: left .build/dist/v$X: $(ls "$R/.build/dist/v$X" | tr '\n' ' ')"; else pass "$when, $change: no .build/dist/v$X"; fi
     if ! ls -d "$R"/.build/release-stage* >/dev/null 2>&1; then pass "$when, $change: staging directory removed"; else fail "$when, $change: staging left"; fi
 done
 done
 
-# ------------------------------------------------------- che-slack-mcp (#114)
-test_case "a package without an mcpb directory gets no bundle, in every mode (#114)"
-for mode in full sign-only unsigned; do
-    R=$(make_repo "no-bundle-$mode")
-    if [ "$mode" = full ]; then
-        if git -C "$R" ls-tree -r --name-only HEAD -- che-slack-mcp | grep -q '^che-slack-mcp/mcpb/'; then fail "full: fixture tracks che-slack-mcp/mcpb"; fi
-        build "$R" "${SIGN_ENV[@]}" --; DIST="$R/.build/dist/v$X"
-    else
-        # Left in the working tree, not committed: the bundles hold the commit's files.
-        mkdir -p "$R/che-slack-mcp/mcpb"; echo '{}' > "$R/che-slack-mcp/mcpb/manifest.json"
-        if [ "$mode" = sign-only ]; then build "$R" "DEVELOPER_ID=$FAKE_IDENTITY" REQUIRE_CODESIGN=1 -- --sign-only; else build "$R" --; fi
-        DIST="$R/.build/dist/v$X-$mode"
-    fi
-    if [ "$RC" -eq 0 ]; then pass "$mode: exit 0"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
-    if [ -f "$DIST/CheSlackMCP" ] && [ -f "$DIST/CheSlackMCP.sha256" ]; then pass "$mode: CheSlackMCP and its .sha256 in dist"; else fail "$mode: dist: $(ls "$DIST" 2>&1 | tr '\n' ' ')"; fi
-    if ls "$DIST" 2>/dev/null | grep -q '^che-slack-mcp\.mcpb'; then fail "$mode: a che-slack-mcp bundle was written"; else pass "$mode: no che-slack-mcp bundle"; fi
-    if printf '%s' "$OUT" | grep -q 'no che-slack-mcp/mcpb'; then pass "$mode: says che-slack-mcp gets no bundle"; else fail "$mode: no message: $(printf '%s' "$OUT" | grep -i slack | tail -3)"; fi
+# version_cases <short name of the variants> <binary> <what it prints before the version>
+version_cases() {
+    local short=$1 bin=$2 before=$3 mode R DIST start took
+    test_case "a $bin that reports another version, in every mode (#114, #207, #112)"
+    for mode in full sign-only unsigned; do
+        R=$(make_repo "$short-wrong-$mode" "$short-wrong-version")
+        case "$mode" in
+            full)      build "$R" "${SIGN_ENV[@]}" --; DIST="$R/.build/dist/v$X" ;;
+            sign-only) build "$R" "DEVELOPER_ID=$FAKE_IDENTITY" REQUIRE_CODESIGN=1 -- --sign-only; DIST="$R/.build/dist/v$X-sign-only" ;;
+            unsigned)  build "$R" --; DIST="$R/.build/dist/v$X-unsigned" ;;
+        esac
+        if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF "$bin reports \"${before}0.0.1\"" && printf '%s' "$OUT" | grep -qF "expected \"$before$X\""; then pass "$mode: refused, naming both versions"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -2)"; fi
+        if calls "$R" "codesign --force" | grep -q "/$bin\$"; then fail "$mode: $bin was signed first"; else pass "$mode: refused before $bin was signed"; fi
+        if [ -e "$DIST" ]; then fail "$mode: left ${DIST#"$R/"}"; else pass "$mode: nothing in dist"; fi
+    done
+
+    test_case "a $bin that never answers --version (#114, #207, #112)"
+    R=$(make_repo "$short-hang" "$short-hang-version")
+    start=$(date +%s); build "$R" "${SIGN_ENV[@]}" --; took=$(( $(date +%s) - start ))
+    if [ "$RC" -ne 0 ] && [ "$took" -lt 60 ] && printf '%s' "$OUT" | grep -q "$bin reports"; then pass "refused after ${took}s"; else fail "exit $RC after ${took}s: $(printf '%s' "$OUT" | tail -2)"; fi
+    if calls "$R" "codesign --force" | grep -q "/$bin\$"; then fail "$bin was signed first"; else pass "refused before $bin was signed"; fi
+
+    test_case "a $bin that reports another version once signed (#114, #207, #112)"
+    for mode in full sign-only; do
+        R=$(make_repo "$short-signed-wrong-$mode" "$short-signed-wrong-version")
+        if [ "$mode" = full ]; then build "$R" "${SIGN_ENV[@]}" --; DIST="$R/.build/dist/v$X"; else build "$R" "DEVELOPER_ID=$FAKE_IDENTITY" REQUIRE_CODESIGN=1 -- --sign-only; DIST="$R/.build/dist/v$X-sign-only"; fi
+        if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF "signed $bin reports \"${before}0.0.1\""; then pass "$mode: refused, naming the signed binary"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -2)"; fi
+        if calls "$R" "codesign --force" | grep -q "/$bin\$"; then pass "$mode: the check ran after signing"; else fail "$mode: $bin was not signed"; fi
+        if [ -e "$DIST" ]; then fail "$mode: left ${DIST#"$R/"}"; else pass "$mode: nothing in dist"; fi
+    done
+}
+
+# --------------------------- che-slack-mcp (#114) and che-line-mcp (#207)
+# short name of the variants | package | server | the type that has its version
+for server in "slack|che-slack-mcp|CheSlackMCP|CheSlackMCPServer" "line|che-line-mcp|CheLineMCP|LineServer"; do
+    IFS='|' read -r short pkg bin type <<< "$server"
+    test_case "a package without an mcpb directory gets no bundle, in every mode: $pkg (#114, #207)"
+    for mode in full sign-only unsigned; do
+        R=$(make_repo "$short-no-bundle-$mode")
+        if [ "$mode" = full ]; then
+            if git -C "$R" ls-tree -r --name-only HEAD -- "$pkg" | grep -q "^$pkg/mcpb/"; then fail "full: fixture tracks $pkg/mcpb"; fi
+            build "$R" "${SIGN_ENV[@]}" --; DIST="$R/.build/dist/v$X"
+        else
+            # Left in the working tree, not committed: the bundles hold the commit's files.
+            mkdir -p "$R/$pkg/mcpb"; echo '{}' > "$R/$pkg/mcpb/manifest.json"
+            if [ "$mode" = sign-only ]; then build "$R" "DEVELOPER_ID=$FAKE_IDENTITY" REQUIRE_CODESIGN=1 -- --sign-only; else build "$R" --; fi
+            DIST="$R/.build/dist/v$X-$mode"
+        fi
+        if [ "$RC" -eq 0 ]; then pass "$mode: exit 0"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
+        if [ -f "$DIST/$bin" ] && [ -f "$DIST/$bin.sha256" ]; then pass "$mode: $bin and its .sha256 in dist"; else fail "$mode: dist: $(ls "$DIST" 2>&1 | tr '\n' ' ')"; fi
+        if ls "$DIST" 2>/dev/null | grep -q "^$pkg\.mcpb"; then fail "$mode: a $pkg bundle was written"; else pass "$mode: no $pkg bundle"; fi
+        if printf '%s' "$OUT" | grep -q "no $pkg/mcpb"; then pass "$mode: says $pkg gets no bundle"; else fail "$mode: no message: $(printf '%s' "$OUT" | grep -i "$short" | tail -3)"; fi
+    done
+
+    version_cases "$short" "$bin" "$pkg "
+
+    test_case "a server version of $pkg that disagrees stops the build (#114, #207)"
+    R=$(make_repo "$short-mismatch")
+    sed -i '' "s/static let version = \"$X\"/static let version = \"0.0.9\"/" "$R/$pkg/Sources/${bin}Core/Server.swift"
+    commit_in "$R" -am "leave the server behind"
+    build "$R" "${SIGN_ENV[@]}" --
+    expect_no_build "$R"
+    if printf '%s' "$OUT" | grep -qF "$pkg/Sources/${bin}Core/Server.swift: $type.version is 0.0.9"; then pass "names the server"; else fail "no message: $(printf '%s' "$OUT" | grep '✗')"; fi
+
+    test_case "a wrapper of $pkg that still pins the previous version does not stop the build (#107, #207)"
+    R=$(make_repo "$short-previous-pin")
+    sed -i '' "s/^DESIRED_VERSION=\"$X\"$/DESIRED_VERSION=\"0.0.9\"/" "$R/plugins/$pkg/bin/$pkg-wrapper.sh"
+    commit_in "$R" -am "the wrapper still pins the previous version"
+    build "$R" "${SIGN_ENV[@]}" --
+    if [ "$RC" -eq 0 ] && [ -f "$R/.build/dist/v$X/$bin.sha256" ]; then pass "built, with the sha256 to pin"; else fail "exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
+
+    test_case "${pkg}'s Package.resolved, Sources and symlinks are checked (#114, #207)"
+    R=$(make_repo "$short-untracked-resolved")
+    git -C "$R" rm -q --cached "$pkg/Package.resolved" && commit_in "$R" -m "stop tracking the lock file"
+    build "$R" "${SIGN_ENV[@]}" --
+    expect_no_build "$R"
+    if printf '%s' "$OUT" | grep -q "$pkg/Package.resolved is not tracked"; then pass "an untracked Package.resolved is named"; else fail "no message: $(printf '%s' "$OUT" | tail -3)"; fi
+    R=$(make_repo "$short-untracked-source"); echo "// local" > "$R/$pkg/Sources/Extra.swift"
+    build "$R" "${SIGN_ENV[@]}" --
+    expect_no_build "$R"
+    if printf '%s' "$OUT" | grep -qF "$pkg/Sources/Extra.swift"; then pass "an untracked source is named"; else fail "no message: $(printf '%s' "$OUT" | tail -3)"; fi
+    for mode in full unsigned; do
+        R=$(make_repo "$short-symlink-$mode"); link="$pkg/Sources/${bin}Core/Linked.swift"
+        ln -s "$SCRATCH/outside.swift" "$R/$link" && git -C "$R" add "$link" && commit_in "$R" -m "add a symlink" || { fail "$mode: fixture not committed"; continue; }
+        if [ "$mode" = full ]; then build "$R" "${SIGN_ENV[@]}" --; else build "$R" --; fi
+        if [ "$RC" -ne 0 ] && ! calls "$R" "swift build" >/dev/null && printf '%s' "$OUT" | grep -qF "$link"; then pass "$mode: a symlink is refused before any build, naming it"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -2)"; fi
+    done
 done
 
-test_case "a CheSlackMCP that reports another version, in every mode (#114)"
-for mode in full sign-only unsigned; do
-    R=$(make_repo "slack-wrong-$mode" slack-wrong-version)
-    case "$mode" in
-        full)      build "$R" "${SIGN_ENV[@]}" --; DIST="$R/.build/dist/v$X" ;;
-        sign-only) build "$R" "DEVELOPER_ID=$FAKE_IDENTITY" REQUIRE_CODESIGN=1 -- --sign-only; DIST="$R/.build/dist/v$X-sign-only" ;;
-        unsigned)  build "$R" --; DIST="$R/.build/dist/v$X-unsigned" ;;
-    esac
-    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF "CheSlackMCP reports \"che-slack-mcp 0.0.1\"" && printf '%s' "$OUT" | grep -qF "expected \"che-slack-mcp $X\""; then pass "$mode: refused, naming both versions"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -2)"; fi
-    if calls "$R" "codesign --force" | grep -q '/CheSlackMCP$'; then fail "$mode: CheSlackMCP was signed first"; else pass "$mode: refused before CheSlackMCP was signed"; fi
-    if [ -e "$DIST" ]; then fail "$mode: left ${DIST#"$R/"}"; else pass "$mode: nothing in dist"; fi
-done
+# ------------------------------------------------------------ slack-all (#112)
+version_cases slack-all slack-all ""
 
-test_case "a CheSlackMCP that never answers --version (#114)"
-R=$(make_repo slack-hang slack-hang-version)
-start=$(date +%s); build "$R" "${SIGN_ENV[@]}" --; took=$(( $(date +%s) - start ))
-if [ "$RC" -ne 0 ] && [ "$took" -lt 60 ] && printf '%s' "$OUT" | grep -q 'CheSlackMCP reports'; then pass "refused after ${took}s"; else fail "exit $RC after ${took}s: $(printf '%s' "$OUT" | tail -2)"; fi
-if calls "$R" "codesign --force" | grep -q '/CheSlackMCP$'; then fail "CheSlackMCP was signed first"; else pass "refused before CheSlackMCP was signed"; fi
-
-test_case "a CheSlackMCP that reports another version once signed (#114)"
-for mode in full sign-only; do
-    R=$(make_repo "slack-signed-wrong-$mode" slack-signed-wrong-version)
-    if [ "$mode" = full ]; then build "$R" "${SIGN_ENV[@]}" --; DIST="$R/.build/dist/v$X"; else build "$R" "DEVELOPER_ID=$FAKE_IDENTITY" REQUIRE_CODESIGN=1 -- --sign-only; DIST="$R/.build/dist/v$X-sign-only"; fi
-    if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF 'signed CheSlackMCP reports "che-slack-mcp 0.0.1"'; then pass "$mode: refused, naming the signed binary"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -2)"; fi
-    if calls "$R" "codesign --force" | grep -q '/CheSlackMCP$'; then pass "$mode: the check ran after signing"; else fail "$mode: CheSlackMCP was not signed"; fi
-    if [ -e "$DIST" ]; then fail "$mode: left ${DIST#"$R/"}"; else pass "$mode: nothing in dist"; fi
-done
-
-test_case "a Slack server version that disagrees stops the build (#114)"
-R=$(make_repo slack-mismatch)
-sed -i '' "s/static let version = \"$X\"/static let version = \"0.0.9\"/" "$R/che-slack-mcp/Sources/CheSlackMCPCore/Server.swift"
-commit_in "$R" -am "leave the Slack server behind"
+test_case "a slack-all whose --version line is not the version alone (#112)"
+R=$(make_repo slack-all-line slack-all-other-line)
 build "$R" "${SIGN_ENV[@]}" --
-expect_no_build "$R"
-if printf '%s' "$OUT" | grep -qF 'che-slack-mcp/Sources/CheSlackMCPCore/Server.swift: CheSlackMCPServer.version is 0.0.9'; then pass "names the Slack server"; else fail "no message: $(printf '%s' "$OUT" | grep '✗')"; fi
-
-test_case "a Slack wrapper that still pins the previous version does not stop the build (#107)"
-R=$(make_repo slack-previous-pin)
-sed -i '' "s/^DESIRED_VERSION=\"$X\"$/DESIRED_VERSION=\"0.0.9\"/" "$R/plugins/che-slack-mcp/bin/che-slack-mcp-wrapper.sh"
-commit_in "$R" -am "the Slack wrapper still pins the previous version"
-build "$R" "${SIGN_ENV[@]}" --
-if [ "$RC" -eq 0 ] && [ -f "$R/.build/dist/v$X/CheSlackMCP.sha256" ]; then pass "built, with the sha256 to pin"; else fail "exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
-
-test_case "che-slack-mcp's Package.resolved, Sources and symlinks are checked (#114)"
-R=$(make_repo slack-untracked-resolved)
-git -C "$R" rm -q --cached che-slack-mcp/Package.resolved && commit_in "$R" -m "stop tracking the lock file"
-build "$R" "${SIGN_ENV[@]}" --
-expect_no_build "$R"
-if printf '%s' "$OUT" | grep -q 'che-slack-mcp/Package.resolved is not tracked'; then pass "an untracked Package.resolved is named"; else fail "no message: $(printf '%s' "$OUT" | tail -3)"; fi
-R=$(make_repo slack-untracked-source); echo "// local" > "$R/che-slack-mcp/Sources/Extra.swift"
-build "$R" "${SIGN_ENV[@]}" --
-expect_no_build "$R"
-if printf '%s' "$OUT" | grep -qF 'che-slack-mcp/Sources/Extra.swift'; then pass "an untracked source is named"; else fail "no message: $(printf '%s' "$OUT" | tail -3)"; fi
-for mode in full unsigned; do
-    R=$(make_repo "slack-symlink-$mode"); link=che-slack-mcp/Sources/CheSlackMCPCore/Linked.swift
-    ln -s "$SCRATCH/outside.swift" "$R/$link" && git -C "$R" add "$link" && commit_in "$R" -m "add a symlink" || { fail "$mode: fixture not committed"; continue; }
-    if [ "$mode" = full ]; then build "$R" "${SIGN_ENV[@]}" --; else build "$R" --; fi
-    if [ "$RC" -ne 0 ] && ! calls "$R" "swift build" >/dev/null && printf '%s' "$OUT" | grep -qF "$link"; then pass "$mode: a symlink is refused before any build, naming it"; else fail "$mode: exit $RC: $(printf '%s' "$OUT" | tail -2)"; fi
-done
+if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF "slack-all reports \"slack-all $X\""; then pass "refused, quoting the line"; else fail "exit $RC: $(printf '%s' "$OUT" | tail -2)"; fi
+if calls "$R" "codesign --force" >/dev/null; then fail "something was signed"; else pass "refused before anything was signed"; fi
 
 # ----------------------------------------------------------- dist handling
 test_case "the second notarization fails"
@@ -944,11 +1000,11 @@ R=$(make_repo make-release)
 run_make "$R" "DEVELOPER_ID=$FAKE_IDENTITY" NOTARY_PROFILE=test-profile VERSION_CHECK_TIMEOUT=$TEST_VERSION_TIMEOUT -- release-signed
 if [ "$RC" -eq 0 ]; then pass "exit 0"; else fail "exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
 n=$(calls "$R" "xcrun notarytool submit" | wc -l | tr -d ' ')
-if [ "$n" -eq 4 ] && [ -d "$R/.build/dist/v$X" ]; then pass "notarized all four and wrote .build/dist/v$X"; else fail "$n submissions; dist: $(ls "$R/.build/dist" 2>&1)"; fi
+if [ "$n" -eq 6 ] && [ -d "$R/.build/dist/v$X" ]; then pass "notarized every binary and wrote .build/dist/v$X"; else fail "$n submissions; dist: $(ls "$R/.build/dist" 2>&1)"; fi
 run_make "$R" -- check-sha256
 # The wrappers hold HEAD's pins, which are not this fake build's.
 if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qE 'SHA256_PIN (is not set|does not match)'; then pass "check-sha256 refuses pins that are not the build's"; else fail "check-sha256 before the pins: exit $RC: $(printf '%s' "$OUT" | tail -3)"; fi
-for pair in che-telegram-mcp/bin/che-telegram-all-mcp:CheTelegramAllMCP che-telegram-mcp/bin/che-telegram-bot-mcp:CheTelegramBotMCP che-slack-mcp/bin/che-slack-mcp:CheSlackMCP; do
+for pair in che-telegram-mcp/bin/che-telegram-all-mcp:CheTelegramAllMCP che-telegram-mcp/bin/che-telegram-bot-mcp:CheTelegramBotMCP che-slack-mcp/bin/che-slack-mcp:CheSlackMCP che-line-mcp/bin/che-line-mcp:CheLineMCP; do
     perl -pi -e "s/^SHA256_PIN_VERSION=.*/SHA256_PIN_VERSION=\"$X\"/; s/^SHA256_PIN=.*/SHA256_PIN=\"$(cat "$R/.build/dist/v$X/${pair#*:}.sha256")\"/" \
         "$R/plugins/${pair%%:*}-wrapper.sh"
 done

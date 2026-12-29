@@ -1,11 +1,12 @@
 #!/bin/bash
-# Build the release assets (PsychQuant/che-msg#40, #114, #62): universal
-# CheTelegramAllMCP, telegram-all (the command-line tool of the same package),
-# CheTelegramBotMCP and CheSlackMCP, signed and notarized,
+# Build the release assets (PsychQuant/che-msg#40, #114, #62, #207, #112):
+# universal CheTelegramAllMCP, telegram-all (the command-line tool of the same
+# package), CheTelegramBotMCP, CheSlackMCP, slack-all (the command-line tool of
+# the same package) and CheLineMCP, signed and notarized,
 # a .mcpb bundle for each package that has an mcpb directory at the release
-# commit (the two Telegram packages; che-slack-mcp has none), and a .sha256
+# commit (only the two Telegram packages have one), and a .sha256
 # next to each file. Adapted from che-mcps' che-ical-mcp
-# scripts/build-mcpb.sh, for three packages sharing one version.
+# scripts/build-mcpb.sh, for packages sharing one version.
 #
 # Usage:
 #   scripts/release/build-release.sh [--sign-only]
@@ -21,7 +22,7 @@
 #   REQUIRE_CODESIGN=1            refuse to build unless signing is set up
 #                                 (make release-signed and make sign-check set it)
 #   VERSION_CHECK_TIMEOUT         seconds each start of a binary (--version of
-#                                 CheTelegramAllMCP and CheSlackMCP, --help of
+#                                 those version_line below names, --help of
 #                                 telegram-all) may take (default 20)
 #
 # Before anything is built: the full mode runs check-versions.sh, including the
@@ -42,7 +43,7 @@
 # before any is signed: otool checks that every library they need at launch
 # has a system library path, not a Swift back-deployment library, since the
 # release ships no library (PsychQuant/che-msg#91), the --version of
-# CheTelegramAllMCP and of CheSlackMCP is checked, and telegram-all, which has
+# those version_line below names is checked, and telegram-all, which has
 # no version of its own, has to print its help (the bot binary has neither). In
 # the signing modes that is checked once more on the signed binary,
 # so every signed build launches each of those hardened-runtime binaries once.
@@ -63,12 +64,21 @@ esac
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # Each package with its MCP server, the binary its .mcpb bundle holds.
-PACKAGES=(che-telegram-all-mcp:CheTelegramAllMCP che-telegram-bot-mcp:CheTelegramBotMCP che-slack-mcp:CheSlackMCP)
-# Every binary that ships. telegram-all is in no bundle (PsychQuant/che-msg#62).
-BINARIES=("${PACKAGES[0]}" che-telegram-all-mcp:telegram-all "${PACKAGES[@]:1}")
-# The binaries that answer --version with "<package> X" without starting a
-# server; the check below runs on these.
-VERSION_CHECKED=" CheTelegramAllMCP CheSlackMCP "
+PACKAGES=(che-telegram-all-mcp:CheTelegramAllMCP che-telegram-bot-mcp:CheTelegramBotMCP che-slack-mcp:CheSlackMCP che-line-mcp:CheLineMCP)
+# Every binary that ships. The command-line tools telegram-all and slack-all are
+# in no bundle (PsychQuant/che-msg#62, #112).
+BINARIES=(che-telegram-all-mcp:CheTelegramAllMCP che-telegram-all-mcp:telegram-all
+          che-telegram-bot-mcp:CheTelegramBotMCP
+          che-slack-mcp:CheSlackMCP che-slack-mcp:slack-all
+          che-line-mcp:CheLineMCP)
+# version_line <product> <package>: the line --version of that binary has to
+# print; nothing for a binary that has no --version.
+version_line() {
+    case "$1" in
+        CheTelegramAllMCP|CheSlackMCP|CheLineMCP) echo "$2 $X" ;;
+        slack-all) echo "$X" ;;
+    esac
+}
 
 if [[ -n "${DEVELOPER_ID:-}" || "${REQUIRE_CODESIGN:-}" == 1 ]]; then
     if [[ "$SIGN_ONLY" == 1 ]]; then MODE=sign-only; else MODE=full; fi
@@ -263,14 +273,14 @@ check_load_commands() {
 # write_sha256 <file>: <file>.sha256 holds the hash only, as che-mcps' releases do.
 write_sha256() { shasum -a 256 "$1" | awk '{print $1}' > "$1.sha256"; }
 
-# check_version <binary> <name> <package>: the binary reports "<package> X".
-# CheTelegramAllMCP and CheSlackMCP answer --version without starting a server
-# (no TDLib, no Keychain, no network); stdin is closed and perl's alarm bounds
+# check_version <binary> <name> <line>: the binary's --version prints that line.
+# It is answered before anything else is done (no TDLib, no Keychain, no
+# browser data, no LINE, no network); stdin is closed and perl's alarm bounds
 # the run in case one does not. The bot binary has no such flag.
 check_version() {
     # The binary has to exit 0 as well: one that prints the version and then
     # crashes, or is killed by the alarm, fails the check.
-    local reported status=0 expected="$3 $X"
+    local reported status=0 expected=$3
     reported=$(perl -e 'my $t = shift; alarm $t; exec @ARGV or die "exec failed: $!"' \
         -- "$VERSION_CHECK_TIMEOUT" "$1" --version </dev/null 2>&1) || status=$?
     [[ $status -eq 0 && "$reported" == "$expected" ]] || {
@@ -292,8 +302,10 @@ check_help() {
 # check_starts <binary> <name in messages> <package> <product>: the check this
 # product has, if any.
 check_starts() {
+    local line
+    line=$(version_line "$4" "$3")
     if [[ "$4" == telegram-all ]]; then check_help "$1" "$2"
-    elif [[ "$VERSION_CHECKED" == *" $4 "* ]]; then check_version "$1" "$2" "$3"
+    elif [[ -n "$line" ]]; then check_version "$1" "$2" "$line"
     fi
 }
 
@@ -304,7 +316,7 @@ check_starts() {
 # (non-ASCII) as it is. Listed into a file first, so a failed or cut-short
 # ls-tree stops the build instead of packing a partial bundle; an empty listing
 # means the commit has no <pkg>/mcpb, and the package ships without a bundle
-# (che-slack-mcp, #114). The Telegram packages' bundles cannot go missing this
+# (che-slack-mcp, che-line-mcp). The Telegram packages' bundles cannot go missing this
 # way: check-versions.sh requires their mcpb/manifest.json.
 pack_bundle() {
     local pkg=$1 bin=$2 BUNDLE record path sha rel
@@ -377,7 +389,7 @@ for entry in "${BINARIES[@]}"; do
     if [[ "$MODE" != unsigned ]]; then check_starts "$UNIVERSAL" "the signed $bin" "$pkg" "$bin"; fi
     cp "$UNIVERSAL" "$OUT/$bin"
 
-    # The bundle is the server's; the command-line tool is in none.
+    # The bundle is the server's; the command-line tools are in none.
     if [[ " ${PACKAGES[*]} " == *" $entry "* ]]; then pack_bundle "$pkg" "$bin"; fi
     if [[ "$MODE" != unsigned ]]; then
         codesign --verify --strict "$OUT/$bin" || { echo "Error: $bin in the release files does not verify" >&2; exit 1; }

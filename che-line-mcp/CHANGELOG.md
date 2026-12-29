@@ -1,0 +1,22 @@
+# Changelog
+
+## [Unreleased]
+
+## [0.12.0] - 2026-12-29
+
+The first signed release. The server ships as `CheLineMCP` with the che-msg release v0.12.0 and shares its version number ([#207](https://github.com/PsychQuant/che-msg/issues/207)). Before, it had to be built from source and reported `0.6.0-dev`.
+
+### Added
+- MCP server `CheLineMCP` for LINE on the Mac. It reads LINE chats that were saved as text files, and it sends nothing.
+- With `--exports`: `get_chats`, `search_chats`, `get_chat`, `get_chat_history` and `search_messages` read the saved chats.
+- With `--exports`: `search_chat_list` finds a chat by a part of its name in LINE's own chat list, without opening it.
+- With `--exports`: `download_chat_history` saves the messages LINE has loaded for a chat that is already open. It does not switch chats or scroll, so the result is a part of the history and says so (`complete_history` is false).
+- `--exports --read-only` and `--exports <path>` only read saved chats.
+- `--background` reads one saved chat together with the updates `line-background` recorded for it.
+- With no argument the server offers only `get_local_status`, which says whether LINE's own database can be read on this Mac.
+- `--setup` asks for the Accessibility permission that `search_chat_list` and `download_chat_history` need; `--check-accessibility` shows whether it is there.
+- `CheLineMCP --version` prints `che-line-mcp X` and exits before the server starts. The release build checks this line before and after signing.
+
+### Distribution
+- `CheLineMCP` is a universal binary (arm64 and x86_64) for macOS 15 or later, signed with Developer ID and notarized, with a `.sha256` file. There is no `.mcpb` bundle. See [RELEASING.md](../RELEASING.md).
+- `line-capture` and `line-background` are not in the release; build them from source.

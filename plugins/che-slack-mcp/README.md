@@ -29,7 +29,29 @@ The server binary `CheSlackMCP` 0.11.0 ships with the che-msg release v0.11.0; t
 
 ## Get slack-all
 
-`slack-all` is built from source; the plugin does not download it, and for now no release carries it ([#112](https://github.com/PsychQuant/che-msg/issues/112)). You need macOS 15 or later and Swift 6.2.3 or later (Xcode 26, or its Command Line Tools).
+`slack-all` is a command-line tool that the plugin neither installs nor updates. The che-msg releases carry it from v0.12.0 on ([#112](https://github.com/PsychQuant/che-msg/issues/112)). It needs macOS 15 or later. Download it and check it:
+
+```bash
+mkdir -p ~/bin
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.12.0/slack-all -o ~/bin/slack-all.new
+curl -fL https://github.com/PsychQuant/che-msg/releases/download/v0.12.0/slack-all.sha256   # must equal the next line
+shasum -a 256 ~/bin/slack-all.new
+```
+
+If the two values differ, delete `~/bin/slack-all.new` and download it again. Only when they are equal, put it in place:
+
+```bash
+chmod +x ~/bin/slack-all.new && mv ~/bin/slack-all.new ~/bin/slack-all
+~/bin/slack-all --help
+```
+
+The commands below are written as `slack-all`; if `~/bin` is not on your `PATH`, write `~/bin/slack-all`.
+
+**To update it**, do the same with the version you want in both addresses; `slack-all --version` prints the one you have. An update of the plugin changes only `CheSlackMCP`. The workspaces you imported are in the Keychain and stay.
+
+### Build it from source instead
+
+You need macOS 15 or later and Swift 6.2.3 or later (Xcode 26, or its Command Line Tools).
 
 ```bash
 git clone https://github.com/PsychQuant/che-msg.git ~/Developer/che-msg
@@ -200,7 +222,7 @@ It then starts the binary with nothing added to its environment. It does not rea
 The wrapper stops before starting the server only when there is no binary at all, or when the plugin's own files are incomplete. It answers Claude Code with the reason and writes it to stderr:
 
 - **"… is not installed yet: it is downloading in the background"**: reconnect with `/mcp` in a minute.
-- **"… could not be installed: …"**: the message says why, for example no network, no such release asset, a file that does not match its sha256, or a `~/bin` you cannot write to. If a download was started, the log `~/bin/.che-slack-mcp-download/CheSlackMCP.log` has the details. Reconnect with `/mcp` to try again, install the binary by hand (below), or build it as in [Get slack-all](#get-slack-all).
+- **"… could not be installed: …"**: the message says why, for example no network, no such release asset, a file that does not match its sha256, or a `~/bin` you cannot write to. If a download was started, the log `~/bin/.che-slack-mcp-download/CheSlackMCP.log` has the details. Reconnect with `/mcp` to try again, install the binary by hand (below), or build it as in [Build it from source instead](#build-it-from-source-instead).
 - **"The che-slack-mcp plugin is incomplete"**: reinstall the plugin.
 
 When a binary is already there, it starts even if a new version could not be downloaded, and Claude Code is not told. The reason a download failed is in the log above. A download that is refused before it begins writes no log: with no sha256 for its version, a `~/bin` you cannot write to, or a `~/bin/.che-slack-mcp-download` that is not a private directory of yours, the reason is only in the server's MCP log, as the `Server stderr:` entry described next.
@@ -230,7 +252,7 @@ Moving the file into place leaves a session that is running the old binary undis
 
 ## Version
 
-Plugin version 0.2.0. Pins `CheSlackMCP` 0.11.0, which ships with the che-msg release v0.11.0. See [CHANGELOG.md](CHANGELOG.md).
+Plugin version 0.3.0. Pins `CheSlackMCP` 0.11.0, which ships with the che-msg release v0.11.0. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Source
 

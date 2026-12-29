@@ -1,4 +1,4 @@
-# Release tooling for the che-telegram binaries (PsychQuant/che-msg#40).
+# Release tooling for the binaries of this repository (PsychQuant/che-msg#40).
 # Run from the repository root; RELEASING.md walks through a release.
 
 .PHONY: help check-build-versions check-pins check-versions check-sha256 release-signed release-status sign-check test-release
@@ -10,7 +10,7 @@ help:
 	@echo "make check-versions  the same, and tag vX is still unused (locally and on origin)"
 	@echo "make sign-check      full build, signed, not notarized (.build/dist/vX-sign-only/)"
 	@echo "make release-signed  the release build: signed and notarized (.build/dist/vX/)"
-	@echo "make check-sha256    after the release build: the three wrappers pin the build's sha256"
+	@echo "make check-sha256    after the release build: the wrappers pin the build's sha256"
 	@echo "make release-status  which builds in .build/dist/ have no GitHub release yet (only reads)"
 	@echo "make test-release    the release-tooling tests (fake tools; nothing is signed)"
 
@@ -27,7 +27,7 @@ check-pins:
 check-versions:
 	./scripts/release/check-versions.sh
 
-# After the release build: the three wrappers' SHA256_PIN_VERSION / SHA256_PIN are
+# After the release build: every wrapper's SHA256_PIN_VERSION / SHA256_PIN are
 # set and equal .build/dist/vX/<Binary>.sha256 (PsychQuant/che-msg#50). No tag
 # check: it also runs after the release is created.
 check-sha256:

@@ -172,6 +172,10 @@ expect_fail "a skill pre-approves send_message" "FAIL \(f\)"
 # (g)
 P=$(fresh); perl -pi -e 's/Always Allow/Always-allow/g' "$P/README.md"
 expect_fail "README drops the Always Allow warning" "no longer mentions 'Always Allow'"
+P=$(fresh); perl -ni -e 'print unless m{/slack-all"? -o }' "$P/README.md"
+expect_fail "README drops the download of slack-all" "no longer gives the release download of slack-all$"
+P=$(fresh); perl -ni -e 'print unless m{/slack-all\.sha256}' "$P/README.md"
+expect_fail "README drops the sha256 of slack-all" "no longer gives the release download of slack-all.sha256"
 
 # (h)
 P=$(fresh); printf '\nSee /Users/someone/notes.\n' >> "$P/README.md"
