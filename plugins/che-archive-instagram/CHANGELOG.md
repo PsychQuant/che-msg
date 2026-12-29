@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-First version, 0.1.0. It has only been run on synthetic pages, not on the real Instagram page.
+## [0.1.0] - 2026-12-27
+
+The first version. It has only been run on synthetic pages, not on the real Instagram page.
 
 ### Added
 - `/archive-instagram` saves one Instagram conversation that is open in Safari as one Markdown file ([#129](https://github.com/PsychQuant/che-msg/issues/129)). Only the user can start it, and it has the user confirm the other person before it reads a message. It reads from the start of the conversation to its end in overlapping steps, with a random wait after each, and sends nothing. Every request names the confirmed person, and the page script answers nothing about the messages when the title bar shows another one.
