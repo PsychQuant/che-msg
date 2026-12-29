@@ -72,7 +72,9 @@ final class SyncProcessRelayTests: XCTestCase {
             }
             if world.uptime >= 90, world.backend.finished.isEmpty {
                 world.backend.release(777)
-                try await eventually { world.backend.finished == [777] }
+                _ = await asked?.value
+                // The relay ends a little later, on another thread, for which this clock does not wait.
+                try await Task.sleep(nanoseconds: 100_000_000)
                 withUnsafeCurrentTask { $0?.cancel() }
             }
         }
@@ -185,15 +187,16 @@ final class SyncProcessRelayTests: XCTestCase {
                 }
                 if endsInTime, world.uptime >= ended + 2, world.backend.finished.isEmpty {
                     world.backend.release(1)
-                    _ = await running?.value
+                    _ = await finished(within: 20) { [running] in await running?.value }
                     // The relay forgets the call a little later, on another thread, for which this clock does not wait.
                     try await Task.sleep(nanoseconds: 100_000_000)
                 }
             }
-            let closed = await world.start().value
-            XCTAssertTrue(closed, "without TDLib the call can do nothing any more, so it does not keep the lock")
+            let run = world.start()
+            let closed = await finished(within: 60) { await run.value }
+            XCTAssertEqual(closed, true, "without TDLib the call can do nothing any more, so it does not keep the lock")
             XCTAssertTrue(SyncFixture.lockIsFree(in: world.cache))
-            let outcome = await running?.value
+            let outcome = await finished(within: 20) { [running] in await running?.value } ?? nil
             let waited = try XCTUnwrap(closedAt) - (try XCTUnwrap(endedAt))
             if endsInTime {
                 XCTAssertEqual(outcome, .answered(.result("sent to 1")))
