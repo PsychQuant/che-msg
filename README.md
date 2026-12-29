@@ -12,18 +12,12 @@ This repository is also the `che-msg` Claude Code plugin marketplace:
 claude plugin marketplace add PsychQuant/che-msg
 claude plugin install che-telegram-mcp@che-msg    # both Telegram servers; binaries download on first use
 claude plugin install che-slack-mcp@che-msg       # Slack as you, in every workspace you import
+claude plugin install che-line-mcp@che-msg        # LINE on this Mac: saved chats, and a chat open in LINE; the binary downloads on first use
 claude plugin install che-archive-lines@che-msg   # LINE macOS "Save chat" automation
 claude plugin install che-archive-instagram@che-msg   # one Instagram conversation in Safari, saved as Markdown
 ```
 
-[che-line-mcp](plugins/che-line-mcp/) 已登記在本機市集。這份開發版需先建置，尚未發佈至遠端市集。可從專案根目錄啟動。
-
-```sh
-(cd che-line-mcp && swift build -c release --disable-automatic-resolution)
-claude --plugin-dir ./plugins/che-line-mcp
-```
-
-See [plugins/che-telegram-mcp](plugins/che-telegram-mcp/), [plugins/che-slack-mcp](plugins/che-slack-mcp/), [plugins/che-archive-lines](plugins/che-archive-lines/) and [plugins/che-archive-instagram](plugins/che-archive-instagram/). che-archive-instagram is not an MCP server: it is a skill with a tool built from source, and it has only been run on synthetic pages, not on the real Instagram page. che-slack-mcp needs the `slack-all` CLI, built from source, to import workspaces; its README explains how and what the risks are. che-telegram-mcp and che-archive-lines were published from psychquant-claude-plugins until che-telegram-mcp 1.4.1 and che-archive-lines 1.1.0; their READMEs give the switch-over steps.
+See [plugins/che-telegram-mcp](plugins/che-telegram-mcp/), [plugins/che-slack-mcp](plugins/che-slack-mcp/), [plugins/che-line-mcp](plugins/che-line-mcp/), [plugins/che-archive-lines](plugins/che-archive-lines/) and [plugins/che-archive-instagram](plugins/che-archive-instagram/). che-archive-instagram is not an MCP server: it is a skill with a tool built from source, and it has only been run on synthetic pages, not on the real Instagram page. che-slack-mcp needs the `slack-all` CLI to import workspaces, which the plugin does not install: download it from the release (v0.12.0 or later) or build it from source; its README explains how and what the risks are. che-line-mcp needs macOS 15 or later, and a permission you give once for the tools that read LINE's windows; its README (in Traditional Chinese) explains how. che-telegram-mcp and che-archive-lines were published from psychquant-claude-plugins until che-telegram-mcp 1.4.1 and che-archive-lines 1.1.0; their READMEs give the switch-over steps.
 
 ## MCP Servers
 

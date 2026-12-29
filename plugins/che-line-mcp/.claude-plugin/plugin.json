@@ -1,6 +1,6 @@
 {
   "name": "che-line-mcp",
-  "version": "0.6.0-dev",
+  "version": "0.7.0",
   "description": "LINE macOS 背景擷取與五項本機查詢。可指定已打開的聊天室，不會自行切換。只處理已載入的訊息，不操作儲存視窗。",
   "author": {
     "name": "Che Cheng"

@@ -19,7 +19,7 @@
 | [Slack](https://github.com/PsychQuant/che-msg/blob/9c94c40ba02bca278ff623c55671d53117c4cea8/che-slack-mcp/Sources/CheSlackMCPCore/SlackToolHandler.swift) | 主分支基準 9 | 較早的 3568a07 工作分支沒有 Slack 套件。多工作區時一般操作要指定 `workspace`。歷史訊息和討論串回覆分開讀取。 |
 | [LINE](../che-line-mcp/Sources/CheLineMCPCore/LineService.swift) | 預設 1，匯出 7，唯讀匯出或背景查詢各 5 | 預設只提供 `get_local_status`。`--native` 驗證通過才會再開放 5 項查詢。`--exports` 另有 `search_chat_list` 與 `download_chat_history`。指定來源時或加 `--read-only` 時不提供這兩項。 |
 
-比較使用的舊工作分支基準為 `3568a07`，主分支基準為本機 `origin/main` 的 [`9c94c40`](https://github.com/PsychQuant/che-msg/tree/9c94c40ba02bca278ff623c55671d53117c4cea8)，LINE 為工作區 `0.6.0-dev`。CSV 採兩個版本的聯集，同一服務的同名工具只列一次。使用前以目標連線的 `tools/list` 為準。
+比較使用的舊工作分支基準為 `3568a07`，主分支基準為本機 `origin/main` 的 [`9c94c40`](https://github.com/PsychQuant/che-msg/tree/9c94c40ba02bca278ff623c55671d53117c4cea8)，LINE 為工作區 `0.6.0-dev`（第一個發行版是 `0.12.0`）。CSV 採兩個版本的聯集，同一服務的同名工具只列一次。使用前以目標連線的 `tools/list` 為準。
 
 ### 哪些名稱值得統一
 

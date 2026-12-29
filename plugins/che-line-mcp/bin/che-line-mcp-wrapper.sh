@@ -1,30 +1,163 @@
 #!/bin/bash
-# Start the local release. Never fetch code, request permissions or open LINE.
-set -eu
-if [ "$#" -ne 0 ]; then
-    printf '%s\n' '此外掛固定以 --exports 啟動，不接受額外參數。' >&2
+# Wrapper for che-line-mcp (LINE on this Mac: saved chats, and the messages a
+# chat already open in LINE has loaded).
+#
+# It starts CheLineMCP with --exports. It never opens LINE and never asks for a
+# permission: `CheLineMCP --setup`, run in a terminal, does that (see the
+# plugin README).
+#
+# Which binary, in this order (PsychQuant/che-msg#207):
+# 1. CHE_LINE_MCP_BINARY, an absolute path. Nothing is downloaded then.
+# 2. server/CheLineMCP inside the plugin (the local package). Nothing is
+#    downloaded then.
+# 3. ~/bin/CheLineMCP, which this wrapper installs. ~/bin/.CheLineMCP.version
+#    records its version. When it is older than DESIRED_VERSION below, or its
+#    record is missing or not x.y.z, that release's asset is downloaded; a
+#    newer one is kept.
+# 4. A build in another place (see the loop below), used as it is.
+# 5. With none of these, the pinned release's asset is downloaded.
+# The download (lib/download.sh, the same file as che-telegram-mcp's) runs in
+# the background, never on the startup path; it is resumed when a transfer is
+# cut off; one runs at a time; and it is installed only if its sha256 matches
+# the pin.
+
+BINARY_NAME="CheLineMCP"
+GITHUB_REPO="PsychQuant/che-msg"
+INSTALL_DIR="$HOME/bin"
+INSTALLED_BINARY="$INSTALL_DIR/$BINARY_NAME"
+VERSION_FILE="$INSTALL_DIR/.${BINARY_NAME}.version"
+DESIRED_VERSION="0.12.0"
+# The sha256 of the v$DESIRED_VERSION release asset, and the version it was
+# taken from. A download is installed only if its sha256 equals SHA256_PIN; the
+# pin counts only while SHA256_PIN_VERSION equals DESIRED_VERSION. A release
+# sets all three after its build (RELEASING.md). With no pin that counts,
+# nothing is downloaded: the digest GitHub lists next to an asset would match a
+# replaced asset too.
+SHA256_PIN_VERSION=""
+SHA256_PIN=""
+# The pinned release only, never releases/latest: a pin could not match it.
+DOWNLOAD_URL="https://github.com/$GITHUB_REPO/releases/download/v$DESIRED_VERSION/$BINARY_NAME"
+
+if [[ $# -ne 0 ]]; then
+    echo "$BINARY_NAME: ERROR — this wrapper always starts the server with --exports and takes no arguments; run ~/bin/$BINARY_NAME itself for --setup or --check-accessibility" >&2
     exit 64
 fi
 
-plugin_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-repo_binary="$plugin_root/../../che-line-mcp/.build/release/CheLineMCP"
-packaged="$plugin_root/server/CheLineMCP"
-DESIRED_VERSION="0.6.0-dev"
-if [ -n "${CHE_LINE_MCP_BINARY:-}" ]; then
-    executable=$CHE_LINE_MCP_BINARY
-elif [ -x "$packaged" ]; then
-    executable=$packaged
-elif [ -f "$plugin_root/../../.claude-plugin/marketplace.json" ] && [ -x "$repo_binary" ]; then
-    executable=$repo_binary
-else
-    executable="${HOME:?}/.local/bin/CheLineMCP"
+# When the wrapper stops before starting the server, Claude Code shows only a
+# generic "-32000 Server error". So it writes the reason to stderr and answers
+# the pending initialize request with a JSON-RPC 2.0 error (#31; whether /mcp
+# shows it depends on the Claude Code build, #59). $1 MUST NOT contain double
+# quotes or backslashes (callers build it from fixed literals, version numbers
+# and download_failure's phrases), so the JSON needs no escaping.
+fail_startup() {
+    local message="$1"
+    REQUEST_ID=null
+    # A first message that is not an initialize request is answered (or, a
+    # notification, left unanswered) there, and the wrapper exits
+    # (lib/startup-error.sh, PsychQuant/che-msg#59).
+    declare -F read_first_request >/dev/null && read_first_request
+    # The URL is an argument: in the format its percent signs would be read as
+    # conversions.
+    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"%s","data":{%s}}}\n' "$REQUEST_ID" "$message" \
+        '"docsUrl":"https://github.com/PsychQuant/che-msg/blob/main/plugins/che-line-mcp/README.md#line-%E6%B2%92%E6%9C%89%E5%95%9F%E5%8B%95%E6%99%82"'
+    exit 1
+}
+
+# --- 1. and 2.: a binary the user or the package chose, started as it is ---
+# Before lib/ is read: neither needs it.
+PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)"
+startable() { [[ "$1" == /* && -f "$1" && -x "$1" ]]; }
+if [[ -n "${CHE_LINE_MCP_BINARY:-}" ]]; then
+    startable "$CHE_LINE_MCP_BINARY" && exec "$CHE_LINE_MCP_BINARY" --exports
+elif startable "$PLUGIN_ROOT/server/$BINARY_NAME"; then
+    exec "$PLUGIN_ROOT/server/$BINARY_NAME" --exports
 fi
-if [[ "$executable" != /* || ! -f "$executable" || ! -x "$executable" ]]; then
-    printf '%s\n' '找不到 CheLineMCP。請在 che-line-mcp 目錄執行 swift build -c release，或以 CHE_LINE_MCP_BINARY 指定執行檔的絕對路徑。' >&2
-    exit 69
+
+# lib/startup-error.sh reads the client's first request for fail_startup;
+# lib/download.sh downloads and installs the binary. Both are byte-identical
+# copies of che-telegram-mcp's.
+DOWNLOAD_PLUGIN="che-line-mcp"   # names lib/download.sh's files, messages and wait variable
+if [[ -z "$PLUGIN_ROOT" ]] || ! source "$PLUGIN_ROOT/lib/startup-error.sh" || ! source "$PLUGIN_ROOT/lib/download.sh"; then
+    echo "$BINARY_NAME: ERROR — the plugin's lib/ files cannot be read; reinstall the che-line-mcp plugin" >&2
+    fail_startup "The che-line-mcp plugin is incomplete: its lib/startup-error.sh or lib/download.sh cannot be read. Reinstall the plugin, then reconnect with /mcp."
 fi
-if [ "$("$executable" --version)" != "che-line-mcp $DESIRED_VERSION" ]; then
-    printf 'CheLineMCP 版本不符。請使用 %s。\n' "$DESIRED_VERSION" >&2
-    exit 69
+
+# Another binary is not started in its place: the user asked for this one.
+if [[ -n "${CHE_LINE_MCP_BINARY:-}" ]]; then
+    echo "$BINARY_NAME: ERROR — CHE_LINE_MCP_BINARY is not the absolute path of an executable file: $CHE_LINE_MCP_BINARY" >&2
+    fail_startup "CHE_LINE_MCP_BINARY is not the absolute path of an executable file, so nothing was started. Correct or remove it, then restart Claude Code."
 fi
-exec "$executable" --exports
+
+# --- 3. and 4.: the copy this wrapper installs, then builds in other places ---
+# The build of the repository this plugin lies in counts only when that is the
+# che-msg repository, not when the plugin runs from Claude Code's cache.
+LOCATIONS=("$INSTALLED_BINARY")
+[[ -f "$PLUGIN_ROOT/../../.claude-plugin/marketplace.json" ]] &&
+    LOCATIONS+=("$PLUGIN_ROOT/../../che-line-mcp/.build/release/$BINARY_NAME")
+LOCATIONS+=("/usr/local/bin/$BINARY_NAME" "$HOME/.local/bin/$BINARY_NAME" "$HOME/Developer/che-msg/che-line-mcp/.build/release/$BINARY_NAME")
+BINARY=""
+for loc in "${LOCATIONS[@]}"; do
+    startable "$loc" && BINARY="$loc" && break
+done
+
+NEED_DOWNLOAD=false
+REASON=""
+INSTALLED_VERSION=$(read_version_record "$VERSION_FILE")
+
+if [[ -z "$BINARY" ]]; then
+    NEED_DOWNLOAD=true
+    REASON="binary not installed"
+elif [[ "$BINARY" == "$INSTALLED_BINARY" ]] && ! version_at_least "$INSTALLED_VERSION" "$DESIRED_VERSION"; then
+    # Only the copy in ~/bin is upgraded; other locations are left alone.
+    NEED_DOWNLOAD=true
+    if [[ "$INSTALLED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        REASON="plugin wants v${DESIRED_VERSION}, installed is v${INSTALLED_VERSION}"
+    else
+        REASON="plugin wants v${DESIRED_VERSION}, and the version record is missing or not x.y.z"
+    fi
+fi
+
+# An installed binary is started at once; the version downloaded is used from
+# the first start after it is installed. With none, the wrapper waits
+# FIRST_INSTALL_WAIT seconds for the download, then answers initialize with
+# what is happening; the download goes on.
+FIRST_INSTALL_WAIT=$(install_wait_seconds 3)   # CHE_LINE_MCP_INSTALL_WAIT overrides
+if $NEED_DOWNLOAD; then
+    DOWNLOAD_STARTED=true
+    download_start "$BINARY_NAME" "$DESIRED_VERSION" "$DOWNLOAD_URL" "$INSTALL_DIR" \
+        "$SHA256_PIN_VERSION" "$SHA256_PIN" || DOWNLOAD_STARTED=false
+    if $DOWNLOAD_STARTED; then
+        echo "$BINARY_NAME: $REASON — downloading v$DESIRED_VERSION from $GITHUB_REPO in the background (log: ~/bin/$DOWNLOAD_STAGE_NAME/$BINARY_NAME.log)" >&2
+    else
+        echo "$BINARY_NAME: $REASON — v$DESIRED_VERSION is not downloaded: $(download_failure "$DOWNLOAD_START_STATUS" "$DESIRED_VERSION")" >&2
+    fi
+    if [[ -n "$BINARY" ]]; then
+        if $DOWNLOAD_STARTED; then
+            echo "$BINARY_NAME: running the installed binary meanwhile; the first start after the download uses v$DESIRED_VERSION" >&2
+        else
+            echo "$BINARY_NAME: running the installed binary" >&2
+        fi
+    else
+        download_wait "$BINARY_NAME" "$DESIRED_VERSION" "$INSTALL_DIR" "$FIRST_INSTALL_WAIT"
+        case "$DOWNLOAD_STATE" in
+            installed)
+                BINARY="$INSTALLED_BINARY" ;;
+            running)
+                PROBLEM="it is downloading in the background$(download_progress "$BINARY_NAME" "$DESIRED_VERSION" "$INSTALL_DIR")"
+                echo "$BINARY_NAME: v$DESIRED_VERSION is not installed yet: $PROBLEM." >&2
+                fail_startup "CheLineMCP v$DESIRED_VERSION is not installed yet: $PROBLEM. Reconnect with /mcp in a minute, once it has finished; the download goes on after this message and resumes if it is interrupted." ;;
+            *)
+                PROBLEM=$(download_failure "$DOWNLOAD_STATUS" "$DESIRED_VERSION")
+                echo "$BINARY_NAME: ERROR — v$DESIRED_VERSION not installed: $PROBLEM." >&2
+                download_manual_hint "$BINARY_NAME" "$DESIRED_VERSION" "$DOWNLOAD_URL" "$SHA256_PIN_VERSION" "$SHA256_PIN"
+                echo "  Or build it from source:" >&2
+                echo "    git clone https://github.com/$GITHUB_REPO.git ~/Developer/che-msg" >&2
+                echo "    cd ~/Developer/che-msg/che-line-mcp && swift build -c release" >&2
+                fail_startup "CheLineMCP v$DESIRED_VERSION could not be installed: $PROBLEM. Reconnect with /mcp to try again, or install or build it by hand as the che-line-mcp README describes." ;;
+        esac
+    fi
+fi
+
+# The wrapper becomes the server; stdin, stdout and the environment pass
+# through unchanged.
+exec "$BINARY" --exports

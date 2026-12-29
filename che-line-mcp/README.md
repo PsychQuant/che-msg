@@ -1,10 +1,20 @@
 # che-line-mcp
 
-**0.6.0-dev 加入背景下載。** `download_chat_history` 讀取已經在 LINE 裡打開的聊天室，取得已載入的訊息。可用完整名稱指定是哪一個，不會自行切換。若有能唯一核對的舊檔，只新增後續訊息。僅保證畫面提供的片段，無法保證完整歷史。預設不加參數仍為 Path 0 診斷，這台 Mac 尚無法直接讀取原生對話。見[授權和使用方式](#從-mcp-下載聊天室)。
+**這個伺服器查詢本機的 LINE 聊天記錄，也能在背景擷取已打開的聊天室。** `download_chat_history` 讀取已經在 LINE 裡打開的聊天室，取得已載入的訊息。可用完整名稱指定是哪一個，不會自行切換。若有能唯一核對的舊檔，只新增後續訊息。僅保證畫面提供的片段，無法保證完整歷史。預設不加參數仍為 Path 0 診斷，這台 Mac 尚無法直接讀取原生對話。見[授權和使用方式](#從-mcp-下載聊天室)。
+
+## 取得執行檔
+
+需要 macOS 15 以上。
+
+- **在 Claude Code 使用**：安裝 [che-line-mcp 外掛](../plugins/che-line-mcp/README.md)。它會下載 `CheLineMCP` 到 `~/bin` 並核對 sha256，不需要建置。
+- **在其他 MCP 用戶端使用**：從 che-msg 的發行版取得 `CheLineMCP`，做法見外掛說明的[手動安裝](../plugins/che-line-mcp/README.md#手動安裝manual-install)。第一個提供它的發行版是 v0.12.0。
+- **自己建置**：照下一節的步驟。`line-capture` 和 `line-background` 不在發行版裡，只能自己建置。
+
+本文的 `.build/release/CheLineMCP` 是自己建置的執行檔。使用下載的執行檔時，換成 `~/bin/CheLineMCP`。
 
 ## 查詢已匯出的文字檔
 
-需要 macOS 15 以上與 Swift 6。編譯需包含 macOS 27.3 或更新版本的 SDK，以支援單一 App 授權。在專案根目錄建置三個獨立的執行檔。
+建置需要 Swift 6。編譯需包含 macOS 27.3 或更新版本的 SDK，以支援單一 App 授權。在專案根目錄建置三個獨立的執行檔。
 
 ```sh
 cd che-line-mcp
@@ -114,6 +124,8 @@ swift test --disable-automatic-resolution --filter 'SyncTests|InspectionTests|Me
 .build/release/CheLineMCP --setup
 .build/release/CheLineMCP --check-accessibility
 ```
+
+使用下載的執行檔時，執行 `~/bin/CheLineMCP --setup` 和 `~/bin/CheLineMCP --check-accessibility`。執行檔更新之後，權限是否還在，用 `--check-accessibility` 確認。
 
 `--setup` 主動要求權限，本機若仍未核准會顯示設定視窗。macOS 27.3 起只要求控制 LINE。若沒有系統提示，在「隱私權與安全性 → 覆蓋系統與 App 防護」按「＋」，從「最近要求」選執行工具的程式，按「選擇 App」並只選 LINE。參見 [Apple 的權限說明](https://support.apple.com/zh-tw/149699)。較舊的 macOS 請使用「輔助使用」。`--check-accessibility` 只檢查當下權限，`status` 為 `granted` 才表示核准。不同 MCP 主機的權限可能不同。
 
