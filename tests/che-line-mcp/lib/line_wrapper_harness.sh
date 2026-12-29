@@ -3,14 +3,16 @@
 # environment (env -i) (PsychQuant/che-msg#207). Sourced by the wrapper tests
 # in tests/che-line-mcp/. Modelled on tests/lib/slack_wrapper_harness.sh.
 #
-# The HOME holds, as each case needs, a fake CheLineMCP; fakes of `security`,
+# The HOME holds, as each case needs, a fake CheLineMCP; a fake `sw_vers` that
+# reports the macOS version in <home>/macos (26.0 without it); fakes of `security`,
 # `open` and `osascript` that record every call and fail; and the scriptable
 # fake curl (tests/lib/fake_curl.sh), which fails unless the test gives it an
 # asset to serve. Nothing reaches the network, the Keychain, LINE or the real
 # ~/bin.
 #
 # Only copies are run: the wrapper in the repository would find the build of
-# the checkout it lies in, and once its pin is set it could download.
+# the checkout it lies in, and once its pin is set it could download. A copy
+# looks in <plugin copy>/usr-local-bin instead of /usr/local/bin.
 #
 # wait_until, wait_no_fetch, hold_lock, install_fake_curl and serve_asset come
 # from the che-telegram-mcp tests' harness; the wrappers it names are not run.
@@ -51,13 +53,17 @@ line_scratch() {
     trap 'pkill -KILL -f -- "$SCRATCH" 2>/dev/null; rm -rf "${SCRATCH:?}"' EXIT
 }
 
-# line_binary <path> [text]: a CheLineMCP stand-in. Started, it records its
-# arguments, its own sha256 and the first stdin line, and exits 0. <text> goes
-# into a comment, so that two stand-ins differ.
+# line_binary <path> [text] [version line]: a CheLineMCP stand-in. For --version
+# it prints the version line (without one: the pinned version's; "hang": it
+# prints nothing and stays). Started otherwise, it records its arguments, its
+# own sha256 and the first stdin line, and exits 0. <text> goes into a comment,
+# so that two stand-ins differ.
 line_binary() {
+    local answer="echo '${3-che-line-mcp $LINE_DESIRED}'"
+    [ "${3-}" = hang ] && answer="exec sleep 60"
     mkdir -p "$(dirname "$1")"
-    cat > "$1" <<'EOS'
-#!/bin/bash
+    printf '#!/bin/bash\nif [ "${1:-}" = --version ]; then cat > "$HOME/probe.stdin"; %s; exit 0; fi\n' "$answer" > "$1"
+    cat >> "$1" <<'EOS'
 printf '%s\n' "$@" > "$HOME/binary.args"
 shasum -a 256 < "$0" | cut -d' ' -f1 >> "$HOME/started"
 if IFS= read -r -t 2 line; then printf '%s\n' "$line" > "$HOME/stdin.txt"; fi
@@ -80,6 +86,8 @@ line_home() {
         printf '#!/bin/bash\necho "%s $*" >> "$HOME/forbidden.calls"\nexit 44\n' "$tool" > "$1/fakebin/$tool"
         chmod +x "$1/fakebin/$tool"
     done
+    printf '#!/bin/bash\n[ "$*" = -productVersion ] || exit 1\ncat "$HOME/macos" 2>/dev/null || echo 26.0\n' > "$1/fakebin/sw_vers"
+    chmod +x "$1/fakebin/sw_vers"
     install_fake_curl "$1"
 }
 
@@ -95,6 +103,8 @@ line_copy() {
     perl -pi -e "s/^SHA256_PIN_VERSION=\".*\"\$/SHA256_PIN_VERSION=\"${2:-}\"/; s/^SHA256_PIN=\".*\"\$/SHA256_PIN=\"${3:-}\"/" "$copy"
     grep -qx "SHA256_PIN_VERSION=\"${2:-}\"" "$copy" && grep -qx "SHA256_PIN=\"${3:-}\"" "$copy" ||
         echo "line_copy: the wrapper has no SHA256_PIN_VERSION / SHA256_PIN line to set" >&2
+    PLACE="$1/usr-local-bin/" perl -pi -e 's{"/usr/local/bin/(?=\$BINARY_NAME")}{"$ENV{PLACE}}' "$copy"
+    grep -qF "\"$1/usr-local-bin/\$BINARY_NAME\"" "$copy" || echo "line_copy: the wrapper does not look in /usr/local/bin" >&2
     echo "$copy"
 }
 

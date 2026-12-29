@@ -2,9 +2,10 @@
 # When the che-line-mcp wrapper downloads the binary (PsychQuant/che-msg#207).
 #
 # It pins DESIRED_VERSION and reads the installed version from
-# ~/bin/.CheLineMCP.version. It downloads only when no binary is found, or when
-# the record of the one in ~/bin is older, missing or not x.y.z, so a session
-# that still runs an older plugin does not put its version back.
+# ~/bin/.CheLineMCP.version. It downloads only when no binary is found, when
+# the record of the one in ~/bin is older, missing or not x.y.z, or when the
+# build found in another place reports such a version for --version; so a
+# session that still runs an older plugin does not put its version back.
 # version_at_least and read_version_record themselves are tested in
 # tests/che-telegram-mcp/test-wrapper-version-decision.sh.
 #
@@ -73,6 +74,54 @@ initialize 2 > "$H/in"
 line_run "$H" "$COPY" ""; RC=$?
 wait_no_fetch "$H" || fail "the download is still running"
 check_replaced "the version record is missing or not x.y.z"
+
+# outside <name> <version line> <wrapper>: a HOME whose only binary is in
+# ~/.local/bin, and one start that has ended, download included; sets H, RC, T.
+outside() {
+    H="$SCRATCH/outside-$1"; line_home "$H" none; serve_asset "$H" "$ASSET"
+    line_binary "$H/.local/bin/CheLineMCP" "a build" "$2"; cp "$H/.local/bin/CheLineMCP" "$H/build.before"
+    initialize 6 > "$H/in"; T=$(now)
+    line_run "$H" "$3" ""; RC=$?; T=$(since "$T")
+    wait_no_fetch "$H" || fail "the download is still running"
+    check_status 0 "$RC" "$H"
+    check_started "$H" "$(sha "$H/build.before")"
+    if cmp -s "$H/.local/bin/CheLineMCP" "$H/build.before"; then pass "the build is unchanged"; else fail "the build was changed"; fi
+    if [ ! -s "$H/probe.stdin" ]; then pass "--version got none of the client's stdin"; else fail "--version read the client's stdin"; fi
+}
+# spectra-scenario: line-plugin-install / A build outside ~/bin is older than the pin / 0.6.0-dev in ~/.local/bin, and four more answers
+test_case "an older build outside ~/bin is started, and the pinned version is installed for the next start"
+for answer in "che-line-mcp 0.6.0-dev" "che-line-mcp 0.0.1" "" "$NEWER" hang; do
+    echo " ('$answer')"
+    outside "old-$(printf '%s' "$answer" | tr -c 'a-z0-9' _)" "$answer" "$COPY"
+    if within "$T" 6; then pass "started after ${T} s"; else fail "started only after ${T} s"; fi
+    check_stderr "$H" "plugin wants v$LINE_DESIRED"
+    check_stderr "$H" "$H/.local/bin/CheLineMCP"
+    check_pinned_only "$H"
+    check_installed "$H" "$ASSET"
+    check_clean "$H"
+    rm -f "$H/started" "$H/curl.calls"
+    line_run "$H" "$COPY" ""; RC=$?
+    check_status 0 "$RC" "$H"
+    check_started "$H" "$(sha "$ASSET")"
+    check_quiet "$H"
+done
+
+# spectra-scenario: line-plugin-install / A build outside ~/bin is as new as the pin / the pinned version and a newer one
+test_case "a build outside ~/bin of the pinned or a newer version is left as it is"
+for version in "$LINE_DESIRED" "$NEWER"; do
+    echo " ($version)"
+    outside "new-$version" "che-line-mcp $version" "$COPY"
+    check_quiet "$H"
+    check_no_network "$H"
+    check_nothing_installed "$H"
+done
+
+# spectra-scenario: line-plugin-install / A build outside ~/bin is older and there is no pin / 0.6.0-dev without a pin
+test_case "an older build outside ~/bin without a pin: only a message"
+outside nopin "che-line-mcp 0.6.0-dev" "$(line_copy "$SCRATCH/plugin-nopin")"
+check_stderr "$H" "has no sha256 for v$LINE_DESIRED"
+check_no_network "$H"
+check_nothing_installed "$H"
 
 test_case "a newer record without a binary installs the pinned version"
 H="$SCRATCH/record-only"; line_home "$H" none; serve_asset "$H" "$ASSET"

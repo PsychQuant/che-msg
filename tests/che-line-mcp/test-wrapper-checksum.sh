@@ -74,6 +74,8 @@ no_pin() {   # <case> <what> <pin version> <pin> <what the message says>
     check_no_network "$H"
 }
 no_pin nopin "no pin" "" "" "has no sha256 for v$LINE_DESIRED"
+check_stderr "$H" "curl -fL -C - $LINE_ASSET_URL -o ~/bin/CheLineMCP.new"
+check_stderr "$H" "compare with the sha256 shown for CheLineMCP on the v$LINE_DESIRED release page"
 no_pin otherpin "a pin for another version" 0.0.1 "$GOOD" "has no sha256 for v$LINE_DESIRED"
 no_pin shortpin "a pin of 63 digits" "$LINE_DESIRED" "${GOOD:1}" "is malformed"
 
@@ -93,6 +95,9 @@ line_run "$H" "$(line_copy "$SCRATCH/missing-plugin" "$LINE_DESIRED" "$GOOD")" "
 check_status 1 "$RC" "$H"
 check_error "$H" 6
 check_reason "$H" "HTTP 404"
+# The install commands on stderr, with the pinned sha256 in the comparison.
+check_stderr "$H" "curl -fL -C - $LINE_ASSET_URL -o ~/bin/CheLineMCP.new"
+check_stderr "$H" "= $GOOD ] && chmod +x ~/bin/CheLineMCP.new && mv ~/bin/CheLineMCP.new ~/bin/CheLineMCP && echo $LINE_DESIRED > ~/bin/.CheLineMCP.version"
 check_nothing_installed "$H"
 check_pinned_only "$H"
 

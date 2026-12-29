@@ -14,8 +14,13 @@
 #    records its version. When it is older than DESIRED_VERSION below, or its
 #    record is missing or not x.y.z, that release's asset is downloaded; a
 #    newer one is kept.
-# 4. A build in another place (see the loop below), used as it is.
+# 4. A build in another place (see the loop below), never replaced. When it is
+#    older than DESIRED_VERSION by what it reports for --version, the pinned
+#    release's asset is downloaded into ~/bin, which comes first at the next
+#    start.
 # 5. With none of these, the pinned release's asset is downloaded.
+# On macOS 14 or earlier nothing is started or downloaded: no CheLineMCP runs
+# there.
 # The download (lib/download.sh, the same file as che-telegram-mcp's) runs in
 # the background, never on the startup path; it is resumed when a transfer is
 # cut off; one runs at a time; and it is installed only if its sha256 matches
@@ -63,9 +68,20 @@ fail_startup() {
     exit 1
 }
 
+PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)"
+
+# Every CheLineMCP, a build of one's own included, needs macOS 15
+# (che-line-mcp/Package.swift). A version that cannot be read stops nothing.
+OS_MAJOR=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
+if [[ "$OS_MAJOR" =~ ^[0-9]+$ ]] && (( OS_MAJOR < 15 )); then
+    PROBLEM="$BINARY_NAME needs macOS 15 or later, and this Mac has macOS $OS_MAJOR"
+    echo "$BINARY_NAME: ERROR — $PROBLEM; nothing was started or downloaded" >&2
+    source "$PLUGIN_ROOT/lib/startup-error.sh" 2>/dev/null   # without it the answer's id is null
+    fail_startup "$PROBLEM, so nothing was started or downloaded. Update macOS, or remove the che-line-mcp plugin."
+fi
+
 # --- 1. and 2.: a binary the user or the package chose, started as it is ---
 # Before lib/ is read: neither needs it.
-PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd -P)"
 startable() { [[ "$1" == /* && -f "$1" && -x "$1" ]]; }
 if [[ -n "${CHE_LINE_MCP_BINARY:-}" ]]; then
     startable "$CHE_LINE_MCP_BINARY" && exec "$CHE_LINE_MCP_BINARY" --exports
@@ -100,8 +116,27 @@ for loc in "${LOCATIONS[@]}"; do
     startable "$loc" && BINARY="$loc" && break
 done
 
+# probe_version <binary>: the x.y.z the binary reports for --version, or
+# nothing: also when it reports another form (0.6.0-dev) or takes longer than
+# 3 seconds. It gets no stdin, so the client's first request stays unread.
+probe_version() {
+    local out pid
+    out=$(mktemp "${TMPDIR:-/tmp}/che-line-mcp-version-XXXXXX") || return 0
+    "$1" --version </dev/null >"$out" 2>/dev/null &
+    pid=$!
+    for _ in $(seq 1 30); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    kill -KILL "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    sed -n 's/^che-line-mcp \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' "$out" | head -1
+    rm -f "$out"
+}
+
 NEED_DOWNLOAD=false
 REASON=""
+RUNNING="the installed binary"
 INSTALLED_VERSION=$(read_version_record "$VERSION_FILE")
 
 if [[ -z "$BINARY" ]]; then
@@ -115,6 +150,27 @@ elif [[ "$BINARY" == "$INSTALLED_BINARY" ]] && ! version_at_least "$INSTALLED_VE
     else
         REASON="plugin wants v${DESIRED_VERSION}, and the version record is missing or not x.y.z"
     fi
+elif [[ "$BINARY" != "$INSTALLED_BINARY" ]]; then
+    # A build in another place has no record, so it is asked. It stays where
+    # it is; the version downloaded goes into ~/bin.
+    BUILD_VERSION=$(probe_version "$BINARY")
+    if ! version_at_least "$BUILD_VERSION" "$DESIRED_VERSION"; then
+        NEED_DOWNLOAD=true
+        RUNNING="$BINARY"
+        REASON="plugin wants v${DESIRED_VERSION}, and $BINARY reports ${BUILD_VERSION:+v}${BUILD_VERSION:-no x.y.z version}"
+    fi
+fi
+
+# A directory in the binary's place is executable to a test -x, so the download
+# would take it for an installed binary. It is not this wrapper's to remove.
+if $NEED_DOWNLOAD && [[ -e "$INSTALLED_BINARY" && ! -f "$INSTALLED_BINARY" ]]; then
+    PROBLEM="~/bin/$BINARY_NAME is not a file (a directory, for example), so v$DESIRED_VERSION cannot be installed there"
+    if [[ -z "$BINARY" ]]; then
+        echo "$BINARY_NAME: ERROR — $PROBLEM; move it away and reconnect" >&2
+        fail_startup "$PROBLEM. Move it away, then reconnect with /mcp."
+    fi
+    echo "$BINARY_NAME: $REASON — nothing is downloaded: $PROBLEM; running $RUNNING" >&2
+    NEED_DOWNLOAD=false
 fi
 
 # An installed binary is started at once; the version downloaded is used from
@@ -133,9 +189,9 @@ if $NEED_DOWNLOAD; then
     fi
     if [[ -n "$BINARY" ]]; then
         if $DOWNLOAD_STARTED; then
-            echo "$BINARY_NAME: running the installed binary meanwhile; the first start after the download uses v$DESIRED_VERSION" >&2
+            echo "$BINARY_NAME: running $RUNNING meanwhile; the first start after the download uses v$DESIRED_VERSION" >&2
         else
-            echo "$BINARY_NAME: running the installed binary" >&2
+            echo "$BINARY_NAME: running $RUNNING" >&2
         fi
     else
         download_wait "$BINARY_NAME" "$DESIRED_VERSION" "$INSTALL_DIR" "$FIRST_INSTALL_WAIT"
