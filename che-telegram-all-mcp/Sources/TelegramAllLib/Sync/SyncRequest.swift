@@ -140,13 +140,13 @@ public enum SyncAnswer: Codable, Equatable, Sendable {
 }
 
 /// JSON escapes every newline in a string, so the one at the end is the only one.
-private func jsonLine<Fields: Encodable>(_ fields: Fields) throws -> Data {
+func jsonLine<Fields: Encodable>(_ fields: Fields) throws -> Data {
     let encoder = JSONEncoder()
     encoder.keyEncodingStrategy = .convertToSnakeCase
     return try encoder.encode(fields) + Data("\n".utf8)
 }
 
-private func decoded<Fields: Decodable>(_ type: Fields.Type, from line: Data) throws -> Fields {
+func decoded<Fields: Decodable>(_ type: Fields.Type, from line: Data) throws -> Fields {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     return try decoder.decode(type, from: line)
