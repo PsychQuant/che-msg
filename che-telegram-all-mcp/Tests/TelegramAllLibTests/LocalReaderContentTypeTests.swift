@@ -158,6 +158,7 @@ final class LocalReaderContentTypeTests: XCTestCase {
     }
 
     // spec-example: telegram-chat-archive / cached audio counts as pending media
+    // spectra-scenario: telegram-chat-archive / Audio archived from the local cache / cached audio counts as pending media
     func testCachedAudioCountsAsPendingMedia() async throws {
         let source = LocalCacheHistorySource(reader: try reader(id: 30, contentType: 2))
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("local-audio-archive-\(UUID().uuidString)")

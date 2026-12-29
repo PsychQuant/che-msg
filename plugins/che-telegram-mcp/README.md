@@ -290,6 +290,8 @@ Without this file the skill shows the template and does nothing else. `output_di
 
 The bookmark of each chat (the newest archived message id) is kept in `.claude/.telegram/state/archives/<slug>/index.json`. It moves forward only when the run read the whole new range from a synced TDLib and the end-of-run check passed: every day file the run wrote, and the day file holding its newest message (`newest_message_file`, which a re-run may not have rewritten), exists and belongs to that chat, and the latter holds the newest message's anchor. When the tool reports that the archive was written at another `utc_offset`, the skill adopts the recorded offset and tries once more. Otherwise it stays, and the next run fetches the same range again — the merge drops what is already there. The report says why a bookmark did not move: a Telegram rate limit (with the wait in seconds), TDLib not synced yet, or a failed check.
 
+While the resident sync process (`telegram-all sync run`, binaries after 0.11.0) holds TDLib, the skill archives as usual: that process does the work with its TDLib, so media are downloaded and the bookmark can advance ([#62](https://github.com/PsychQuant/che-msg/issues/62)). When it is not logged in or does not seem to run, the skill stops and says what to do. If it stops answering during a run, the skill archives no further chats and reports why.
+
 While another session holds TDLib the skill stops instead of archiving from TDLib's local cache: a cache run downloads no media, and its blocks have no sender names or captions. The link of a photo, a file or a voice message is written, and the file comes with a later run through TDLib. Ask for a cache archive explicitly if you want one anyway; those blocks are marked provisional (`<!-- provisional: local-cache -->` on the line after the anchor), and the next run through TDLib replaces them with the full ones and reports how many it upgraded ([#72](https://github.com/PsychQuant/che-msg/issues/72)). Nothing else that is already in a day file is rewritten. It also stops when `output_dir` sits in a git repository without being ignored, and when two `output_dir` values would share one index.
 
 Media that failed to download are retried on the next run, unless Telegram says the message no longer exists; the report counts those separately and drops them from the retry list ([#75](https://github.com/PsychQuant/che-msg/issues/75)). A day file the tool cannot merge into safely — a symbolic link, FIFO or directory named like a day, or a file with CRLF or CR line endings that a run has new messages for, or provisional blocks to upgrade in — stops that chat, and the report names the file ([#76](https://github.com/PsychQuant/che-msg/issues/76)). Media skipped by `max_media_mb` are listed with their size; fetch one later with `download_message_media` (`chat_id`, `message_id`, `output_dir`), which also works on its own to save any single message's media ([#17](https://github.com/PsychQuant/che-msg/issues/17)).
@@ -363,6 +365,7 @@ Several Claude Code sessions can enable `telegram-all` together. Each session st
 - A server opens TDLib only when a tool first needs it, and closes it again once no call has used it for the idle timeout, so another session can open it. The timeout is `CHE_TELEGRAM_ALL_IDLE_TIMEOUT` in seconds: 600 by default, `0` keeps TDLib open for the server's whole life.
 - While another session's server holds TDLib, `get_chats`, `search_chats`, `get_chat_history`, `search_messages` and `dump_chat_to_markdown` are answered from TDLib's local cache, and `archive_chat_to_markdown` archives from it without downloading media or advancing bookmarks (`bookmark_safe: false`). The result has a second part that starts with `source: local-cache`, names the process holding TDLib, counts the records that could not be decoded, and gives for each chat the date of its newest cached message. The cache holds only the messages TDLib has loaded, so newer messages can exist on Telegram.
 - `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members` return `{"type":"local_reader_unsupported",…}`. Sending, editing, `download_message_media`, `auth_*`, `logout` and every other tool return `{"type":"tdlib_in_use","lock_holder_pid":…}`: use the session that holds TDLib, or wait until it has been idle for its timeout.
+- With binaries after 0.11.0 a resident process, `telegram-all sync run`, can hold TDLib instead of a session ([#62](https://github.com/PsychQuant/che-msg/issues/62)). `archive_chat_to_markdown` and `download_message_media` are then run by that process, with the results they have when no other process holds TDLib, and `auth_status` answers from its state file. The other tools behave as above. See [Keeping the local cache current](#keeping-the-local-cache-current).
 
 To change the timeout, set the variable for the MCP server, for example in `~/.claude/settings.json`:
 
@@ -371,6 +374,33 @@ To change the timeout, set the variable for the MCP server, for example in `~/.c
 ```
 
 A value that is not a whole number of seconds (or is negative) falls back to 600 and prints one warning.
+
+### Keeping the local cache current
+
+The local cache is only as new as the last time a session had TDLib open. With the binaries after 0.11.0 you can let a small process keep it current all the time ([#62](https://github.com/PsychQuant/che-msg/issues/62)). It is part of `telegram-all`, the command-line tool, which the plugin does not install; download it from the release your binaries are from and check it:
+
+```bash
+X=$(cat ~/bin/.CheTelegramAllMCP.version)
+curl -fL -C - "https://github.com/PsychQuant/che-msg/releases/download/v$X/telegram-all" -o ~/bin/telegram-all.new
+curl -fL "https://github.com/PsychQuant/che-msg/releases/download/v$X/telegram-all.sha256"   # must equal the next line
+shasum -a 256 ~/bin/telegram-all.new
+```
+
+Only when the two values are equal, put it in place and install the process:
+
+```bash
+chmod +x ~/bin/telegram-all.new && mv ~/bin/telegram-all.new ~/bin/telegram-all
+~/bin/telegram-all sync install     # says what it does, then starts it now and at every login
+~/bin/telegram-all sync status      # is it installed, how is it doing, who holds TDLib
+~/bin/telegram-all sync uninstall   # ends it and removes it
+```
+
+- **Log in first**, with `/che-telegram-mcp:auth` in a session. `telegram-all auth-phone` and `auth-code` work too, but only in a shell that has `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` in its environment: these commands do not read the Keychain. The process never logs in, and `sync install` refuses while the login or the API credentials in the Keychain are missing. It also refuses while a session holds TDLib, because it then cannot tell: end that session, or wait until it is idle.
+- **What your sessions notice while it runs:** the read tools answer from the local cache, which is then current; archives and media downloads work as usual, because the process does them. **Sending and the other tools that need TDLib are refused**, with a message that names the process: end it with `sync uninstall`, use them, and run `sync install` again.
+- **What it stores:** a launchd property list without any credential, `~/Library/LaunchAgents/io.github.psychquant.che-telegram-all-mcp.sync.plist`; a log of its own state, `~/Library/Logs/che-telegram-all-mcp.sync.log`; and a state file and a socket in `~/.cache`. The messages stay in TDLib's own database, where they are without it. `sync uninstall` removes the property list and changes neither the database nor the login.
+- **After an update of the plugin's binaries**, download `telegram-all` of the same version again and run `sync install` once more: the sessions read the cache only when the process that writes it has a TDLib version they know.
+
+More about it: [the README of che-telegram-all-mcp](https://github.com/PsychQuant/che-msg/tree/main/che-telegram-all-mcp#a-resident-sync-process).
 
 ### When telegram-all does not start
 

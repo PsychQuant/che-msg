@@ -24,7 +24,7 @@ public struct ChatArchiver {
         }
     }
 
-    public struct Request {
+    public struct Request: Equatable, Sendable {
         public var chatId: Int64
         public var outputDir: URL
         public var afterMessageId: Int64?
@@ -251,6 +251,7 @@ public struct ChatArchiver {
                            into result: inout Result) async throws -> [[String: Any]]? {
         var retried = false
         while true {
+            try Task.checkCancellation()
             do {
                 return try await source.page(chatId: chatId, fromMessageId: fromMessageId, limit: pageSize)
             } catch {
@@ -326,6 +327,8 @@ public struct ChatArchiver {
         // download had not finished. Blocks from the local cache are written provisional, and a
         // TDLib run replaces them (#72).
         for (day, dayMessages) in byDay {
+            // A caller that has given up on the archive relies on it writing no further file (#62).
+            try Task.checkCancellation()
             let (added, upgraded) = try ArchiveDayFile.write(directory: chatDir, chatId: request.chatId, day: day,
                                                              utcOffset: request.utcOffset, messages: dayMessages,
                                                              provisional: sourceKind == .localCache)
@@ -335,13 +338,14 @@ public struct ChatArchiver {
             result.upgradedMessages += upgraded.count
             files.insert("\(request.chatId)/\(day).md")
         }
-        await ensureMedia(messages, chatDir: chatDir, maxBytes: request.maxMediaBytes, into: &result)
+        try await ensureMedia(messages, chatDir: chatDir, maxBytes: request.maxMediaBytes, into: &result)
     }
 
     /// Downloads (TDLib path) or counts as pending (local cache) the media of `messages`.
     private func ensureMedia(_ messages: [[String: Any]], chatDir: URL, maxBytes: Int64?,
-                             into result: inout Result) async {
+                             into result: inout Result) async throws {
         for message in messages {
+            try Task.checkCancellation()
             guard let media else {
                 // The local reader gives a message's type but no file info, so count by type.
                 if let type = message["type"] as? String, ArchiveDayFile.fileTypes.contains(type),
@@ -371,6 +375,7 @@ public struct ChatArchiver {
         var retried: [Int64] = []
         var gone: [Int64] = []
         for id in ids {
+            try Task.checkCancellation()
             let message: [String: Any]
             do {
                 message = try await media.message(chatId: request.chatId, messageId: id)

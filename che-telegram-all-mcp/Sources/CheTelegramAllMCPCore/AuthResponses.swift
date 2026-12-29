@@ -34,7 +34,7 @@ internal func authStatusResult(
     let nextStep = stalled
         ? stalledNextStep(updatingSeconds: sync.updatingSeconds)
         : authStatusNextStep(state: state, miss: lookup == nil ? nil : keychainMiss)
-    let payload: [String: Any] = [
+    return authStatusResult(payload: [
         "keychain_lookup": lookup ?? NSNull(),
         "state": state.rawValue,
         "next_step": nextStep ?? NSNull(),
@@ -42,7 +42,11 @@ internal func authStatusResult(
         "connection_state": sync.connectionState ?? NSNull(),
         "unsynced_seconds": sync.unsyncedSeconds,
         "sync_stalled": stalled,
-    ]
+    ])
+}
+
+/// The answer with these fields; `authStatusResult(syncProcess:now:)` uses it too.
+internal func authStatusResult(payload: [String: Any]) -> CallTool.Result {
     let data = (try? JSONOutput.data(payload))
         ?? Data(#"{"state":"unknown","next_step":null,"last_error":null,"connection_state":null,"unsynced_seconds":0,"sync_stalled":false,"keychain_lookup":null}"#.utf8)
     let json = String(data: data, encoding: .utf8) ?? ""
@@ -55,7 +59,7 @@ internal func authStatusResult(
 /// `next_step` when TDLib is authorized but has been updating without
 /// finishing for the stall threshold (#63). `logout` resets the local session
 /// and a new login needs a code, so the hint asks for the user first.
-private func stalledNextStep(updatingSeconds: Int) -> [String: Any] {
+internal func stalledNextStep(updatingSeconds: Int) -> [String: Any] {
     [
         "tool": "logout",
         "required_args": [String](),
@@ -86,7 +90,7 @@ private func keychainMissSentence(_ miss: KeychainMiss, credential: String) -> S
     }
 }
 
-private func authStatusNextStep(state: TDLibClient.AuthState, miss: KeychainMiss? = nil) -> [String: Any]? {
+internal func authStatusNextStep(state: TDLibClient.AuthState, miss: KeychainMiss? = nil) -> [String: Any]? {
     let account = SecurityCLICredentialSource.account, item = KeychainCredential.password.rawValue
     switch state {
     case .ready, .closed:

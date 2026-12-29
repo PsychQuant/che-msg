@@ -17,18 +17,25 @@ public enum TDLibCommandSession {
     /// the lock is kept until the process exits.
     public struct NotClosed: Error, Equatable {}
 
-    /// The line `telegram-all` prints when another process holds TDLib.
-    public static func heldMessage(holderPid: Int32?) -> String {
-        let holder = holderPid.map { "process \($0)" } ?? "another process (unknown holder)"
+    /// The line `telegram-all` prints when another process holds TDLib. `isSyncProcess` when that process is the
+    /// resident sync process, which does not release TDLib on its own (#62).
+    public static func heldMessage(holderPid: Int32?, isSyncProcess: Bool = false) -> String {
+        let holder: String
+        switch holderPid {
+        case let pid? where isSyncProcess: holder = "the sync process (PID \(pid))"
+        case let pid?: holder = "process \(pid)"
+        case nil: holder = "another process (unknown holder)"
+        }
         return "telegram-all: TDLib is in use by \(holder), so this command did not open it. "
-            + TDLibProcessLock.holderReleaseHint
+            + (isSyncProcess ? SyncHolder.releaseHint : TDLibProcessLock.holderReleaseHint)
     }
 
     /// Takes `lock`: nil when this process now holds it, otherwise the
     /// message naming the process that does.
     public static func acquire(_ lock: TDLibProcessLock) -> String? {
-        if case .heldBy(let pid) = lock.acquire() { return heldMessage(holderPid: pid) }
-        return nil
+        guard case .heldBy(let pid) = lock.acquire() else { return nil }
+        let isSyncProcess = SyncHolder(cacheDirectory: lock.cacheDirectory).state(ofHolder: pid) != nil
+        return heldMessage(holderPid: pid, isSyncProcess: isSyncProcess)
     }
 
     /// Takes `lock`, opens TDLib with `open`, and runs `body` with it. Then

@@ -127,4 +127,11 @@ final class ProcessExitTests: XCTestCase {
             XCTAssertFalse(failed.ranExitFunctions, "\(arguments)")
         }
     }
+
+    // spectra-scenario: telegram-all-cli / CLI reads environment variables for authentication / a command without the variables
+    func testACommandThatOpensTDLibNamesBothMissingVariables() throws {
+        let refused = try run("telegram-all", ["me"])
+        XCTAssertEqual(refused.status, 64)
+        XCTAssertTrue(refused.stderr.contains("TELEGRAM_API_ID") && refused.stderr.contains("TELEGRAM_API_HASH"), refused.stderr)
+    }
 }

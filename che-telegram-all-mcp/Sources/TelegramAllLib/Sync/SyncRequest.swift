@@ -1,0 +1,153 @@
+import Foundation
+
+/// The two things another process may ask the sync process to do with its TDLib (telegram-sync-process,
+/// PsychQuant/che-msg#62). A closed list with typed fields: nothing here names a tool, so nothing that sends or
+/// changes anything on Telegram can be asked for. On the socket each is one line of JSON.
+public enum SyncRequest: Equatable, Sendable {
+    /// `archive_chat_to_markdown`.
+    case archive(ChatArchiver.Request)
+    /// `download_message_media`.
+    case media(chatId: Int64, messageId: Int64, outputDir: URL)
+
+    /// Why a line is neither request. It never repeats what was sent.
+    struct Refusal: Error, Equatable {
+        let reason: String
+    }
+
+    private static let archiveKind = "archive"
+    private static let mediaKind = "media"
+
+    /// Reads a request and checks it under the rules the tools have for their parameters, although the server has
+    /// done so: other programs of the user can write to the socket too.
+    init(line: Data) throws {
+        func fields<Fields: Decodable>(_ type: Fields.Type) throws -> Fields {
+            guard let fields = try? decoded(type, from: line) else { throw Refusal(reason: "the request cannot be read") }
+            return fields
+        }
+        switch try fields(KindField.self).kind {
+        case Self.archiveKind: self = .archive(try fields(ArchiveFields.self).checked())
+        case Self.mediaKind: self = try fields(MediaFields.self).checked()
+        default: throw Refusal(reason: "the kind of the request is unknown")
+        }
+    }
+
+    func line() throws -> Data {
+        switch self {
+        case .archive(let request): return try jsonLine(ArchiveFields(request))
+        case .media(let chatId, let messageId, let outputDir):
+            return try jsonLine(MediaFields(chatId: chatId, messageId: messageId, outputDir: outputDir.path))
+        }
+    }
+
+    /// The rules for `output_dir` that depend on what is on the disk, asked again.
+    func checkOutputDirectory() throws {
+        switch self {
+        case .archive(let request): _ = try ArchiveParameters.outputDirectory(request.outputDir.path, chatId: request.chatId)
+        case .media(let chatId, _, let outputDir): _ = try ArchiveParameters.outputDirectory(outputDir.path, chatId: chatId)
+        }
+    }
+
+    /// Does what is asked for; the tool's own result.
+    func result(archiver: ChatArchiver, downloader: ArchiveMediaDownloading) async throws -> String {
+        switch self {
+        case .archive(let request):
+            return try await archiver.archive(request).manifestJSON()
+        case .media(let chatId, let messageId, let outputDir):
+            return try await ArchiveMedia.downloadOne(chatId: chatId, messageId: messageId, outputDir: outputDir,
+                                                      downloader: downloader)
+        }
+    }
+
+    private struct KindField: Decodable { let kind: String }
+
+    private struct ArchiveFields: Codable {
+        var kind = SyncRequest.archiveKind
+        let chatId: Int64
+        let outputDir: String
+        let afterMessageId: Int64?
+        /// Unix seconds.
+        let since: Double?
+        let utcOffset: String
+        let prefersRecordedOffset: Bool
+        let maxMediaBytes: Int64?
+        let retryMediaMessageIds: [Int64]?
+
+        init(_ request: ChatArchiver.Request) {
+            chatId = request.chatId
+            outputDir = request.outputDir.path
+            afterMessageId = request.afterMessageId
+            since = request.since?.timeIntervalSince1970
+            utcOffset = request.utcOffset
+            prefersRecordedOffset = request.prefersRecordedOffset
+            maxMediaBytes = request.maxMediaBytes
+            retryMediaMessageIds = request.retryMediaMessageIds
+        }
+
+        func checked() throws -> ChatArchiver.Request {
+            let directory = try ArchiveParameters.outputDirectory(outputDir, chatId: chatId)
+            try ArchiveParameters.notNegative(afterMessageId, "after_message_id")
+            _ = try ArchiveParameters.offsetSeconds(utcOffset)
+            try ArchiveParameters.notNegative(maxMediaBytes, "max_media_bytes")
+            for (index, id) in (retryMediaMessageIds ?? []).enumerated() where id <= 0 {
+                throw ArchiveParameters.notAMessageId("retry_media_message_ids", item: index)
+            }
+            return ChatArchiver.Request(chatId: chatId, outputDir: directory, afterMessageId: afterMessageId,
+                                        since: since.map(Date.init(timeIntervalSince1970:)), utcOffset: utcOffset,
+                                        maxMediaBytes: maxMediaBytes, retryMediaMessageIds: retryMediaMessageIds,
+                                        prefersRecordedOffset: prefersRecordedOffset)
+        }
+    }
+
+    private struct MediaFields: Codable {
+        var kind = SyncRequest.mediaKind
+        let chatId: Int64
+        let messageId: Int64
+        let outputDir: String
+
+        func checked() throws -> SyncRequest {
+            try ArchiveParameters.positive(messageId, "message_id")
+            return .media(chatId: chatId, messageId: messageId,
+                          outputDir: try ArchiveParameters.outputDirectory(outputDir, chatId: chatId))
+        }
+    }
+}
+
+/// What the sync process answers, one line of JSON.
+public enum SyncAnswer: Codable, Equatable, Sendable {
+    /// The tool's result.
+    case result(String)
+    /// The request ran, or broke a rule for its parameters, and this is the tool's error.
+    case failure(String)
+    /// The same for an error of TDLib, whose fields the tools show one by one.
+    case tdlibError(code: Int, message: String, hint: String?)
+    /// Nothing was done.
+    case refused(String)
+
+    init(error: Error) {
+        switch error {
+        case let refusal as SyncRequest.Refusal: self = .refused(refusal.reason)
+        case TDLibClient.TDError.tdlibError(let code, let message): self = .tdlibError(code: code, message: message, hint: nil)
+        case let unknown as TDLibClient.TDError:
+            guard case .unknownChat(_, let code, let message) = unknown else { fallthrough }
+            self = .tdlibError(code: code, message: message, hint: unknown.hint)
+        default: self = .failure(error.localizedDescription)
+        }
+    }
+
+    init(line: Data) throws { self = try decoded(Self.self, from: line) }
+
+    func line() throws -> Data { try jsonLine(self) }
+}
+
+/// JSON escapes every newline in a string, so the one at the end is the only one.
+private func jsonLine<Fields: Encodable>(_ fields: Fields) throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.keyEncodingStrategy = .convertToSnakeCase
+    return try encoder.encode(fields) + Data("\n".utf8)
+}
+
+private func decoded<Fields: Decodable>(_ type: Fields.Type, from line: Data) throws -> Fields {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    return try decoder.decode(type, from: line)
+}

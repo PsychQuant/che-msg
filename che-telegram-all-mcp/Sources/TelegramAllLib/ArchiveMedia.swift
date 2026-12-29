@@ -158,6 +158,7 @@ public enum ArchiveMedia {
         let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
         do {
             let downloaded = try await downloader.download(fileId: file.id)
+            try Task.checkCancellation()
             try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let target = directory.appendingPathComponent(fileName(type: type, name: file.name, downloadedPath: downloaded))
             try fm.copyItem(at: URL(fileURLWithPath: downloaded), to: temporary)
@@ -167,6 +168,8 @@ public enum ArchiveMedia {
             // assesses them when opened from Finder; set before the rename, which keeps it. A file
             // that cannot be marked is not saved (#75).
             try markQuarantined(temporary)
+            // A large copy takes a while; once the archive is cancelled nothing more may appear (#62).
+            try Task.checkCancellation()
             // A symbolic link where the file belongs is not a download (existingFile skips it);
             // remove the link itself, never what it points to.
             if (try? fm.attributesOfItem(atPath: target.path)[.type] as? FileAttributeType) == .typeSymbolicLink {

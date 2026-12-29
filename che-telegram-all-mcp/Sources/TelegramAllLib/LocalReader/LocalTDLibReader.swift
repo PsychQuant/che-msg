@@ -50,14 +50,23 @@ public struct LocalTDLibReader: Sendable {
 
     public let directory: String
 
-    public init(directory: String) {
+    private let syncProcess: @Sendable () -> SyncProcessState?
+
+    /// `syncProcess` answers the state of the sync process while it holds TDLib, otherwise nil (#62). Each
+    /// read asks again: the holder can change between two reads.
+    public init(directory: String, syncProcess: @escaping @Sendable () -> SyncProcessState? = { nil }) {
         self.directory = directory
+        self.syncProcess = syncProcess
+    }
+
+    func openCache() throws -> TDLibCacheDatabase {
+        try TDLibCacheDatabase(directory: directory, writer: syncProcess())
     }
 
     // MARK: - Chats
 
     public func getChats(limit: Int = 50) throws -> Result {
-        let cache = try TDLibCacheDatabase(directory: directory)
+        let cache = try openCache()
         let chats = Array(try cache.chats(mainListOnly: true).prefix(max(limit, 0)))
         return try chatResult(chats, in: cache, undecodableScanned: chats.filter { $0.type == .unknown }.count)
     }
@@ -65,7 +74,7 @@ public struct LocalTDLibReader: Sendable {
     /// Chats whose names match `query` (`ChatNameMatch`), among every chat the cache knows
     /// (archived ones included). A query that is empty or only whitespace lists the main list.
     public func searchChats(query: String, limit: Int = 20) throws -> Result {
-        let cache = try TDLibCacheDatabase(directory: directory)
+        let cache = try openCache()
         guard let match = ChatNameMatch(query: query) else {
             let chats = try cache.chats(mainListOnly: true)
             return try chatResult(Array(chats.prefix(max(limit, 0))), in: cache,
@@ -84,7 +93,7 @@ public struct LocalTDLibReader: Sendable {
     /// The chat with this id as an array of one, the form `searchChats` answers in; an empty array when the
     /// cache has no readable record of it (#100).
     public func getChat(chatId: Int64) throws -> Result {
-        let cache = try TDLibCacheDatabase(directory: directory)
+        let cache = try openCache()
         let chat = try cache.chat(id: chatId)
         let isKnown = chat.type != .unknown
         return try chatResult(isKnown ? [chat] : [], in: cache, undecodableScanned: isKnown ? 0 : 1)
@@ -115,7 +124,7 @@ public struct LocalTDLibReader: Sendable {
     /// many messages (at most 10,000) within the date range.
     public func getChatHistory(chatId: Int64, limit: Int = 50, fromMessageId: Int64 = 0, maxMessages: Int? = nil,
                                sinceDate: Date? = nil, untilDate: Date? = nil) throws -> Result {
-        let cache = try TDLibCacheDatabase(directory: directory)
+        let cache = try openCache()
         let messages = try history(in: cache, chatId: chatId, limit: limit, fromMessageId: fromMessageId,
                                    maxMessages: maxMessages, sinceDate: sinceDate, untilDate: untilDate)
         return try messageResult(messages, chatId: chatId, in: cache,
@@ -126,7 +135,7 @@ public struct LocalTDLibReader: Sendable {
     /// first. Messages that could not be decoded are counted, since they may
     /// contain the query.
     public func searchMessages(chatId: Int64, query: String, limit: Int = 50) throws -> Result {
-        let cache = try TDLibCacheDatabase(directory: directory)
+        let cache = try openCache()
         let wanted = max(limit, 0)
         var found: [LocalMessage] = []
         var undecodable = 0
@@ -149,7 +158,7 @@ public struct LocalTDLibReader: Sendable {
                                    untilDate: Date? = nil, selfLabel: String = "我",
                                    exportRoot: String? = nil) async throws -> Result {
         try validateOutputPath(outputPath, exportRoot: exportRoot)
-        let cache = try TDLibCacheDatabase(directory: directory)
+        let cache = try openCache()
         let chat = try cache.chat(id: chatId)
         let messages = try history(in: cache, chatId: chatId, limit: 100, fromMessageId: 0,
                                    maxMessages: maxMessages, sinceDate: sinceDate, untilDate: untilDate)

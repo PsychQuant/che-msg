@@ -84,7 +84,7 @@ public struct NoKeychainCredentialSource: KeychainCredentialSource {
 ///   result is `timedOut`.
 /// - The value is returned and nothing else keeps it: no property, no cache,
 ///   no log. Diagnostics name the credential and the reason, never the value.
-public struct SecurityCLICredentialSource: KeychainCredentialSource {
+public struct SecurityCLICredentialSource: KeychainCredentialSource, KeychainAPICredentialSource {
     public static let account = "che-telegram-all-mcp"
 
     public let executable: URL
@@ -108,8 +108,10 @@ public struct SecurityCLICredentialSource: KeychainCredentialSource {
         try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
     }
 
-    func arguments(for credential: KeychainCredential) -> [String] {
-        var args = ["find-generic-password", "-a", Self.account, "-s", credential.rawValue, "-g"]
+    func arguments(for credential: KeychainCredential) -> [String] { arguments(service: credential.rawValue) }
+
+    private func arguments(service: String) -> [String] {
+        var args = ["find-generic-password", "-a", Self.account, "-s", service, "-g"]
         if let keychainPath { args.append(keychainPath) }
         return args
     }
@@ -121,9 +123,17 @@ public struct SecurityCLICredentialSource: KeychainCredentialSource {
     static let killGrace: TimeInterval = 1
 
     public func lookup(_ credential: KeychainCredential) async -> KeychainLookup {
+        await lookup(service: credential.rawValue)
+    }
+
+    public func lookup(_ credential: KeychainAPICredential) async -> KeychainLookup {
+        await lookup(service: credential.rawValue)
+    }
+
+    private func lookup(service: String) async -> KeychainLookup {
         let process = Process()
         process.executableURL = executable
-        process.arguments = arguments(for: credential)
+        process.arguments = arguments(service: service)
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         let stderr = Pipe()
@@ -161,27 +171,27 @@ public struct SecurityCLICredentialSource: KeychainCredentialSource {
 
         switch outcome {
         case .timedOut:
-            diagnostics("che-telegram-all-mcp: Keychain lookup for \(credential.rawValue) did not finish within \(Self.format(timeout)) s; treated as not stored")
+            diagnostics("che-telegram-all-mcp: Keychain lookup for \(service) did not finish within \(Self.format(timeout)) s; treated as not stored")
             return .timedOut
         case .couldNotStart:
-            diagnostics("che-telegram-all-mcp: Keychain lookup for \(credential.rawValue) could not start \(executable.path); treated as not stored")
+            diagnostics("che-telegram-all-mcp: Keychain lookup for \(service) could not start \(executable.path); treated as not stored")
             return .unavailable(exitStatus: -1)
         case .exited(44):
             return .absent
         case .exited(0):
             if truncated {
-                diagnostics("che-telegram-all-mcp: Keychain lookup for \(credential.rawValue) printed more than \(OutputCollector.limit) bytes; treated as not stored")
+                diagnostics("che-telegram-all-mcp: Keychain lookup for \(service) printed more than \(OutputCollector.limit) bytes; treated as not stored")
                 return .unavailable(exitStatus: 0)
             }
             switch Self.parsePasswordLine(data) {
             case .value(let value):
                 return value.isEmpty ? .absent : .found(value)
             case .unreadable(let reason):
-                diagnostics("che-telegram-all-mcp: Keychain lookup for \(credential.rawValue) \(reason); treated as not stored")
+                diagnostics("che-telegram-all-mcp: Keychain lookup for \(service) \(reason); treated as not stored")
                 return .unavailable(exitStatus: 0)
             }
         case .exited(let status):
-            diagnostics("che-telegram-all-mcp: Keychain lookup for \(credential.rawValue) failed with exit status \(status); treated as not stored")
+            diagnostics("che-telegram-all-mcp: Keychain lookup for \(service) failed with exit status \(status); treated as not stored")
             return .unavailable(exitStatus: status)
         }
     }

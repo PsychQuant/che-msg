@@ -1,6 +1,7 @@
 #!/bin/bash
-# Build the release assets (PsychQuant/che-msg#40, #114): universal
-# CheTelegramAllMCP, CheTelegramBotMCP and CheSlackMCP, signed and notarized,
+# Build the release assets (PsychQuant/che-msg#40, #114, #62): universal
+# CheTelegramAllMCP, telegram-all (the command-line tool of the same package),
+# CheTelegramBotMCP and CheSlackMCP, signed and notarized,
 # a .mcpb bundle for each package that has an mcpb directory at the release
 # commit (the two Telegram packages; che-slack-mcp has none), and a .sha256
 # next to each file. Adapted from che-mcps' che-ical-mcp
@@ -19,8 +20,9 @@
 #   DEVELOPER_ID, NOTARY_PROFILE  see sign-and-notarize.sh
 #   REQUIRE_CODESIGN=1            refuse to build unless signing is set up
 #                                 (make release-signed and make sign-check set it)
-#   VERSION_CHECK_TIMEOUT         seconds each --version check (telegram-all,
-#                                 CheSlackMCP) may take (default 20)
+#   VERSION_CHECK_TIMEOUT         seconds each start of a binary (--version of
+#                                 CheTelegramAllMCP and CheSlackMCP, --help of
+#                                 telegram-all) may take (default 20)
 #
 # Before anything is built: the full mode runs check-versions.sh, including the
 # check that tag vX is unused, and requires every tracked file to be committed
@@ -39,9 +41,10 @@
 # directory at that commit gets no bundle. Every binary is built and checked
 # before any is signed: otool checks that every library they need at launch
 # has a system library path, not a Swift back-deployment library, since the
-# release ships no library (PsychQuant/che-msg#91), and the --version of
-# telegram-all and of CheSlackMCP is checked (the bot has no --version). In
-# the signing modes that --version is checked once more on the signed binary,
+# release ships no library (PsychQuant/che-msg#91), the --version of
+# CheTelegramAllMCP and of CheSlackMCP is checked, and telegram-all, which has
+# no version of its own, has to print its help (the bot binary has neither). In
+# the signing modes that is checked once more on the signed binary,
 # so every signed build launches each of those hardened-runtime binaries once.
 # Before the full mode writes .build/dist/vX it checks again that HEAD is that
 # commit and the tree passes the same gate; an edit made and undone while the
@@ -59,7 +62,10 @@ esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# Each package with its MCP server, the binary its .mcpb bundle holds.
 PACKAGES=(che-telegram-all-mcp:CheTelegramAllMCP che-telegram-bot-mcp:CheTelegramBotMCP che-slack-mcp:CheSlackMCP)
+# Every binary that ships. telegram-all is in no bundle (PsychQuant/che-msg#62).
+BINARIES=("${PACKAGES[0]}" che-telegram-all-mcp:telegram-all "${PACKAGES[@]:1}")
 # The binaries that answer --version with "<package> X" without starting a
 # server; the check below runs on these.
 VERSION_CHECKED=" CheTelegramAllMCP CheSlackMCP "
@@ -258,7 +264,7 @@ check_load_commands() {
 write_sha256() { shasum -a 256 "$1" | awk '{print $1}' > "$1.sha256"; }
 
 # check_version <binary> <name> <package>: the binary reports "<package> X".
-# telegram-all and CheSlackMCP answer --version without starting a server
+# CheTelegramAllMCP and CheSlackMCP answer --version without starting a server
 # (no TDLib, no Keychain, no network); stdin is closed and perl's alarm bounds
 # the run in case one does not. The bot binary has no such flag.
 check_version() {
@@ -271,11 +277,69 @@ check_version() {
         echo "Error: $2 reports \"$reported\" and exits with $status within ${VERSION_CHECK_TIMEOUT}s, expected \"$expected\" and 0" >&2; exit 1; }
 }
 
+# check_help <binary> <name>: the command-line tool starts, prints its help and
+# exits 0. That opens nothing either. It reports no version, so there is no
+# version to disagree with X.
+check_help() {
+    local said status=0
+    said=$(perl -e 'my $t = shift; alarm $t; exec @ARGV or die "exec failed: $!"' \
+        -- "$VERSION_CHECK_TIMEOUT" "$1" --help </dev/null 2>&1) || status=$?
+    [[ $status -eq 0 && "$said" == *"USAGE: telegram-all"* ]] || {
+        echo "Error: $2 does not start: --help exits with $status within ${VERSION_CHECK_TIMEOUT}s, expected 0 and its usage, but got:" >&2
+        head -n 5 <<<"$said" | sed 's/^/         /' >&2; exit 1; }
+}
+
+# check_starts <binary> <name in messages> <package> <product>: the check this
+# product has, if any.
+check_starts() {
+    if [[ "$4" == telegram-all ]]; then check_help "$1" "$2"
+    elif [[ "$VERSION_CHECKED" == *" $4 "* ]]; then check_version "$1" "$2" "$3"
+    fi
+}
+
+# pack_bundle <package> <server>: pack the mcpb files of commit $COMMIT plus
+# the server from $OUT, so nothing left over in <pkg>/mcpb, no uncommitted edit
+# and nothing committed since the build started ends up in the bundle, and the
+# tracked directory is never written to. -z keeps a name git would quote
+# (non-ASCII) as it is. Listed into a file first, so a failed or cut-short
+# ls-tree stops the build instead of packing a partial bundle; an empty listing
+# means the commit has no <pkg>/mcpb, and the package ships without a bundle
+# (che-slack-mcp, #114). The Telegram packages' bundles cannot go missing this
+# way: check-versions.sh requires their mcpb/manifest.json.
+pack_bundle() {
+    local pkg=$1 bin=$2 BUNDLE record path sha rel
+    git -C "$ROOT" ls-tree -r -z "$COMMIT" -- "$pkg/mcpb" > "$STAGE/tree-$pkg" ||
+        { echo "Error: cannot list $pkg/mcpb at commit ${COMMIT:0:12}" >&2; exit 1; }
+    if [[ -s "$STAGE/tree-$pkg" ]]; then
+        BUNDLE="$STAGE/mcpb-$pkg"
+        mkdir -p "$BUNDLE/server"
+        while IFS= read -r -d '' record; do
+            path=${record#*$'\t'}
+            sha=${record%%$'\t'*}; sha=${sha##* }
+            rel=${path#"$pkg/mcpb/"}
+            [[ "$rel" == server/.gitkeep ]] && continue
+            mkdir -p "$BUNDLE/$(dirname "$rel")"
+            git -C "$ROOT" cat-file blob "$sha" > "$BUNDLE/$rel"
+        done < "$STAGE/tree-$pkg"
+        cp "$OUT/$bin" "$BUNDLE/server/$bin"
+        mcpb validate "$BUNDLE/manifest.json"
+        mcpb pack "$BUNDLE" "$STAGE/$pkg.mcpb"
+        cp "$STAGE/$pkg.mcpb" "$OUT/$pkg.mcpb"
+        # The files that ship are the ones just signed: the binary in the
+        # bundle is byte-identical to the one beside it, and that one verifies.
+        unzip -p "$OUT/$pkg.mcpb" "server/$bin" | cmp -s - "$OUT/$bin" || {
+            echo "Error: the binary inside $pkg.mcpb differs from $bin" >&2; exit 1; }
+        write_sha256 "$OUT/$pkg.mcpb"
+    else
+        echo "  no $pkg/mcpb at commit ${COMMIT:0:12}: $bin ships without a .mcpb bundle"
+    fi
+}
+
 # Every binary is built and checked before any is signed, so a wrong build
 # of one is never sent to Apple (PsychQuant/che-msg#91).
 echo ""
 echo "[3/5] Building and checking the binaries..."
-for entry in "${PACKAGES[@]}"; do
+for entry in "${BINARIES[@]}"; do
     pkg=${entry%%:*}
     bin=${entry#*:}
     echo ""
@@ -292,14 +356,12 @@ for entry in "${PACKAGES[@]}"; do
     archs=$(lipo -archs "$UNIVERSAL" | tr ' ' '\n' | sort | tr '\n' ' ')
     [[ "$archs" == "arm64 x86_64 " ]] || { echo "Error: $bin has architectures '$archs'" >&2; exit 1; }
     check_load_commands "$UNIVERSAL" "$bin"
-    if [[ "$VERSION_CHECKED" == *" $bin "* ]]; then
-        check_version "$UNIVERSAL" "$bin" "$pkg"
-    fi
+    check_starts "$UNIVERSAL" "$bin" "$pkg" "$bin"
 done
 
 echo ""
 echo "[4/5] Signing and packing..."
-for entry in "${PACKAGES[@]}"; do
+for entry in "${BINARIES[@]}"; do
     pkg=${entry%%:*}
     bin=${entry#*:}
     UNIVERSAL="$STAGE/$bin"
@@ -312,49 +374,15 @@ for entry in "${PACKAGES[@]}"; do
     # And once more signed: the hardened runtime can stop a binary that ran
     # unsigned (a library it may not load, an entitlement it lacks), so every
     # signed build launches the file that ships at least once.
-    if [[ "$VERSION_CHECKED" == *" $bin "* && "$MODE" != unsigned ]]; then
-        check_version "$UNIVERSAL" "the signed $bin" "$pkg"
-    fi
-
-    # Pack the mcpb files of commit $COMMIT plus the binary, so nothing left
-    # over in <pkg>/mcpb, no uncommitted edit and nothing committed since the
-    # build started ends up in the bundle, and the tracked directory is never
-    # written to. -z keeps a name git would quote (non-ASCII) as it is.
-    # Listed into a file first, so a failed or cut-short ls-tree stops the
-    # build instead of packing a partial bundle; an empty listing means the
-    # commit has no <pkg>/mcpb, and the package ships without a bundle
-    # (che-slack-mcp, #114). The Telegram packages' bundles cannot go missing
-    # this way: check-versions.sh requires their mcpb/manifest.json.
-    git -C "$ROOT" ls-tree -r -z "$COMMIT" -- "$pkg/mcpb" > "$STAGE/tree-$pkg" ||
-        { echo "Error: cannot list $pkg/mcpb at commit ${COMMIT:0:12}" >&2; exit 1; }
+    if [[ "$MODE" != unsigned ]]; then check_starts "$UNIVERSAL" "the signed $bin" "$pkg" "$bin"; fi
     cp "$UNIVERSAL" "$OUT/$bin"
-    if [[ -s "$STAGE/tree-$pkg" ]]; then
-        BUNDLE="$STAGE/mcpb-$pkg"
-        mkdir -p "$BUNDLE/server"
-        while IFS= read -r -d '' record; do
-            path=${record#*$'\t'}
-            sha=${record%%$'\t'*}; sha=${sha##* }
-            rel=${path#"$pkg/mcpb/"}
-            [[ "$rel" == server/.gitkeep ]] && continue
-            mkdir -p "$BUNDLE/$(dirname "$rel")"
-            git -C "$ROOT" cat-file blob "$sha" > "$BUNDLE/$rel"
-        done < "$STAGE/tree-$pkg"
-        cp "$UNIVERSAL" "$BUNDLE/server/$bin"
-        mcpb validate "$BUNDLE/manifest.json"
-        mcpb pack "$BUNDLE" "$STAGE/$pkg.mcpb"
-        cp "$STAGE/$pkg.mcpb" "$OUT/$pkg.mcpb"
-        # The files that ship are the ones just signed: the binary in the
-        # bundle is byte-identical to the one beside it, and that one verifies.
-        unzip -p "$OUT/$pkg.mcpb" "server/$bin" | cmp -s - "$OUT/$bin" || {
-            echo "Error: the binary inside $pkg.mcpb differs from $bin" >&2; exit 1; }
-    else
-        echo "  no $pkg/mcpb at commit ${COMMIT:0:12}: $bin ships without a .mcpb bundle"
-    fi
+
+    # The bundle is the server's; the command-line tool is in none.
+    if [[ " ${PACKAGES[*]} " == *" $entry "* ]]; then pack_bundle "$pkg" "$bin"; fi
     if [[ "$MODE" != unsigned ]]; then
         codesign --verify --strict "$OUT/$bin" || { echo "Error: $bin in the release files does not verify" >&2; exit 1; }
     fi
     write_sha256 "$OUT/$bin"
-    if [[ -f "$OUT/$pkg.mcpb" ]]; then write_sha256 "$OUT/$pkg.mcpb"; fi
 done
 
 # The checkout stays open while the packages build and through the

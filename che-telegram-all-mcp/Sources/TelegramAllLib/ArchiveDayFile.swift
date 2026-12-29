@@ -329,6 +329,8 @@ public enum ArchiveDayFile {
             // Owner-only from the start: archives hold other people's messages.
             guard fm.createFile(atPath: temporary.path, contents: Data(content.utf8),
                                 attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
+            // Nothing more may appear once the archive is cancelled (#62).
+            try Task.checkCancellation()
             if existing == nil {
                 try fm.moveItem(at: temporary, to: file)
             } else {
