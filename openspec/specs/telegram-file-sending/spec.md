@@ -45,6 +45,8 @@ Before any upload, every entry of `paths` SHALL be checked. An entry SHALL be ac
 
 When any entry is not accepted, the call SHALL fail with an error naming that entry and the reason (`not absolute`, `not found`, `not a regular file`, `in a protected directory`, or `protected file` for a protected file or file name), and no file of the call SHALL be sent.
 
+When the call is handed to the sync process, as the `telegram-tdlib-lifecycle` capability defines, the server SHALL check the entries before it hands the call over, and the sync process SHALL check the same entries, as they were given, again before it sends anything.
+
 #### Scenario: A file inside a protected directory refuses the whole call
 
 - **WHEN** `send_document` is called with two paths and the second resolves inside `~/.ssh`
@@ -134,6 +136,18 @@ When any entry is not accepted, the call SHALL fail with an error naming that en
 | `<tmp>/.env` (a symlink to `<tmp>/project/notes.txt`) | `protected file` |
 | `<tmp>/project/.environment` | accepted |
 | `<tmp>/project/env.txt` | accepted |
+
+#### Scenario: Files of a call that is handed over
+
+- **WHEN** `send_document` is called while the sync process holds TDLib
+- **THEN** the files are checked by the server and again by the sync process
+
+##### Example: refused by the server and by the sync process
+
+| The entry `report.txt` | Result |
+| --- | --- |
+| does not exist | the error `not found` from the server; the sync process is not asked |
+| is a link to an accepted file for the server, and then a link into the directory `GH_CONFIG_DIR` names | the error `in a protected directory` from the sync process, and nothing is sent |
 
 ---
 ### Requirement: send_photo accepts only images
@@ -345,16 +359,16 @@ A call that passed the checks SHALL return a JSON object with `chat_id` and `fil
 ---
 ### Requirement: File sending follows the client's existing chat and lifecycle rules
 
-The file-sending client methods SHALL make the chat known to TDLib before their first request, as the `telegram-all-lib` requirement "A chat TDLib has not loaded is loaded by its id" defines for `sendMessage`. While another process holds TDLib, `send_document` and `send_photo` SHALL return a `tdlib_in_use` error, as `telegram-tdlib-lifecycle` defines for every tool not answered by the local reader. As tools that change data, they SHALL NOT carry the not-synced note.
+The file-sending client methods SHALL make the chat known to TDLib before their first request, as the `telegram-all-lib` requirement "A chat TDLib has not loaded is loaded by its id" defines for `sendMessage`. While another process that is not the sync process holds TDLib, `send_document` and `send_photo` SHALL return a `tdlib_in_use` error, as `telegram-tdlib-lifecycle` defines for every tool not answered by the local reader; while the sync process holds it, they SHALL be handed to that process, as the same capability defines. As tools that change data, they SHALL NOT carry the not-synced note.
 
 #### Scenario: File sending while TDLib is held
 
-- **WHEN** `send_document` is called while another process holds TDLib
+- **WHEN** `send_document` is called while another process, which is not the sync process, holds TDLib
 - **THEN** the result SHALL be a `tdlib_in_use` error and no file SHALL be read for sending
 
 ##### Example: Held TDLib refuses send_document and send_photo
 
-- **GIVEN** a server whose TDLib is held by process 4242
+- **GIVEN** a server whose TDLib is held by process 4242, which is not the sync process
 - **WHEN** `send_document` and `send_photo` are called
 - **THEN** each returns an error whose JSON `type` is `tdlib_in_use`
 
