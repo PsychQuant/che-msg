@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.12.0] - 2026-12-29
+## [0.12.0] - 2026-12-30
 
 ### Added
 - The releases carry `slack-all`, the command-line tool, with a `.sha256` like the other binaries: universal, signed and notarized ([#112](https://github.com/PsychQuant/che-msg/issues/112)). Before, it had to be built from source.

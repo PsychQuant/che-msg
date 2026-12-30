@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.12.0] - 2026-12-29
+## [0.12.0] - 2026-12-30
 
 The first signed release. The server ships as `CheLineMCP` with the che-msg release v0.12.0 and shares its version number ([#207](https://github.com/PsychQuant/che-msg/issues/207)). Before, it had to be built from source and reported `0.6.0-dev`.
 

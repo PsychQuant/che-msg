@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-12-29
+## [0.7.0] - 2026-12-30
 
 The first version that can be installed from the `che-msg` marketplace without building anything. Before, the plugin was 0.6.0-dev and needed a build of the same version.
 

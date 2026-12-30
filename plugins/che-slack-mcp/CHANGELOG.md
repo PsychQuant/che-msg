@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-29
+## [0.3.0] - 2026-12-30
 
 ### Changed
 - The wrapper installs `CheSlackMCP` 0.12.0, which ships with the che-msg release v0.12.0.

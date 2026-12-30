@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.12.0] - 2026-12-29
+## [0.12.0] - 2026-12-30
 
 ### Changed
 - Reports the shared release version `0.12.0`; the bot itself is unchanged.
