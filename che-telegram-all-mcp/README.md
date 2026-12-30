@@ -171,7 +171,7 @@ telegram-all sync status      # is it installed, how is it doing, who holds TDLi
 telegram-all sync uninstall   # ends it and removes the agent
 ```
 
-`telegram-all` comes with the releases after 0.11.0, or from a source build (`swift build -c release --product telegram-all`). Put it where it stays, for example `~/bin`; see [Installing the sync process](#installing-the-sync-process). To try it without installing anything, `telegram-all sync run` runs the same process in the foreground until Control-C or SIGTERM.
+`telegram-all` comes with release 0.12.0 and later, or from a source build (`swift build -c release --product telegram-all`). Put it where it stays, for example `~/bin`; see [Installing the sync process](#installing-the-sync-process). To try it without installing anything, `telegram-all sync run` runs the same process in the foreground until Control-C or SIGTERM.
 
 - **It holds TDLib as long as it runs.** Sessions then answer the five read tools from the local cache, as described above. The tools that log in or out (`auth_*` except `auth_status`, and `logout`) answer with an error that names the sync process, and so do the `telegram-all` commands. To use them, end it (`telegram-all sync uninstall`, or Control-C for one you started by hand), and start it again afterwards.
 - **It sends and archives for the sessions.** The tools that send, edit or change something, `get_me`, `get_user`, `get_contacts`, `get_chat`, `get_chat_members`, `archive_chat_to_markdown` and `download_message_media` are handed to it ([#216](https://github.com/PsychQuant/che-msg/issues/216)), and it runs them with its own TDLib. The results are the ones you get when no other process holds TDLib. See [Tools through the sync process](#tools-through-the-sync-process).

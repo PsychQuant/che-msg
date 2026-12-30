@@ -174,8 +174,8 @@ Download both binaries next to their final place, then check them:
 
 ```bash
 mkdir -p ~/bin
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.11.0/CheTelegramAllMCP -o ~/bin/CheTelegramAllMCP.new
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.11.0/CheTelegramBotMCP -o ~/bin/CheTelegramBotMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.12.0/CheTelegramAllMCP -o ~/bin/CheTelegramAllMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.12.0/CheTelegramBotMCP -o ~/bin/CheTelegramBotMCP.new
 shasum -a 256 ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramBotMCP.new
 ```
 
@@ -185,8 +185,8 @@ If a `curl` stops part-way, run the same line again: `-C -` continues where it s
 chmod +x ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramBotMCP.new
 mv ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramAllMCP
 mv ~/bin/CheTelegramBotMCP.new ~/bin/CheTelegramBotMCP
-echo 0.11.0 > ~/bin/.CheTelegramAllMCP.version
-echo 0.11.0 > ~/bin/.CheTelegramBotMCP.version
+echo 0.12.0 > ~/bin/.CheTelegramAllMCP.version
+echo 0.12.0 > ~/bin/.CheTelegramBotMCP.version
 ```
 
 Each file is moved into place in one step, so a session that is running the old binary keeps running it; writing over `~/bin/CheTelegramAllMCP` directly would change the file under that session. The last two lines record the installed version. Without them the wrapper keeps reading the old record, which no longer describes the binary: an older record makes it download again on the next start, and a newer one hides the version you installed.
@@ -290,7 +290,7 @@ Without this file the skill shows the template and does nothing else. `output_di
 
 The bookmark of each chat (the newest archived message id) is kept in `.claude/.telegram/state/archives/<slug>/index.json`. It moves forward only when the run read the whole new range from a synced TDLib and the end-of-run check passed: every day file the run wrote, and the day file holding its newest message (`newest_message_file`, which a re-run may not have rewritten), exists and belongs to that chat, and the latter holds the newest message's anchor. When the tool reports that the archive was written at another `utc_offset`, the skill adopts the recorded offset and tries once more. Otherwise it stays, and the next run fetches the same range again — the merge drops what is already there. The report says why a bookmark did not move: a Telegram rate limit (with the wait in seconds), TDLib not synced yet, or a failed check.
 
-While the resident sync process (`telegram-all sync run`, binaries after 0.11.0) holds TDLib, the skill archives as usual: that process does the work with its TDLib, so media are downloaded and the bookmark can advance ([#62](https://github.com/PsychQuant/che-msg/issues/62)). When it is not logged in or does not seem to run, the skill stops and says what to do. If it stops answering during a run, the skill archives no further chats and reports why.
+While the resident sync process (`telegram-all sync run`, binaries from 0.12.0 on) holds TDLib, the skill archives as usual: that process does the work with its TDLib, so media are downloaded and the bookmark can advance ([#62](https://github.com/PsychQuant/che-msg/issues/62)). When it is not logged in or does not seem to run, the skill stops and says what to do. If it stops answering during a run, the skill archives no further chats and reports why.
 
 While another session holds TDLib the skill stops instead of archiving from TDLib's local cache: a cache run downloads no media, and its blocks have no sender names or captions. The link of a photo, a file or a voice message is written, and the file comes with a later run through TDLib. Ask for a cache archive explicitly if you want one anyway; those blocks are marked provisional (`<!-- provisional: local-cache -->` on the line after the anchor), and the next run through TDLib replaces them with the full ones and reports how many it upgraded ([#72](https://github.com/PsychQuant/che-msg/issues/72)). Nothing else that is already in a day file is rewritten. It also stops when `output_dir` sits in a git repository without being ignored, and when two `output_dir` values would share one index.
 
@@ -365,7 +365,7 @@ Several Claude Code sessions can enable `telegram-all` together. Each session st
 - A server opens TDLib only when a tool first needs it, and closes it again once no call has used it for the idle timeout, so another session can open it. The timeout is `CHE_TELEGRAM_ALL_IDLE_TIMEOUT` in seconds: 600 by default, `0` keeps TDLib open for the server's whole life.
 - While another session's server holds TDLib, `get_chats`, `search_chats`, `get_chat_history`, `search_messages` and `dump_chat_to_markdown` are answered from TDLib's local cache, and `archive_chat_to_markdown` archives from it without downloading media or advancing bookmarks (`bookmark_safe: false`). The result has a second part that starts with `source: local-cache`, names the process holding TDLib, counts the records that could not be decoded, and gives for each chat the date of its newest cached message. The cache holds only the messages TDLib has loaded, so newer messages can exist on Telegram.
 - `get_me`, `get_user`, `get_contacts`, `get_chat` and `get_chat_members` return `{"type":"local_reader_unsupported",…}`. Sending, editing, `download_message_media`, `auth_*`, `logout` and every other tool return `{"type":"tdlib_in_use","lock_holder_pid":…}`: use the session that holds TDLib, or wait until it has been idle for its timeout.
-- With binaries after 0.11.0 a resident process, `telegram-all sync run`, can hold TDLib instead of a session ([#62](https://github.com/PsychQuant/che-msg/issues/62)). That process then runs archives, media downloads, sending, editing and every other tool that needs TDLib, with the results they have when no other process holds it ([#216](https://github.com/PsychQuant/che-msg/issues/216)); `auth_status` answers from its state file. Only the five read tools behave as above, and `auth_*` and `logout`, which return `tdlib_in_use`. See [Keeping the local cache current](#keeping-the-local-cache-current).
+- With binaries from 0.12.0 on a resident process, `telegram-all sync run`, can hold TDLib instead of a session ([#62](https://github.com/PsychQuant/che-msg/issues/62)). That process then runs archives, media downloads, sending, editing and every other tool that needs TDLib, with the results they have when no other process holds it ([#216](https://github.com/PsychQuant/che-msg/issues/216)); `auth_status` answers from its state file. Only the five read tools behave as above, and `auth_*` and `logout`, which return `tdlib_in_use`. See [Keeping the local cache current](#keeping-the-local-cache-current).
 
 To change the timeout, set the variable for the MCP server, for example in `~/.claude/settings.json`:
 
@@ -377,7 +377,7 @@ A value that is not a whole number of seconds (or is negative) falls back to 600
 
 ### Keeping the local cache current
 
-The local cache is only as new as the last time a session had TDLib open. With the binaries after 0.11.0 you can let a small process keep it current all the time ([#62](https://github.com/PsychQuant/che-msg/issues/62)). It is part of `telegram-all`, the command-line tool, which the plugin does not install; download it from the release your binaries are from and check it:
+The local cache is only as new as the last time a session had TDLib open. With binaries from 0.12.0 on you can let a small process keep it current all the time ([#62](https://github.com/PsychQuant/che-msg/issues/62)). It is part of `telegram-all`, the command-line tool, which the plugin does not install; download it from the release your binaries are from and check it:
 
 ```bash
 X=$(cat ~/bin/.CheTelegramAllMCP.version)
@@ -454,7 +454,7 @@ This plugin requires:
 
 ## Version
 
-Plugin version: 1.11.0 (currently pins `che-telegram-all-mcp` v0.11.0 + `che-telegram-bot-mcp` v0.11.0 binaries; the wrapper upgrades a binary whose version record is older than the pin)
+Plugin version: 1.12.0 (currently pins `che-telegram-all-mcp` v0.12.0 + `che-telegram-bot-mcp` v0.12.0 binaries; the wrapper upgrades a binary whose version record is older than the pin)
 
 ### Changelog
 

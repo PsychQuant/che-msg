@@ -45,14 +45,14 @@ Auth state persists in `~/Library/Application Support/che-telegram-all-mcp/tdlib
 
 `auth_status.next_step` tells you exactly which arg the next call needs (e.g., `{tool: "auth_run", required_args: ["code"], hint: "..."}`); follow it — **except `logout`**. When `next_step.tool` is `logout` (a stalled session), never call it on your own: explain to the user that it resets the local session (the database is moved aside, not deleted; nothing is revoked on Telegram's side) and that logging in again needs a code sent to their account; call `logout` only after they agree. **After** `logout` succeeds — not before — tell them to end the old session in Telegram → Settings → Devices (ending it while TDLib still runs on the old directory can make TDLib clear that directory), then continue with `auth_run`.
 
-Answers from read tools may carry a second text item starting `sync: not-synced` (TDLib not synced) or `source: local-cache` (another session holds TDLib, or with binaries after 0.11.0 the resident sync process does). Both mean the data can be older than what Telegram shows; pass that on.
+Answers from read tools may carry a second text item starting `sync: not-synced` (TDLib not synced) or `source: local-cache` (another session holds TDLib, or with binaries from 0.12.0 on the resident sync process does). Both mean the data can be older than what Telegram shows; pass that on.
 
-While the resident sync process holds TDLib (binaries after 0.11.0), it sends, edits and looks things up for this session, and the tools answer as usual. Two errors are different:
+While the resident sync process holds TDLib (binaries from 0.12.0 on), it sends, edits and looks things up for this session, and the tools answer as usual. Two errors are different:
 
 - `sync_process_unavailable`: the process took the request and did not answer. After sending, editing, deleting or any other change, **do not repeat the call**: it may have been done, or may still be done. Look at the chat with `get_chat_history`, tell the user what you found, and repeat it only when they say so. That chat history comes from the local cache, so a message missing there is no proof that it was not sent. A lookup, an archive or a download can simply be repeated.
 - An error that says TDLib is in use by **the sync process** does not go away by waiting. When it says `The sync process did not run this: …`, nothing was sent or changed; pass the reason on. Logging in and out works only when the user ends that process, with `telegram-all sync uninstall` when it was installed, and starts it again afterwards with `telegram-all sync install`. Say so and let the user do it; do not run either command, and do not end the process yourself. `telegram-all sync status` only reads, and shows how it is doing.
 
-`remember_as`, `since_last_read` and `allow_gap` below need a binary newer than 0.11.0. An older one ignores them without an error: when the answer has no text item starting `cache:`, the parameter had no effect, so do not tell the user that a name was remembered or that these are only the new messages.
+`remember_as`, `since_last_read` and `allow_gap` below need binary 0.12.0 or later. An older one ignores them without an error: when the answer has no text item starting `cache:`, the parameter had no effect, so do not tell the user that a name was remembered or that these are only the new messages.
 
 ### Tool categories
 
@@ -72,7 +72,7 @@ While the resident sync process holds TDLib (binaries after 0.11.0), it sends, e
 | `get_chat_history` | Read history (`chat_id`, `limit`, `from_message_id`, optional `since_date` / `until_date` / `max_messages`). `since_last_read: true` returns only messages newer than the chat's stored mark, and without a mark the newest ones; its `cache: last-read` item says whether the mark moved. On `incomplete`, call again, with a larger `max_messages` when it says so. `allow_gap: true` moves the mark past messages that were not returned: only when the user agrees to leave them out |
 | `search_messages` | Search within a chat by keyword |
 | (both) | A message with `sending_state` (`pending` or `failed`) has not reached Telegram. While a `send_document` or `send_photo` call is still running, do not send its `failed` files again: the call may. Binaries up to 0.11.0 do not mark such messages, so a file that failed looks sent: go by the `status` the send tool reported |
-| `dump_chat_to_markdown` | One-shot export with date range / cap. Binaries after 0.11.0 leave out messages that have not reached Telegram and say how many in `unsent_messages_skipped`; binaries up to 0.11.0 write them like sent ones |
+| `dump_chat_to_markdown` | One-shot export with date range / cap. Binaries from 0.12.0 on leave out messages that have not reached Telegram and say how many in `unsent_messages_skipped`; binaries up to 0.11.0 write them like sent ones |
 | `archive_chat_to_markdown` | Incremental per-day archive with media (writes files; the `/che-telegram-mcp:archive-telegram` skill drives it from a config) |
 | `download_message_media` | Save one message's media into `<output_dir>/<chat_id>/media/<message_id>/` (writes a file) |
 | (no tool) | Messages already archived: ask the user to run `/che-telegram-mcp:archive-telegram-search` (it runs only when typed; one-line snippets and `telegram:<chat_id>/<message_id>` citations). Do not Read or Grep the archive directory yourself — it bypasses the skill's caps and git check, and a workspace Grep skips the git-ignored archive anyway |
@@ -94,8 +94,8 @@ While the resident sync process holds TDLib (binaries after 0.11.0), it sends, e
 | Tool | Purpose |
 |------|---------|
 | `get_chat_members` | List group members |
-| `create_group` | Create a new group. An answer with a `note` means that the group exists but could not be read back: do not call it again. Binaries up to 0.11.0 answer with an error in that case, so look for the group with `get_chats` before trying again. Binaries after 0.11.0 list the people Telegram did not add, for example because of their privacy settings, in `not_added`: tell the user who is missing, and do not create the group again |
-| `add_chat_member` | Add member to group. Binaries after 0.11.0 answer with an error when Telegram did not add the person. Binaries up to 0.11.0 answer `{"ok": true}` in that case too, and their `create_group` does not say who is missing: check with `get_chat_members` before telling the user that someone was added |
+| `create_group` | Create a new group. An answer with a `note` means that the group exists but could not be read back: do not call it again. Binaries up to 0.11.0 answer with an error in that case, so look for the group with `get_chats` before trying again. Binaries from 0.12.0 on list the people Telegram did not add, for example because of their privacy settings, in `not_added`: tell the user who is missing, and do not create the group again |
+| `add_chat_member` | Add member to group. Binaries from 0.12.0 on answer with an error when Telegram did not add the person. Binaries up to 0.11.0 answer `{"ok": true}` in that case too, and their `create_group` does not say who is missing: check with `get_chat_members` before telling the user that someone was added |
 | `pin_message` / `unpin_message` | Pin/unpin |
 | `set_chat_title` / `set_chat_description` | Edit group info |
 
