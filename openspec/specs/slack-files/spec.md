@@ -46,9 +46,11 @@ Without `conversation_id` and without `include_direct_messages` true, `list_file
 
 An id SHALL count as a channel only when Slack answered for that id with both `is_im` and `is_mpim` false, and as a direct message when one of them is true. The field of the file in which an id stands SHALL NOT make it a channel; an id only in `ims` that the list does not name a channel SHALL count as a direct message. The answers are the user's own conversation list, read once in a call, and `conversations.info` for an id in `channels` or `groups` that the list does not have or does not give both flags for. A call SHALL ask `conversations.info` only for files without a known channel, once for each id, for at most 100 ids, and under the requirement "Request pacing" of the `slack-web-client` capability.
 
-A file with no known channel for which an id stays unknown, or for which Slack names no conversation, SHALL be left out too. This is so when `conversations.info` answers with an error or without the two flags or for another id, and when the 100 ids are used up. These files SHALL be counted in `undetermined_files_left_out`, apart from those of direct messages, and `undetermined_file_ids` SHALL have their ids, at most 1000, without names or titles; `note` SHALL say to ask for them with `include_direct_messages` or by `file_ids`, and `complete` of `save_files` SHALL be false. When the conversation list cannot be read, and on an invalid session, a rate limit or a network error, the call SHALL fail.
+A file with no known channel for which an id stays unknown, or for which Slack names no conversation, SHALL be left out too. This is so when `conversations.info` answers with an error or without the two flags or for another id, and when the 100 ids are used up. These files SHALL be counted in `undetermined_files_left_out`, apart from those of direct messages, and `undetermined_file_ids` SHALL have their ids, at most 1000, without names or titles; `note` SHALL say to ask for them with `include_direct_messages` or by `file_ids`, and `complete` of `save_files` SHALL be false. A file of the kind `deleted` or `hidden` SHALL be listed whatever its place, because nothing of it can be saved and Slack often sends it without its conversations. It SHALL NOT count as undetermined or as a file of direct messages. Unless its conversation was asked for, `include_direct_messages` is true, or one of its conversations is in the conversation list as a channel, the result SHALL have only its `id`, `kind` and `mode`, with `conversation_ids` empty; `conversations.info` SHALL NOT be asked for it.
 
-A conversation named by `conversation_id` SHALL be used whatever it is. Of the files Slack returns for it, one whose conversations do not include it SHALL be left out, and one for which Slack names no conversation SHALL be left out and reported as undetermined, with a `note` to ask for it by `file_ids`. With `include_direct_messages` and without `conversation_id` nothing SHALL be left out, and files named by `file_ids` SHALL be saved wherever they are shared.
+When the conversation list cannot be read, and on an invalid session, a rate limit or a network error, the call SHALL fail.
+
+A conversation named by `conversation_id` SHALL be used whatever it is. Of the files Slack returns for it, one whose conversations do not include it, because Slack names none or only others, SHALL be left out and reported as undetermined, by its id only and with a `note` to ask for it by `file_ids`. With `include_direct_messages` and without `conversation_id` nothing SHALL be left out, and files named by `file_ids` SHALL be saved wherever they are shared.
 
 #### Scenario: Files of direct messages
 
@@ -85,7 +87,21 @@ A conversation named by `conversation_id` SHALL be used whatever it is. Of the f
 
 - **GIVEN** `conversation_id` C01, for which Slack returns F1 in D01, F2 in no conversation and F3 in C01
 - **WHEN** the files are listed or saved
-- **THEN** only F3 is, and `undetermined_file_ids` is F2
+- **THEN** only F3 is, and `undetermined_file_ids` is F1 and F2
+
+#### Scenario: Files that are gone
+
+- **WHEN** Slack lists files that were deleted or are hidden by the plan's limit
+- **THEN** each is listed and counts in `cannot_be_saved` of `save_files`, whose `complete` stays true
+
+##### Example: what is said of them
+
+| File | Conversations | Listed with |
+| --- | --- | --- |
+| deleted | C01, a channel | all its facts |
+| deleted | D01 | id, kind and mode |
+| hidden | G99, unknown | id, kind and mode |
+| hidden | none | id, kind and mode |
 
 ---
 ### Requirement: Saving files
@@ -188,7 +204,7 @@ A file SHALL be saved as `<name>-<file id>.<extension>`, always with the id, so 
 ---
 ### Requirement: Saving again
 
-An uploaded file whose copy has the size Slack lists SHALL be skipped without a download; a copy of another size SHALL be replaced. A canvas SHALL be fetched again on every call, because Slack does not document a field that changes with it: the same contents leave the copy as it is and count as `skipped`, other contents replace it unless the requirement "Downloads that are not the file" refuses them, and an empty answer SHALL NOT replace a copy that is not empty. An empty canvas without a copy SHALL be saved empty, and the result SHALL say so. Files without a copy SHALL come first, then uploaded files of another size, then canvases with a copy, the one compared longest ago first.
+An uploaded file whose copy has the size Slack lists SHALL be skipped without a download; a copy of another size SHALL be replaced. A canvas SHALL be fetched again on every call, because Slack does not document a field that changes with it: the same contents leave the copy as it is and count as `skipped`, other contents replace it unless the requirement "Downloads that are not the file" refuses them, and an empty answer SHALL NOT replace a copy that is not empty. An empty copy SHALL be replaced by any answer that would be saved without a copy, and get the extension of its type. An empty canvas without a copy SHALL be saved empty, and the result SHALL say so. Files without a copy SHALL come first, then uploaded files of another size, then canvases with a copy, the one compared longest ago first.
 
 A call SHALL end between two files when it has made 1000 downloads and session checks, when 300 seconds have passed since the list was read, reading it not counted, or when the next file would take it past 1 GiB downloaded; it SHALL begin at least one file. A download still running when the 300 seconds have passed SHALL be ended, waiting for a turn or after a rate limit included; nothing of it SHALL be kept, its file SHALL count in `left` and not as `failed`, and the note SHALL name it and say how to leave it out. It SHALL also end when the client gives up on a rate limit. The result SHALL then not be an error, and SHALL have `stopped_reason`, the number of files not looked at in `left`, and a note that calling again goes on with what is not saved yet. When files failed too, the note SHALL say that they are tried again on every call and how to leave them out with `file_ids`. When canvases with a copy are among those left, the note SHALL give their number and say that `complete` stays false while there are more canvases than one call can fetch. A list of more than 100 pages SHALL be reported with `listing_complete` false.
 
@@ -216,6 +232,7 @@ A call SHALL end between two files when it has made 1000 downloads and session c
 | `one` | `one` | `skipped` | `one`, the same file |
 | `one` | `two` | `saved` | `two` |
 | `two` | nothing | `failed` | `two` |
+| empty, as text | a page | `saved` | the page, now `.html` |
 
 #### Scenario: A call that stops
 
@@ -250,7 +267,7 @@ The content type SHALL be judged so, a page being `text/html` or `application/xh
 - An uploaded file may be a page or JSON only when Slack lists it as one, by its type or its name, and with a size.
 - An uploaded file without a listed size may otherwise only have the type Slack lists for it, or `application/octet-stream`.
 
-Words in the text of a canvas SHALL NOT count. A canvas with any other form or script SHALL be saved only when `auth.test` confirms the session. The copy of a canvas saved before SHALL stay, and the file SHALL be `failed`, when the answer is refused, when it is text and the copy a page or the other way round, and when it has a form or a script and the copy has none.
+Words in the text of a canvas SHALL NOT count. A canvas with any other form or script SHALL be saved only when `auth.test` confirms the session. A copy of a canvas saved before that is not empty SHALL stay, and the file SHALL be `failed`, when the answer is refused, when it is text and the copy a page or the other way round, and when it has a form or a script and the copy has none.
 
 What cannot be told apart: a page without a form, a script or a password field that Slack sends with status 200 instead of a canvas, such as an unknown error page, is saved as the canvas and replaces the copy of one. An uploaded file with the listed size is not looked into further.
 
