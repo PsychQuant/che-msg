@@ -80,6 +80,7 @@ internal func localCacheNote(holderPid: Int32?, syncProcess: SyncProcessState? =
         }
     }
     lines.append("The cache holds only messages TDLib has loaded, so newer messages can exist on Telegram.")
+    lines.append("It does not say which messages are replies, so a message here can be one.")
     return lines.joined(separator: "\n")
 }
 

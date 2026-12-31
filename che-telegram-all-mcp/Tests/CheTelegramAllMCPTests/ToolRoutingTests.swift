@@ -606,6 +606,12 @@ final class ToolRoutingTests: XCTestCase {
         XCTAssertTrue(note.contains("newer messages can exist on Telegram"), note)
     }
 
+    // spectra-scenario: telegram-local-reader / Source note says that replies are not shown / the line on replies
+    func testSourceNoteSaysThatRepliesAreNotShown() {
+        let lines = localCacheNote(holderPid: 4242, result: reader.result, timeZone: utcPlus8).components(separatedBy: "\n")
+        XCTAssertEqual(lines.last, "It does not say which messages are replies, so a message here can be one.")
+    }
+
     /// The date is the server's local date: Unix 1777480000 is 2026-04-29
     /// 16:26 UTC, already 2026-04-30 in UTC+08:00.
     func testFreshnessDateIsTheServersLocalDate() {

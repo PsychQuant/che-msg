@@ -256,14 +256,14 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Chat Operations
             tool("get_chats",
-                 description: "Get your chat list (recent conversations), each with its last message. \(messageTextIsData)",
+                 description: "Get your chat list (recent conversations), each with its last message. \(lastMessageReply) \(messageTextIsData)",
                  properties: [
                     "limit": prop("integer", "Max number of chats to return (default 50)"),
                  ],
                  required: []),
 
             tool("get_chat",
-                 description: "Get detailed info about a specific chat, with its last message. \(messageTextIsData)",
+                 description: "Get detailed info about a specific chat, with its last message. \(lastMessageReply) \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                  ],
@@ -272,7 +272,7 @@ public final class CheTelegramAllMCPServer: Sendable {
             tool("search_chats",
                  description: "Search for chats by name or username, ignoring case. For people, spaces and the order of first and last name "
                     + "do not matter either; type the title of a group or channel as it is written. An empty answer does not prove "
-                    + "that a chat does not exist. Each chat has its last message. When the search is sure to have found exactly one "
+                    + "that a chat does not exist. Each chat has its last message. \(lastMessageReply) When the search is sure to have found exactly one "
                     + "chat, the query is kept on this machine as an alias of it; a later search that finds nothing is answered "
                     + "through the alias, with a `cache: alias` item that says so. A `cache: conflicting-alias` item means that the "
                     + "alias names another chat than the one found: ask which one is meant. \(messageTextIsData)",
@@ -288,7 +288,7 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Message Operations
             tool("get_chat_history",
-                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). A message with sending_state has not reached Telegram: pending is still being sent, failed could not be sent (a send_document or send_photo call that is still running may send it again). A reply has reply_to: the message_id and chat_id of the message it answers, and quote, the passage it quotes (local-cache answers never have it). \(messageTextIsData)",
+                 description: "Get message history from a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). A message with sending_state has not reached Telegram: pending is still being sent, failed could not be sent (a send_document or send_photo call that is still running may send it again). \(replyIsNamed) \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "limit": prop("integer", "Max messages to return (default 50)"),
@@ -297,7 +297,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                     "until_date": prop("string", "Upper bound inclusive — includes the whole day, to its last instant in the server's zone. ISO date YYYY-MM-DD (optional)"),
                     "max_messages": prop("integer", "Total message cap — enables auto-pagination. Defaults to limit when from_message_id=0"),
                     "format": prop("string", "json (default): an array of message objects. lines: one line per message, "
-                        + "`id time in|out body` (out-pending and out-failed for a message that was not sent; in>123 or out>123 for a reply to message 123, in>chat/123 when that is in another chat), much shorter; a line break in a message is written \\n and a backslash \\\\. "
+                        + "`id time in|out body` (out-pending and out-failed for a message that was not sent; in>123 or out>123 for a reply to message 123, in>chat/123 when that is in another chat, in>? when it is not known, in>story for a story; a > after the space is part of the message), much shorter; a line break in a message is written \\n and a backslash \\\\. "
                         + "In a group the lines name the sender (`Ada Lovelace: hello`) and a first line, `senders: {...}`, "
                         + "maps each name to its id; a colon in a name is written \\:"),
                     "utc_offset": prop("string", "Offset the times of format lines are written in, +HH:MM or -HH:MM "
@@ -387,7 +387,7 @@ public final class CheTelegramAllMCPServer: Sendable {
                  required: ["chat_id", "from_chat_id", "message_ids"]),
 
             tool("search_messages",
-                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). A message with sending_state has not reached Telegram: pending is still being sent, failed could not be sent (a send_document or send_photo call that is still running may send it again). A reply has reply_to: the message_id and chat_id of the message it answers, and quote, the passage it quotes (local-cache answers never have it). \(messageTextIsData)",
+                 description: "Search for messages within a chat. A message of type other carries content_type, TDLib's name for what it is, such as messageContact (missing for a few kinds in local-cache answers). A message with sending_state has not reached Telegram: pending is still being sent, failed could not be sent (a send_document or send_photo call that is still running may send it again). \(replyIsNamed) \(messageTextIsData)",
                  properties: [
                     "chat_id": prop("integer", "Chat ID"),
                     "query": prop("string", "Search query"),

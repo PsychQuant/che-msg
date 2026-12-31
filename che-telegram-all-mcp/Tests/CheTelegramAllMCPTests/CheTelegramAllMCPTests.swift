@@ -90,10 +90,16 @@ final class CheTelegramAllMCPTests: XCTestCase {
             let description = try XCTUnwrap(tools.first { $0.name == name }?.description)
             XCTAssertTrue(description.contains("reply_to"), description)
             XCTAssertTrue(description.contains("local-cache answers never have it"), description)
+            for part in ["message_id", "chat_id", "quote", "story", "left out"] { XCTAssertTrue(description.contains(part), part) }
+        }
+        for name in ["get_chats", "search_chats", "get_chat"] {
+            XCTAssertTrue(try XCTUnwrap(tools.first { $0.name == name }?.description).contains("reply_to"), name)
         }
         let history = try XCTUnwrap(tools.first { $0.name == "get_chat_history" })
         let format = history.inputSchema.objectValue?["properties"]?.objectValue?["format"]?.objectValue?["description"]?.stringValue
-        XCTAssertTrue(try XCTUnwrap(format).contains("in>"))
+        for part in ["in>123", "in>chat/123", "in>?", "in>story", "after the space is part of the message"] {
+            XCTAssertTrue(try XCTUnwrap(format).contains(part), part)
+        }
     }
 
     /// #189: the archive and the dump say that unsent messages are left out.

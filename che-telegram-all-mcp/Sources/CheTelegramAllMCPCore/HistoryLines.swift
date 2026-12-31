@@ -137,3 +137,11 @@ private func compactJSON(_ ids: [String: Int64]) -> String {
     }
     return String(decoding: data, as: UTF8.self)
 }
+
+/// How a message object says what it replies to, for the descriptions of the tools that read messages (#222).
+internal let replyIsNamed = "A reply has reply_to: type message with the message_id and chat_id of the message it answers "
+    + "(both left out when Telegram does not give them) and quote, the passage of it that is shown above the reply; or type "
+    + "story (local-cache answers never have it)."
+
+/// The same for the tools whose answers have a `last_message`.
+internal let lastMessageReply = "When that message is a reply it has reply_to, as get_chat_history describes it."
