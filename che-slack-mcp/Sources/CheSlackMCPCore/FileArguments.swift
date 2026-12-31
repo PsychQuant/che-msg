@@ -8,7 +8,7 @@ extension ToolArguments {
         case nil, .null?: return nil
         case let .string(value)? where Self.isSlackID(value): return value
         default:
-            throw ToolFailure("\(name) must be \(meaning): a Slack id made of letters and digits; a name such as "
+            throw ToolFailure("\(name) must be \(meaning): a Slack id made of capital letters and digits; a name such as "
                               + "#general is not accepted.")
         }
     }
@@ -63,4 +63,7 @@ struct FileFilter: Equatable, Sendable {
     /// Whether files shared only in direct messages are left out. A
     /// conversation asked for by its id is wanted, whatever it is.
     var leavesDirectMessagesOut: Bool { conversationID == nil && !includeDirectMessages }
+
+    /// Whether files are left out when their place cannot be told.
+    var needsPlace: Bool { conversationID != nil || !includeDirectMessages }
 }

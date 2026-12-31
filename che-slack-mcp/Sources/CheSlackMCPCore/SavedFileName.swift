@@ -34,8 +34,9 @@ enum SavedFileName {
     }
 
     /// Without path separators, control, format (bidirectional marks among
-    /// them), separator and unassigned characters, leading dots and outer
-    /// spaces.
+    /// them), separator and unassigned characters, leading dots and
+    /// combining marks and outer spaces. A leading `-`, which a command
+    /// would read as an option, becomes `_`.
     private static func cleaned(_ given: String) -> String {
         var kept = String.UnicodeScalarView()
         for scalar in given.precomposedStringWithCanonicalMapping.unicodeScalars {
@@ -44,7 +45,18 @@ enum SavedFileName {
             default: kept.append("/\\:".unicodeScalars.contains(scalar) ? "_" : scalar)
             }
         }
-        return trimmedEnd(String(String(kept).drop { $0 == "." || $0.isWhitespace }))
+        // Scalar by scalar: a dot with a combining mark is one Character,
+        // but still hides the file.
+        var name = String.UnicodeScalarView(kept.drop(while: isDroppedAtStart))
+        if name.first == "-" { name.replaceSubrange(...name.startIndex, with: CollectionOfOne("_")) }
+        return trimmedEnd(String(name))
+    }
+
+    private static func isDroppedAtStart(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .nonspacingMark, .spacingMark, .enclosingMark: true
+        default: scalar == "." || scalar.properties.isWhitespace
+        }
     }
 
     private static func trimmedEnd(_ text: String) -> String {

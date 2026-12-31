@@ -33,11 +33,11 @@ struct ArchiveDirectory {
     init(outputDir: URL, teamID: String, conversationID: String) throws(ToolFailure) {
         // The ids become directory names, so each must be a plain Slack id.
         guard ToolArguments.isSlackID(teamID) else {
-            throw ToolFailure("The workspace's team id is not letters and digits only, so it cannot name a directory "
+            throw ToolFailure("The workspace's team id is not capital letters and digits only, so it cannot name a directory "
                               + "under output_dir; import the workspace again.")
         }
         guard ToolArguments.isSlackID(conversationID) else {
-            throw ToolFailure("conversation_id must be a Slack id made of letters and digits.")
+            throw ToolFailure("conversation_id must be a Slack id made of capital letters and digits.")
         }
         self.outputDir = outputDir
         self.teamID = teamID

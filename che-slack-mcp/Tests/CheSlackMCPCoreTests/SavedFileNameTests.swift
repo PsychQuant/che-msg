@@ -16,6 +16,11 @@ struct SavedFileNameTests {
         ("  \n\t ", "file-F1"),
         (".png", "png-F1"),
         ("CON", "CON-F1"),
+        (".\u{0308}zshrc", "zshrc-F1"),
+        (".\u{FE0F}zshrc", "zshrc-F1"),
+        ("\u{0338}. .\u{20DD}x", "x-F1"),
+        ("-rf", "_rf-F1"),
+        (".--help.txt", "_-help-F1.txt"),
         ("evil\u{202E}gnp.exe", "evilgnp-F1.exe"),
         ("a\u{0000}b\u{200B}c\u{2028}.txt", "abc-F1.txt"),
         ("archive.tar.gz", "archive.tar-F1.gz"),
@@ -51,7 +56,7 @@ struct SavedFileNameTests {
         #expect(SavedFileName.make(from: "Plan", id: "F1", canvasExtension: "") == "Plan-F1")
     }
 
-    @Test("names that hold no id at their end are nobody's", arguments: ["a.png", "F1.png", "a-F1.b.c", ".save-F1.tmp", "a-.png"])
+    @Test("names that hold no id at their end are nobody's", arguments: ["a.png", "F1.png", "a-F1.b.c", "a-f1.png", ".save-F1.tmp", "a-.png"])
     func foreign(name: String) {
         #expect(SavedFileName.id(in: name) == nil)
     }
