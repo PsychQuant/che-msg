@@ -37,14 +37,25 @@ struct FileListing {
         pagesRead += 1
         var files: [SlackListedFile] = []
         for file in walk.take(answer) { files.append(try await detailed(file)) }
-        if let asked = filter.conversationID {
-            // What Slack returns beside the conversation asked for is not used.
-            for file in files where file.conversationIDs.isEmpty { undetermined.add(file) }
-            return files.filter { $0.conversationIDs.contains(asked) }
-        }
-        guard filter.leavesDirectMessagesOut else { return files }
+        guard filter.needsPlace else { return files }
         var found: [SlackListedFile] = []
         for file in files {
+            if let asked = filter.conversationID {
+                if file.conversationIDs.contains(asked) {
+                    found.append(file)
+                } else if file.isGone {
+                    found.append(file.withoutFacts)
+                } else {
+                    undetermined.add(file)
+                }
+                continue
+            }
+            // Nothing of it can be saved, so its place decides only what is
+            // said of it, and is not worth a question.
+            if file.isGone {
+                found.append(try await places.isInKnownChannel(file) ? file : file.withoutFacts)
+                continue
+            }
             switch try await places.place(of: file) {
             case .channel: found.append(file)
             case .directMessage: directMessageFilesLeftOut += 1
@@ -67,4 +78,14 @@ struct FileListing {
             return file
         }
     }
+}
+
+extension SlackListedFile {
+    /// Deleted, or hidden by the plan's limit: Slack often sends these
+    /// without their conversations.
+    var isGone: Bool { kind == .deleted || kind == .hidden }
+
+    /// Only the id, the mode and what makes the kind: the file may be one of
+    /// a direct message.
+    var withoutFacts: SlackListedFile { SlackListedFile(id: id, mode: mode, isHiddenByLimit: isHiddenByLimit) }
 }

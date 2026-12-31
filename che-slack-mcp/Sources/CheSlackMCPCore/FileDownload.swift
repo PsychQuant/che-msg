@@ -52,7 +52,7 @@ final class FileDownload {
         if isCanvas, isPage, Self.isSignInPage(head) {
             throw Refused(reason: "Slack answered with what looks like a sign-in page instead of the canvas.", checksSession: true)
         }
-        if hasFormOrScript, let copy, !copy.isUnchanged, !Self.hasFormOrScript(copy.head) {
+        if hasFormOrScript, let copy, !copy.isUnchanged, !copy.head.isEmpty, !Self.hasFormOrScript(copy.head) {
             throw Refused(reason: "Slack answered with a page that has a form or a script, which the copy saved before does "
                           + "not have, so the copy was kept; move it aside to save the page.", checksSession: true)
         }
@@ -63,7 +63,7 @@ final class FileDownload {
         guard isPage || contentType == "text/plain" else {
             return "Slack answered with neither a page nor text instead of the canvas."
         }
-        guard let saved = item.saved, (saved.name as NSString).pathExtension.lowercased() != canvasExtension else { return nil }
+        guard let saved = item.saved, saved.size > 0, (saved.name as NSString).pathExtension.lowercased() != canvasExtension else { return nil }
         return "Slack answered with another type than that of the copy saved before, so the copy was kept; move it aside to "
             + "save the answer."
     }
@@ -152,8 +152,14 @@ final class FileDownload {
                 throw Refused(reason: "Slack sent an empty canvas; the copy saved before was kept.")
             }
         }
-        try partial.move(to: file, markQuarantined)
-        return (saved.name, true, "It replaced the copy saved before.")
+        // Only an empty copy is replaced by an answer of another type, which
+        // then needs another extension.
+        let stem = saved.name as NSString
+        let name = isCanvas && stem.pathExtension != canvasExtension
+            ? stem.deletingPathExtension + ".\(canvasExtension)" : saved.name
+        try partial.move(to: item.directory.url.appendingPathComponent(name), markQuarantined)
+        if name != saved.name { unlink(file.path) }
+        return (name, true, "It replaced the copy saved before.")
     }
 
     private var canvasExtension: String { isPage ? "html" : "txt" }

@@ -80,23 +80,45 @@ struct SaveFilesAnswerTests {
         #expect(try output.read("T01/C01/files/Plan-F1.html") == "<script>2</script>")
     }
 
+    @Test("an empty copy of a canvas is replaced by any canvas that comes later, under a name with its extension", arguments: [
+        ("text/html", "text/plain", "later", "Plan-F1.txt"), ("text/plain", "text/html", "<p>later</p>", "Plan-F1.html"),
+        ("text/html", "text/html", "<script>later()</script>", "Plan-F1.html"),
+    ])
+    func emptyCopy(first: String, second: String, body: String, name: String) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let transport = FilesTransport([FilesFake.canvas("F1")], ["F1": FilesTransport.body("", type: first)])
+        #expect(try await SaveFiles.run(transport, output).status("F1") == "saved")
+        transport.set("F1", FilesTransport.body(body, type: second))
+
+        let answer = try await SaveFiles.run(transport, output)
+
+        #expect(answer.status("F1") == "saved", "\(answer.raw)")
+        #expect(answer.path("F1") == "T01/C01/files/\(name)")
+        #expect(SaveFiles.saved(output) == ["T01/C01/files/\(name)"])
+        #expect(try output.read("T01/C01/files/\(name)") == body)
+    }
+
     // spectra-scenario: slack-files / A conversation asked for / files Slack returns for it
     @Test("spec: of the files Slack returns for a conversation, only those it says are there are used")
     func otherConversation() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
-        let files = [FilesFake.uploaded("F1", ims: ["D01"]), FilesFake.uploaded("F2"), FilesFake.uploaded("F3", groups: ["C01"])]
+        let files = [FilesFake.uploaded("F1", name: "private.png", ims: ["D01"]), FilesFake.uploaded("F2"), FilesFake.uploaded("F3", groups: ["C01"])]
         let transport = FilesTransport(files, ["F1", "F2", "F3"].reduce(into: [:]) { $0[$1] = FilesTransport.body("abc") })
         let asked: [String: Value] = ["conversation_id": .string("C01")]
 
         let listed = try ListFilesToolTests.object(try await ListFilesToolTests.call(ListFilesToolTests.onePage(files), asked))
         #expect(ListFilesToolTests.ids(listed) == ["F3"])
-        #expect(listed["undetermined_file_ids"] as? [String] == ["F2"])
-        #expect(listed["undetermined_files_left_out"] as? Int == 1)
+        #expect(listed["undetermined_file_ids"] as? [String] == ["F1", "F2"])
+        #expect((listed["note"] as? String)?.contains("this conversation") == true)
+        #expect(!"\(listed)".contains("private.png"))
+        #expect(listed["undetermined_files_left_out"] as? Int == 2)
 
         let answer = try await SaveFiles.run(transport, output, asked.merging(["all": .bool(true)]) { $1 })
         #expect(transport.downloads == ["F3"])
-        #expect(answer.object["undetermined_file_ids"] as? [String] == ["F2"])
+        #expect(answer.object["undetermined_file_ids"] as? [String] == ["F1", "F2"])
+        #expect(!answer.raw.contains("private.png"))
         #expect(answer.complete == false)
         #expect(answer.note.contains("file_ids") && !answer.note.contains("include_direct_messages"), "\(answer.note)")
     }

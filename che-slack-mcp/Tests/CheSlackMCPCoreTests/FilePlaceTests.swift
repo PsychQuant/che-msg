@@ -142,4 +142,45 @@ struct FilePlaceTests {
         #expect(chosen.object["undetermined_files_left_out"] == nil)
         #expect(chosen.complete == true)
     }
+
+    /// Deleted or hidden files with a name, in a channel, in a direct
+    /// message, somewhere unknown and nowhere.
+    static let gone = [
+        #"{"id":"F1","name":"n1","title":"t1","user":"U02","mode":"tombstone","channels":["C01"]}"#,
+        #"{"id":"F2","name":"n2","title":"t2","user":"U02","mode":"tombstone","ims":["D01"]}"#,
+        #"{"id":"F3","name":"n3","title":"t3","user":"U02","mode":"hidden_by_limit","groups":["G99"]}"#,
+        #"{"id":"F4","name":"n4","title":"t4","user":"U02","mode":"hosted","is_hidden_by_limit":1}"#,
+    ]
+
+    // spectra-scenario: slack-files / Files that are gone / what is said of them
+    @Test("spec: a deleted or hidden file is listed wherever it was, with its facts only when that is a known channel",
+          arguments: [nil, "C01"])
+    func gone(conversation: String?) async throws {
+        let filter: [String: Value] = conversation.map { ["conversation_id": .string($0)] } ?? [:]
+        let transport = ListFilesToolTests.onePage(Self.gone)
+        let object = try ListFilesToolTests.object(try await ListFilesToolTests.call(transport, filter))
+        #expect(ListFilesToolTests.ids(object) == ["F1", "F2", "F3", "F4"])
+        let files = try #require(object["files"] as? [[String: Any]])
+        #expect(files.map { $0["name"] as? String } == ["n1", nil, nil, nil])
+        #expect(files.map { $0["kind"] as? String } == ["deleted", "deleted", "hidden", "hidden"])
+        for file in files.dropFirst() { #expect(Set(file.keys) == ["id", "kind", "mode", "conversation_ids"]) }
+        #expect(files.dropFirst().allSatisfy { ($0["conversation_ids"] as? [String])?.isEmpty == true })
+        #expect(object["undetermined_files_left_out"] as? Int == 0)
+        #expect(!transport.methods.contains("conversations.info"))
+
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let answer = try await SaveFiles.run(FilesTransport(Self.gone), output, filter.merging(["all": .bool(true)]) { $1 })
+        #expect(answer.object["cannot_be_saved"] as? Int == 4)
+        #expect(answer.complete == true, "\(answer.raw)")
+        #expect(!answer.note.contains("file_ids"))
+        for hidden in ["n2", "t2", "n3", "t3", "n4", "t4"] { #expect(!answer.raw.contains("\"\(hidden)\"")) }
+    }
+
+    @Test("with include_direct_messages a deleted file has its facts wherever it was")
+    func goneIncluded() async throws {
+        let object = try ListFilesToolTests.object(try await ListFilesToolTests.call(
+            ListFilesToolTests.onePage(Self.gone), ["include_direct_messages": .bool(true)]))
+        #expect((object["files"] as? [[String: Any]])?.map { $0["name"] as? String } == ["n1", "n2", "n3", "n4"])
+    }
 }

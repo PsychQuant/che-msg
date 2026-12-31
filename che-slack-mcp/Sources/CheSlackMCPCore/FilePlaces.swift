@@ -28,11 +28,10 @@ final class FilePlaces {
     /// A file in a channel is a channel's file, wherever else it is.
     func place(of file: SlackListedFile) async throws -> Place {
         try await readConversations()
-        let ids = file.conversationIDs
-        if ids.contains(where: { kinds?[$0].map(Self.isDirect) == false }) { return .channel }
+        if namesKnownChannel(file) { return .channel }
         // An id only in `ims` is not asked about: the field can put a file
         // on no other side than the one that is left out.
-        var undetermined = ids.isEmpty
+        var undetermined = file.conversationIDs.isEmpty
         for id in file.channels + file.groups {
             switch try await kind(of: id).map(Self.isDirect) {
             case false?: return .channel
@@ -41,6 +40,17 @@ final class FilePlaces {
             }
         }
         return undetermined ? .undetermined : .directMessage
+    }
+
+    /// Whether the user's conversation list, or an answer had before, shows
+    /// a channel of the file. Asks about no id.
+    func isInKnownChannel(_ file: SlackListedFile) async throws -> Bool {
+        try await readConversations()
+        return namesKnownChannel(file)
+    }
+
+    private func namesKnownChannel(_ file: SlackListedFile) -> Bool {
+        file.conversationIDs.contains { kinds?[$0].map(Self.isDirect) == false }
     }
 
     /// `ids` with public channels first, then private ones, then direct
@@ -115,8 +125,8 @@ struct UndeterminedFiles {
     func note(for filter: FileFilter) -> String? {
         guard count > 0 else { return nil }
         guard filter.conversationID == nil else {
-            return "Slack names no conversation for the files in undetermined_file_ids, so they were left out; to have "
-                + "them, give their ids to save_files as file_ids."
+            return "Slack does not say that the files in undetermined_file_ids are in this conversation (it names none or "
+                + "only others), so they were left out; to have them, give their ids to save_files as file_ids."
         }
         return "Slack does not say whether the files in undetermined_file_ids are shared only in direct messages, so they "
             + "were left out; to have them, set include_direct_messages, or give their ids to save_files as file_ids."
