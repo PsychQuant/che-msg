@@ -267,7 +267,7 @@ The content type SHALL be judged so, a page being `text/html` or `application/xh
 - An uploaded file may be a page or JSON only when Slack lists it as one, by its type or its name, and with a size.
 - An uploaded file without a listed size may otherwise only have the type Slack lists for it, or `application/octet-stream`.
 
-Words in the text of a canvas SHALL NOT count. A canvas with any other form or script SHALL be saved only when `auth.test` confirms the session. A copy of a canvas saved before that is not empty SHALL stay, and the file SHALL be `failed`, when the answer is refused, when it is text and the copy a page or the other way round, and when it has a form or a script and the copy has none.
+Words in the text of a canvas SHALL NOT count. A canvas with any other form or script SHALL be saved only when `auth.test` confirms the session. A copy of a canvas saved before that is not empty SHALL stay, and the file SHALL be `failed`, when the answer is refused, when it is text and the copy a page or the other way round, when it has a form or a script and the copy has none, and when the copy cannot be read. Whether a copy is empty SHALL be told from its size, and types SHALL be compared by the extension without regard to letter case; a copy keeps its own name when the type is the same.
 
 What cannot be told apart: a page without a form, a script or a password field that Slack sends with status 200 instead of a canvas, such as an unknown error page, is saved as the canvas and replaces the copy of one. An uploaded file with the listed size is not looked into further.
 
@@ -333,6 +333,7 @@ After an answer that a session no longer valid would explain, the tool SHALL ask
 | a page | `application/xhtml+xml` with a sign-in form |
 | a page | `error` as `text/plain` |
 | a page without a script | a page with a script |
+| a page that cannot be read | another page |
 
 ---
 ### Requirement: Quarantine of saved files
