@@ -201,7 +201,7 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 
 These two tools need a binary after 0.12.0.
 
-`list_files` lists the files of a workspace, or of one `conversation_id`. For a whole workspace, files that are only in direct messages are left out, and the answer says how many; `include_direct_messages: true` lists them too. When Slack does not say whether a file is only in direct messages, it is left out too, and `undetermined_file_ids` has its id, without its name. `has_more` and `next_page` say whether to read on. Slack also counts files you cannot see, so the answer does not repeat Slack's total.
+`list_files` lists the files of a workspace, or of one `conversation_id`. For a whole workspace, files that are only in direct messages are left out, and the answer says how many; `include_direct_messages: true` lists them too. When Slack does not say whether a file is only in direct messages, it is left out too, and `undetermined_file_ids` has its id, without its name; so it is with a file that Slack returns for a `conversation_id` without saying that it is there. Of a deleted or hidden file that may be from a direct message you see only id, kind and mode. `has_more` and `next_page` say whether to read on. Slack also counts files you cannot see, so the answer does not repeat Slack's total.
 
 `save_files` takes either `file_ids` or `all: true` with the same filters, and writes to `<output_dir>/<team_id>/<conversation_id>/files/`, beside the day files of an archive.
 
