@@ -22,6 +22,7 @@ final class FileSaver {
         let address: String
         let directory: SavedFilesDirectory
         var saved: SavedFilesDirectory.Saved?
+        var isSavedCanvas: Bool { saved != nil && file.kind == .canvas }
     }
 
     let client: SlackWebClient
@@ -36,8 +37,12 @@ final class FileSaver {
     var requests = 0
     private var bytes = 0
     private var started = Date()
-    /// What each directory holds, read once while the files are sorted.
-    private var contents: [String: [String: SavedFilesDirectory.Saved]] = [:]
+    private struct Copy {
+        let directory: SavedFilesDirectory
+        let saved: SavedFilesDirectory.Saved
+    }
+    private var knownCopies: [String: Copy]?
+    private let places: FilePlaces
 
     init(client: SlackWebClient, credential: SlackCredential, teamID: String, request: Request,
          limits: FileSaveLimits, now: @escaping @Sendable () -> Date,
@@ -49,17 +54,23 @@ final class FileSaver {
         self.limits = limits
         self.now = now
         self.markQuarantined = markQuarantined
+        places = FilePlaces(client: client, credential: credential)
     }
 
     func run() async throws {
-        let items = try await wantedFiles().compactMap(item)
+        var items: [Item] = []
+        for file in try await wantedFiles() {
+            if let item = try await item(file) { items.append(item) }
+        }
         started = now()
-        // New files first: canvases saved before are fetched again on every
-        // call, the one checked longest ago first, so each call gets further.
-        let new = items.filter { $0.saved == nil || $0.file.kind == .uploaded }
-        let again = items.filter { $0.saved != nil && $0.file.kind != .uploaded }
+        // What is not on disk comes first, then uploads of another size.
+        // Canvases on disk are fetched again on every call, the one checked
+        // longest ago first, so that each call gets further.
+        let missing = items.filter { $0.saved == nil }
+        let changed = items.filter { $0.saved != nil && !$0.isSavedCanvas }
+        let again = items.filter(\.isSavedCanvas)
             .sorted { ($0.saved?.modified ?? .distantPast) < ($1.saved?.modified ?? .distantPast) }
-        for group in Self.byDirectory(new) + Self.byDirectory(again) { try await save(group) }
+        for group in [missing, changed, again].flatMap(Self.byDirectory) { try await save(group) }
     }
 
     /// Groups in the order of their first item.
@@ -84,7 +95,7 @@ final class FileSaver {
                 }
             }
         case let .all(filter):
-            var listing = FileListing(client: client, credential: credential, filter: filter)
+            var listing = FileListing(client: client, credential: credential, filter: filter, places: places)
             while listing.pagesRead < limits.listPages, let found = try await listing.next() { files += found }
             progress.listingComplete = listing.walk.nextPage == nil
             if filter.leavesDirectMessagesOut {
@@ -96,8 +107,8 @@ final class FileSaver {
     }
 
     /// The file to fetch, or nil after recording why it is not fetched.
-    private func item(_ file: SlackListedFile) -> Item? {
-        do throws(ToolFailure) {
+    private func item(_ file: SlackListedFile) async throws -> Item? {
+        do {
             guard ToolArguments.isSlackID(file.id) else { throw ToolFailure("Its id is not letters and digits.") }
             switch file.kind {
             case .uploaded, .canvas: break
@@ -105,10 +116,10 @@ final class FileSaver {
             case .deleted: return done(file, .unavailable, reason: "It was deleted in Slack.")
             case .hidden: return done(file, .unavailable, reason: "It is too old for the workspace's plan.")
             case .other:
-                return done(file, .unavailable, reason: "Slack does not say that it is an uploaded file or a canvas; "
-                            + "when it was found with all, try its id in file_ids.")
+                return done(file, .unavailable, reason: "It is neither an uploaded file nor a canvas, or Slack does not "
+                            + "say so; this tool does not save it.")
             }
-            let (directory, saved) = try place(of: file)
+            let (directory, saved) = try await place(of: file)
             if let saved {
                 guard saved.isRegular else {
                     throw ToolFailure("\(directory.relativePath(saved.name)) is not a regular file; move it aside.")
@@ -124,7 +135,7 @@ final class FileSaver {
                 throw ToolFailure("Slack gives no address for it.")
             }
             return Item(file: file, address: address, directory: directory, saved: saved)
-        } catch {
+        } catch let error as ToolFailure {
             return done(file, .failed, reason: error.message)
         }
     }
@@ -137,33 +148,41 @@ final class FileSaver {
         return nil
     }
 
-    /// Where the file goes: where it is saved already, in any of its
-    /// conversations, or else the first of them. Channels come before
-    /// private ones and direct messages, each in the order of their ids, so
-    /// the answer does not depend on the order Slack uses.
-    private func place(of file: SlackListedFile) throws(ToolFailure)
-        -> (SavedFilesDirectory, SavedFilesDirectory.Saved?) {
-        var ids = (file.channels.sorted() + file.groups.sorted() + file.ims.sorted()).filter(ToolArguments.isSlackID)
+    /// Where the file goes, and its copy: where a copy is saved already,
+    /// whatever conversation that is, or else its first conversation in the
+    /// order of `FilePlaces`, which is the same on every run.
+    private func place(of file: SlackListedFile) async throws -> (SavedFilesDirectory, SavedFilesDirectory.Saved?) {
+        var ids = file.conversationIDs.filter(ToolArguments.isSlackID)
         if ids.isEmpty, case let .all(filter) = request.selection, let asked = filter.conversationID { ids = [asked] }
-        var directories: [SavedFilesDirectory] = []
-        for id in ids {
-            directories.append(SavedFilesDirectory(archive: try ArchiveDirectory(outputDir: request.outputDir, teamID: teamID,
-                                                                                 conversationID: id)))
+        if let copy = try copies()[file.id] {
+            warnOfGit(copy.directory)
+            return (copy.directory, copy.saved)
         }
-        directories.append(SavedFilesDirectory(archive: try ArchiveDirectory(withoutConversationIn: request.outputDir,
-                                                                             teamID: teamID)))
-        for directory in directories {
-            if let saved = try content(of: directory)[file.id] { return (directory, saved) }
-        }
-        return (directories[0], nil)
+        return (try directory(try await places.ordered(ids).first ?? ArchiveDirectory.withoutConversation), nil)
     }
 
-    private func content(of directory: SavedFilesDirectory) throws(ToolFailure) -> [String: SavedFilesDirectory.Saved] {
-        if let known = contents[directory.url.path] { return known }
-        let saved = try directory.saved()
-        contents[directory.url.path] = saved
-        if !saved.isEmpty { warnOfGit(directory) }
-        return saved
+    private func directory(_ conversation: String) throws(ToolFailure) -> SavedFilesDirectory {
+        SavedFilesDirectory(archive: conversation == ArchiveDirectory.withoutConversation
+            ? try ArchiveDirectory(withoutConversationIn: request.outputDir, teamID: teamID)
+            : try ArchiveDirectory(outputDir: request.outputDir, teamID: teamID, conversationID: conversation))
+    }
+
+    /// Every copy in the team's directory by file id, read once. A
+    /// conversation's directory that is a link, or cannot be read, is passed
+    /// over. Of two copies the regular file counts, then the first by path.
+    private func copies() throws(ToolFailure) -> [String: Copy] {
+        if let known = knownCopies { return known }
+        var found: [String: Copy] = [:]
+        let team = try directory(ArchiveDirectory.withoutConversation).archive.teamDir
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: team.path)) ?? []).sorted()
+        for name in names where name == ArchiveDirectory.withoutConversation || ToolArguments.isSlackID(name) {
+            guard let directory = try? directory(name), let saved = try? directory.saved() else { continue }
+            for (id, copy) in saved where found[id] == nil || (copy.isRegular && found[id]?.saved.isRegular == false) {
+                found[id] = Copy(directory: directory, saved: copy)
+            }
+        }
+        knownCopies = found
+        return found
     }
 
     // MARK: - Fetching
@@ -172,7 +191,7 @@ final class FileSaver {
     /// the directory cannot be had, only these files fail.
     private func save(_ items: [Item]) async throws {
         guard progress.stopped == nil, let directory = items.first?.directory else {
-            progress.left += items.count
+            items.forEach(leave)
             return
         }
         do {
@@ -184,7 +203,7 @@ final class FileSaver {
                 for var item in items {
                     if progress.stopped == nil { progress.stopped = usedUp(next: item.file) }
                     guard progress.stopped == nil else {
-                        progress.left += 1
+                        leave(item)
                         continue
                     }
                     item.saved = saved[item.file.id]
@@ -195,6 +214,11 @@ final class FileSaver {
             for item in items { done(item.file, .failed, reason: failure.message) }
         }
         warnOfGit(directory)
+    }
+
+    private func leave(_ item: Item) {
+        progress.left += 1
+        if item.isSavedCanvas { progress.savedCanvasesLeft += 1 }
     }
 
     private func warnOfGit(_ directory: SavedFilesDirectory) {
@@ -228,34 +252,39 @@ final class FileSaver {
         }
         do {
             try await download.run(client, credential)
+            if download.hasFormOrScript, try await !sessionIsValid() {
+                throw FileDownload.Refused(reason: "The canvas has a form or a script and Slack did not confirm the "
+                                           + "session, so it may be a sign-in page.")
+            }
             let result = try download.keep()
             done(item.file, result.isNew ? .saved : .skipped, path: item.directory.relativePath(result.name),
                  bytes: download.partial.size, note: result.note)
         } catch let refused as FileDownload.Refused {
-            if refused.checksSession { try await checkSession() }
+            if refused.checksSession { _ = try await sessionIsValid() }
             done(item.file, .failed, reason: refused.reason)
         } catch let failure as ToolFailure {
             done(item.file, .failed, reason: failure.message)
         } catch let SlackError.rateLimited(seconds) {
             progress.stopped = .rate_limited
             progress.retryAfterSeconds = seconds
-            progress.left += 1
+            leave(item)
         } catch let SlackError.network(description) {
             done(item.file, .failed, reason: "Network error: \(description)")
         }
     }
 
     /// Asks `auth.test` after an answer that a session no longer valid would
-    /// explain, and throws when it is that; any other trouble with the
-    /// question leaves the file's own reason.
-    private func checkSession() async throws {
+    /// explain, and throws when it is that. False when any other trouble
+    /// with the question leaves it open.
+    private func sessionIsValid() async throws -> Bool {
         requests += 1
         do {
             _ = try await client.authTest(credential: credential)
+            return true
         } catch let error as SlackError {
             switch error {
             case .sessionInvalid, .enterpriseRestricted: throw error
-            case .rateLimited, .slackError, .network: return
+            case .rateLimited, .slackError, .network: return false
             }
         }
     }

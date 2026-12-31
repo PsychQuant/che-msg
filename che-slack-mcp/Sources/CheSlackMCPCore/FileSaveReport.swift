@@ -6,7 +6,7 @@ import Foundation
 struct FileSaveLimits: Sendable {
     /// Downloads and session checks: the archive's number.
     var requests = SlackToolHandler.archiveRequestBudget
-    /// Counted from the end of the listing; a file begun is finished, so
+    /// Counted from when the list is read; a file begun is finished, so
     /// that one on a slow connection is saved at all.
     var seconds = 300
     /// Bytes downloaded, 1 GiB. Not applied to a call's first file.
@@ -50,11 +50,15 @@ struct FileSaveReport: Encodable {
     let _notice = SlackToolHandler.messageNotice
     let team_id: String
     let output_dir: String
+    /// Every wanted file was looked at and none failed or was left. Says
+    /// nothing about those in `cannot_be_saved`.
     let complete: Bool
     let counts: Counts
     let files: [Entry]
     let files_not_shown: Int?
     let left: Int
+    /// Links and unavailable files.
+    let cannot_be_saved: Int
     let listing_complete: Bool?
     let direct_message_files_left_out: Int?
     let undetermined_files_left_out: Int?
@@ -69,6 +73,8 @@ struct FileSaveReport: Encodable {
 struct FileSaveProgress {
     var entries: [FileSaveReport.Entry] = []
     var left = 0
+    /// Those of `left` that are canvases with a copy on disk.
+    var savedCanvasesLeft = 0
     var stopped: FileSaveReport.StopReason?
     var retryAfterSeconds: Int?
     /// Nil when no list was read.
@@ -77,6 +83,8 @@ struct FileSaveProgress {
     /// Nil when nothing is left out for its place.
     var undetermined: UndeterminedFiles?
     var warning: String?
+
+    private var cannotBeSaved: Int { count(.link) + count(.unavailable) }
 
     func count(_ status: FileSaveReport.Status) -> Int { entries.count { $0.status == status } }
 
@@ -92,6 +100,7 @@ struct FileSaveProgress {
                                   && (undetermined?.count ?? 0) == 0, counts: counts,
                               files: Array(sorted.prefix(limit)),
                               files_not_shown: sorted.count > limit ? sorted.count - limit : nil, left: left,
+                              cannot_be_saved: cannotBeSaved,
                               listing_complete: listingComplete,
                               direct_message_files_left_out: directMessageFilesLeftOut,
                               undetermined_files_left_out: undetermined?.count,
@@ -108,8 +117,20 @@ struct FileSaveProgress {
             case .byte_budget: "downloaded as much as one call may"
             case .rate_limited: "was rate limited by Slack"
             }
-            notes.append("This call \(why), so \(left) files were not looked at. Calling again with the same arguments goes "
-                         + "on with them.")
+            notes.append("This call \(why), so \(left == 1 ? "1 file was" : "\(left) files were") not looked at. Calling "
+                         + "again with the same arguments goes on with what is not saved yet.")
+            if count(.failed) > 0 {
+                notes.append("Files that failed are tried again on every call and use its budget; to leave them out, name "
+                             + "the others in file_ids.")
+            }
+        }
+        if savedCanvasesLeft > 0 {
+            notes.append("\(savedCanvasesLeft == 1 ? "1 of them is a canvas" : "\(savedCanvasesLeft) of them are canvases") "
+                         + "already saved, only not compared with Slack again. Each call compares the ones not compared for "
+                         + "longest first; with more canvases than one call can fetch, complete stays false.")
+        }
+        if cannotBeSaved > 0 {
+            notes.append("This tool cannot save \(cannotBeSaved) of the files: those with the status link or unavailable.")
         }
         if listingComplete == false {
             notes.append("The list of files is longer than one call reads, so older files were not looked at, and calling "

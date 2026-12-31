@@ -8,7 +8,7 @@ import SlackWebLib
 @Suite("save_files failures", .timeLimit(.minutes(1)))
 struct SaveFilesFailureTests {
     static let html = "text/html; charset=utf-8"
-    static let signIn = #"<!DOCTYPE html><html><head><title>Sign in | Slack</title></head><body><form action="/signin"></form></body></html>"#
+    static let signIn = #"<!DOCTYPE html><html><head><title>Sign in | Slack</title></head><body><form method="post" action="/signin"></form></body></html>"#
 
     /// F1 is what the test is about, F2 a file that works.
     static func transport(_ first: String, _ answer: ScriptedAnswer) -> FilesTransport {
@@ -42,13 +42,32 @@ struct SaveFilesFailureTests {
         #expect(transport.methods.contains("auth.test") == sessionChecked)
     }
 
-    @Test("a canvas that mentions signing in is saved")
-    func canvasAboutSigningIn() async throws {
+    @Test("a canvas is saved whatever its text says; one with a form or a script only while the session is valid", arguments: [
+        (#"<h1>How to sign in</h1><p>Use &lt;form&gt; at <a href="https://slack.com/signin">signin</a></p>"#, false),
+        ("<script>render()</script><h1>Designing the blog in July: sign in, login</h1>", true),
+        (#"<form action="/designing"><input type="checkbox"></form><p>login</p>"#, true),
+    ])
+    func canvasText(text: String, sessionChecked: Bool) async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }
-        let text = #"<h1>How to sign in</h1><p>Use &lt;form&gt; at <a href="https://slack.com/signin">signin</a></p>"#
-        let answer = try await SaveFiles.run(Self.transport(FilesFake.canvas("F1"), FilesTransport.body(text, type: Self.html)), output)
-        #expect(answer.status("F1") == "saved")
+        let transport = Self.transport(FilesFake.canvas("F1"), FilesTransport.body(text, type: Self.html))
+        #expect(try await SaveFiles.run(transport, output).status("F1") == "saved")
+        #expect(transport.methods.contains("auth.test") == sessionChecked)
+
+        let again = TemporaryDirectory()
+        defer { again.remove() }
+        transport.set(method: "auth.test", Fake.slackError("some_error"))
+        #expect(try await SaveFiles.run(transport, again).status("F1") == (sessionChecked ? "failed" : "saved"))
+    }
+
+    @Test("signs of a sign-in page are tags, not words", arguments: [
+        (#"<input name="p" type="password">"#, true), ("<INPUT TYPE=password>", true),
+        (#"<form action="https://x.slack.com/sso/saml/start">"#, true), ("<form method=post action='/sign-in?x=1'>", true),
+        (#"<form action="/assigning/login-help">"#, false), (#"<input type="text" value="password">"#, false),
+        (#"<form><p>sign in</p>"#, false), ("password signin login", false),
+    ])
+    func signInPages(html: String, expected: Bool) {
+        #expect(FileDownload.isSignInPage(Data(html.utf8)) == expected)
     }
 
     @Test("an HTML file that was uploaded is saved when its size is right")

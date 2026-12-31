@@ -16,7 +16,7 @@ final class FileDownload {
     private let maxBytes: Int
     private let markQuarantined: @Sendable (URL) throws -> Void
     private var contentType = ""
-    /// The first bytes of a canvas, for `isSignInPage`.
+    /// The first bytes of a canvas, for the checks of its tags.
     private var head = Data()
     private static let headBytes = 256 * 1024
 
@@ -70,14 +70,27 @@ final class FileDownload {
         }
     }
 
-    /// A page with a form or a script that speaks of signing in. In a
-    /// canvas's own text `<` is written `&lt;`, so the tags are the page's;
-    /// whether Slack puts either tag into a canvas was not measured.
+    /// Whether a canvas has a tag that a page of Slack's own could have. In
+    /// a canvas's text `<` is written `&lt;`; whether Slack puts such a tag
+    /// into a canvas was not measured, so the session decides.
+    var hasFormOrScript: Bool {
+        guard isCanvas, isPage else { return false }
+        let page = String(decoding: head, as: UTF8.self).lowercased()
+        return page.contains("<form") || page.contains("<script")
+    }
+
+    /// Whether a page asks for a password, or has a form that posts to an
+    /// address with a part such as `signin`. Words in the text do not count.
     static func isSignInPage(_ head: Data) -> Bool {
         let page = String(decoding: head, as: UTF8.self).lowercased()
-        return (page.contains("<form") || page.contains("<script"))
-            && ["signin", "sign in", "sign-in", "login", "log in"].contains(where: page.contains)
+        if page.range(of: #"<input\b[^>]*\stype\s*=\s*["']?password\b"#, options: .regularExpression) != nil { return true }
+        let forms = page.matches(of: /<form\b[^>]*\saction\s*=\s*["']?([^"'\s>]*)/)
+        return forms.contains { form in
+            form.output.1.split { "/?#&=.:".contains($0) }.contains { signInParts.contains(String($0)) }
+        }
     }
+
+    private static let signInParts: Set<String> = ["signin", "sign-in", "sign_in", "login", "log-in", "sso", "saml"]
 
     /// Puts the file in place, or leaves a canvas that did not change.
     func keep() throws -> (name: String, isNew: Bool, note: String?) {

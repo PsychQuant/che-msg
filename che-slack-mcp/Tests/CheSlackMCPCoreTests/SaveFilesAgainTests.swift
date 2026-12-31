@@ -86,6 +86,7 @@ struct SaveFilesAgainTests {
         #expect(first.left == 3)
         #expect(first.complete == false)
         #expect(first.note.contains("again"))
+        #expect(!first.note.contains("canvas") && !first.note.contains("failed"), "\(first.note)")
         #expect(transport.downloads == ["F1", "F2"])
 
         _ = try await SaveFiles.run(transport, output, limits: limits)
@@ -125,7 +126,9 @@ struct SaveFilesAgainTests {
         transport.list([FilesFake.canvas("F1"), FilesFake.canvas("F2"), FilesFake.canvas("F3")])
         transport.set("F3", FilesTransport.body("3", type: Self.page))
 
-        _ = try await SaveFiles.run(transport, output, limits: FileSaveLimits(requests: 2))
+        let two = try await SaveFiles.run(transport, output, limits: FileSaveLimits(requests: 2))
+        #expect(two.note.contains("1 of them is a canvas already saved"), "\(two.note)")
+        #expect(two.note.contains("complete stays false"))
         _ = try await SaveFiles.run(transport, output, limits: FileSaveLimits(requests: 1))
 
         #expect(transport.downloads == ["F1", "F2", "F3", "F2", "F1"])
@@ -155,5 +158,27 @@ struct SaveFilesAgainTests {
         #expect(answer.complete == false)
         #expect(answer.note.contains("conversation_id"))
         #expect(answer.status("F1") == "saved")
+    }
+
+    @Test("a file that is not saved yet comes before a copy to replace, whatever the order of the list")
+    func missingFirst() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let transport = FilesTransport([FilesFake.uploaded("F1", channels: ["C01"])], ["F1": FilesTransport.body("abc")])
+        _ = try await SaveFiles.run(transport, output)
+        transport.list([FilesFake.uploaded("F1", size: 4, channels: ["C01"]), FilesFake.uploaded("F2", channels: ["C01"])])
+        transport.set("F2", FilesTransport.body("abc"))
+        _ = try await SaveFiles.run(transport, output, limits: FileSaveLimits(requests: 1))
+        #expect(transport.downloads == ["F1", "F2"])
+    }
+
+    @Test("when files failed and others are left, the note says that they are tried again and how to leave them out")
+    func failuresInTheWay() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let transport = FilesTransport(["F1", "F2"].map { FilesFake.uploaded($0, channels: ["C01"]) })
+        let answer = try await SaveFiles.run(transport, output, limits: FileSaveLimits(requests: 1))
+        #expect(answer.left == 1)
+        #expect(answer.note.contains("failed") && answer.note.contains("file_ids"), "\(answer.note)")
     }
 }

@@ -6,6 +6,8 @@ import SlackWebLib
 struct FileListing {
     /// Slack's own default; its documentation gives no maximum.
     static let pageSize = 100
+    /// `files.info` requests of one listing.
+    static let maxDetails = 100
 
     let client: SlackWebClient
     let credential: SlackCredential
@@ -15,14 +17,16 @@ struct FileListing {
     private(set) var directMessageFilesLeftOut = 0
     private(set) var pagesRead = 0
     private(set) var undetermined = UndeterminedFiles()
-    private var places: FilePlaces
+    private var details = 0
+    private let places: FilePlaces
 
-    init(client: SlackWebClient, credential: SlackCredential, filter: FileFilter, from page: Int = 1) {
+    init(client: SlackWebClient, credential: SlackCredential, filter: FileFilter, from page: Int = 1,
+         places: FilePlaces? = nil) {
         self.client = client
         self.credential = credential
         self.filter = filter
         walk = SlackFileWalk(from: page)
-        places = FilePlaces(client: client, credential: credential)
+        self.places = places ?? FilePlaces(client: client, credential: credential)
     }
 
     /// The next page's files that are wanted; nil at the end of the list.
@@ -31,7 +35,8 @@ struct FileListing {
         let answer = try await client.filesList(channel: filter.conversationID, page: page, count: Self.pageSize,
                                                 credential: credential)
         pagesRead += 1
-        let files = walk.take(answer)
+        var files: [SlackListedFile] = []
+        for file in walk.take(answer) { files.append(try await detailed(file)) }
         guard filter.leavesDirectMessagesOut else { return files }
         var found: [SlackListedFile] = []
         for file in files {
@@ -42,5 +47,19 @@ struct FileListing {
             }
         }
         return found
+    }
+
+    /// A file of the mode `file_access` (shared through Slack Connect) comes
+    /// without its facts; Slack documents asking `files.info` for them. It
+    /// stays as it is when Slack answers with an error.
+    private mutating func detailed(_ file: SlackListedFile) async throws -> SlackListedFile {
+        guard file.mode == "file_access", details < Self.maxDetails, ToolArguments.isSlackID(file.id) else { return file }
+        details += 1
+        do {
+            let answer = try await client.fileInfo(id: file.id, credential: credential)
+            return answer.id == file.id ? answer : file
+        } catch SlackError.slackError {
+            return file
+        }
     }
 }

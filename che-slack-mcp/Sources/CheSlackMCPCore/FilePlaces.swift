@@ -4,8 +4,8 @@ import SlackWebLib
 /// slack-files, "Direct messages in a file list"). An id counts as a
 /// channel only when Slack says so about the id itself; the field it stands
 /// in proves nothing, because Slack does not document where a group direct
-/// message comes.
-struct FilePlaces {
+/// message comes. One object serves a whole call.
+final class FilePlaces {
     enum Place { case channel, directMessage, undetermined }
 
     /// `conversations.info` requests of one call. Our own choice: about two
@@ -15,8 +15,8 @@ struct FilePlaces {
     let client: SlackWebClient
     let credential: SlackCredential
 
-    /// What is known by id: true for a direct message, false for a channel.
-    private var isDirect: [String: Bool]?
+    /// What Slack said about an id.
+    private var kinds: [String: SlackConversation.Kind]?
     /// The ids asked about, whatever the answer.
     private var asked: Set<String> = []
 
@@ -26,15 +26,15 @@ struct FilePlaces {
     }
 
     /// A file in a channel is a channel's file, wherever else it is.
-    mutating func place(of file: SlackListedFile) async throws -> Place {
+    func place(of file: SlackListedFile) async throws -> Place {
         try await readConversations()
         let ids = file.conversationIDs
-        if ids.contains(where: { isDirect?[$0] == false }) { return .channel }
+        if ids.contains(where: { kinds?[$0].map(Self.isDirect) == false }) { return .channel }
         // An id only in `ims` is not asked about: the field can put a file
         // on no other side than the one that is left out.
         var undetermined = ids.isEmpty
         for id in file.channels + file.groups {
-            switch try await isDirectMessage(id) {
+            switch try await kind(of: id).map(Self.isDirect) {
             case false?: return .channel
             case true?: break
             case nil: undetermined = true
@@ -43,27 +43,52 @@ struct FilePlaces {
         return undetermined ? .undetermined : .directMessage
     }
 
+    /// `ids` with public channels first, then private ones, then direct
+    /// messages, then those Slack says nothing about, each by id. Not
+    /// knowing is no error here: it only decides which directory is used.
+    func ordered(_ ids: [String]) async throws -> [String] {
+        guard ids.count > 1 else { return ids }
+        do {
+            try await readConversations()
+        } catch SlackError.slackError {
+            kinds = [:]
+        }
+        var ranked: [(rank: Int, id: String)] = []
+        for id in ids {
+            let rank = switch try await kind(of: id) {
+            case .publicChannel?: 0
+            case .privateChannel?: 1
+            case .mpim?, .im?: 2
+            case nil: 3
+            }
+            ranked.append((rank, id))
+        }
+        return ranked.sorted { ($0.rank, $0.id) < ($1.rank, $1.id) }.map(\.id)
+    }
+
+    private static func isDirect(_ kind: SlackConversation.Kind) -> Bool { kind == .im || kind == .mpim }
+
     /// The user's own conversations, asked for once. The list lacks
     /// archived ones and may be cut short, so an id missing from it says
     /// nothing. An error ends the call.
-    private mutating func readConversations() async throws {
-        guard isDirect == nil else { return }
+    private func readConversations() async throws {
+        guard kinds == nil else { return }
         let listed = try await client.userConversations(credential: credential).conversations
-        isDirect = Dictionary(listed.compactMap { one in one.isDirect.map { (one.id, $0) } }) { $0 || $1 }
+        kinds = Dictionary(listed.filter { $0.isDirect != nil }.map { ($0.id, $0.kind) }) { Self.isDirect($0) ? $0 : $1 }
     }
 
     /// Asks about an id not known yet, once. Nil when Slack answers with an
     /// error or does not say what it is, and past `maxQuestions`; any other
     /// error ends the call.
-    private mutating func isDirectMessage(_ id: String) async throws -> Bool? {
-        if let known = isDirect?[id] { return known }
+    private func kind(of id: String) async throws -> SlackConversation.Kind? {
+        if let known = kinds?[id] { return known }
         guard !asked.contains(id), asked.count < Self.maxQuestions, ToolArguments.isSlackID(id) else { return nil }
         asked.insert(id)
         do {
             let answer = try await client.conversationInfo(id: id, credential: credential)
-            guard answer.id == id, let direct = answer.isDirect else { return nil }
-            isDirect?[id] = direct
-            return direct
+            guard answer.id == id, answer.isDirect != nil else { return nil }
+            kinds?[id] = answer.kind
+            return answer.kind
         } catch SlackError.slackError {
             return nil
         }

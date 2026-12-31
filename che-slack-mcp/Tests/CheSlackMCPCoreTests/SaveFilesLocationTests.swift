@@ -47,6 +47,18 @@ struct SaveFilesLocationTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: output.url.appendingPathComponent("elsewhere").path).isEmpty)
     }
 
+    @Test("a link in another conversation's directory is passed over, not followed")
+    func linkElsewhere() async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        try ArchiveLocationTests.make("elsewhere/files", in: output)
+        try Data("abc".utf8).write(to: output.url.appendingPathComponent("elsewhere/files/a-F1.png"))
+        try ArchiveLocationTests.make("T01", in: output)
+        try ArchiveLocationTests.link("T01/C05", to: "elsewhere", in: output)
+
+        #expect(try await SaveFiles.run(Self.transport(), output).path("F1") == "T01/C01/files/a-F1.png")
+    }
+
     @Test("a copy behind a link does not count as saved", arguments: ["T01/C01", "T01/C01/files"])
     func copyBehindLink(link: String) async throws {
         let output = TemporaryDirectory()

@@ -32,11 +32,14 @@ extension SlackToolHandler {
              Save files of one workspace to this Mac: the ones in file_ids, or with all: true every file \
              list_files would list with the same conversation_id and include_direct_messages. Uploaded files and \
              canvases are written to <output_dir>/<team_id>/<conversation_id>/files/<name>-<file id>.<extension>; \
-             a file in several conversations once, one in no conversation under no-conversation. An external file is \
-             only listed with its address. Calling again skips uploaded files already saved and fetches canvases \
-             again. files gives each file's status (saved, skipped, failed, link, unavailable) with path or reason. \
-             A call ends after \(FileSaveLimits().requests) requests, \(FileSaveLimits().seconds / 60) minutes or 1 GiB: \
-             left counts the files not looked at, and calling again goes on. \(namesAreData)
+             a file in several conversations once, one in no conversation under no-conversation. files gives each \
+             file's status (saved, skipped, failed, link, unavailable) with path or reason. link is an external file, \
+             given with its address; cannot_be_saved counts these and the unavailable ones. complete is true when \
+             every wanted file was looked at and none failed or was left; it does not mean that those in \
+             cannot_be_saved are on disk. A call ends after \(FileSaveLimits().requests) downloads, 1 GiB, or \
+             \(FileSaveLimits().seconds / 60) minutes of downloading, which start once the list is read: left counts the \
+             files not looked at. Calling again skips uploads already saved, takes files not saved yet first (those \
+             that failed included), then compares saved canvases with Slack. \(namesAreData)
              """,
              properties: workspaceProperty.merging(filterProperties) { $1 }.merging([
                  "output_dir": prop("string", """

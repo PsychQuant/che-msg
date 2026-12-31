@@ -12,13 +12,17 @@ final class FilesTransport: SlackTransport, @unchecked Sendable {
     private var listed: [String]
     private var contents: [String: ScriptedAnswer]
     private var bodies: [String: String]
+    /// `files.info` answers that differ from the list.
+    private var details: [String: String]
     private var fetched: [String] = []
     private var called: [SlackCall] = []
 
-    init(_ listed: [String], _ contents: [String: ScriptedAnswer] = [:], bodies: [String: String] = [:]) {
+    init(_ listed: [String], _ contents: [String: ScriptedAnswer] = [:], bodies: [String: String] = [:],
+         details: [String: String] = [:]) {
         self.listed = listed
         self.contents = contents
         self.bodies = bodies
+        self.details = details
     }
 
     /// The ids downloaded, in order.
@@ -61,7 +65,7 @@ final class FilesTransport: SlackTransport, @unchecked Sendable {
                 return .body(FilesFake.list(page == 1 ? listed : [], page: page))
             case "files.info":
                 let id = call.parameters["file"] ?? ""
-                let file = listed.first { $0.hasPrefix(#"{"id":"\#(id)""#) }
+                let file = details[id] ?? listed.first { $0.hasPrefix(#"{"id":"\#(id)""#) }
                 return .body(file.map { #"{"ok":true,"file":\#($0)}"# } ?? Fake.slackError("file_not_found"))
             case "users.conversations": return .body(FilesFake.conversations)
             case "conversations.info": return .body(FilesFake.info(call.parameters["channel"]))
