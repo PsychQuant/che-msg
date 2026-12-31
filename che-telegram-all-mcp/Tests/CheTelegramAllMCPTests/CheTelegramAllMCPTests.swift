@@ -83,6 +83,19 @@ final class CheTelegramAllMCPTests: XCTestCase {
         }
     }
 
+    // spectra-scenario: telegram-history-export / Tool list names the reply / both reading tools describe reply_to
+    func testReadingToolsDescribeReplies() throws {
+        let tools = CheTelegramAllMCPServer.defineTools()
+        for name in ["get_chat_history", "search_messages"] {
+            let description = try XCTUnwrap(tools.first { $0.name == name }?.description)
+            XCTAssertTrue(description.contains("reply_to"), description)
+            XCTAssertTrue(description.contains("local-cache answers never have it"), description)
+        }
+        let history = try XCTUnwrap(tools.first { $0.name == "get_chat_history" })
+        let format = history.inputSchema.objectValue?["properties"]?.objectValue?["format"]?.objectValue?["description"]?.stringValue
+        XCTAssertTrue(try XCTUnwrap(format).contains("in>"))
+    }
+
     /// #189: the archive and the dump say that unsent messages are left out.
     func testArchiveAndDumpDescribeUnsentMessages() throws {
         for name in ["archive_chat_to_markdown", "dump_chat_to_markdown"] {

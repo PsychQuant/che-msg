@@ -914,29 +914,6 @@ public final class TDLibClient: Sendable {
         return dict
     }
 
-    func messageToDict(_ msg: Message) -> [String: Any] {
-        var dict: [String: Any] = [
-            "id": msg.id,
-            "chat_id": msg.chatId,
-            "date": msg.date,
-            "sender": senderToDict(msg.senderId),
-            "is_outgoing": msg.isOutgoing,
-        ]
-        dict["sending_state"] = SendState(msg.sendingState).label
-        dict = messageObject(dict, addingContentFields: messageContentFields(msg.content))
-        if let file = mediaFileInfo(msg.content) { dict["file"] = file }
-        return dict
-    }
-
-    private func senderToDict(_ sender: MessageSender) -> [String: Any] {
-        switch sender {
-        case .messageSenderUser(let user):
-            return ["type": "user", "user_id": user.userId]
-        case .messageSenderChat(let chat):
-            return ["type": "chat", "chat_id": chat.chatId]
-        }
-    }
-
     private func userToDict(_ user: User) -> [String: Any] {
         [
             "id": user.id,
@@ -971,6 +948,31 @@ public final class TDLibClient: Sendable {
 }
 
 extension TDLibClient: TDLibClosable {}
+
+/// The object every tool answers with for a message. Not a method, so that a test can make one without TDLib.
+internal func messageToDict(_ msg: Message) -> [String: Any] {
+    var dict: [String: Any] = [
+        "id": msg.id,
+        "chat_id": msg.chatId,
+        "date": msg.date,
+        "sender": senderToDict(msg.senderId),
+        "is_outgoing": msg.isOutgoing,
+    ]
+    dict["sending_state"] = SendState(msg.sendingState).label
+    dict["reply_to"] = replyFields(msg.replyTo)
+    dict = messageObject(dict, addingContentFields: messageContentFields(msg.content))
+    if let file = mediaFileInfo(msg.content) { dict["file"] = file }
+    return dict
+}
+
+private func senderToDict(_ sender: MessageSender) -> [String: Any] {
+    switch sender {
+    case .messageSenderUser(let user):
+        return ["type": "user", "user_id": user.userId]
+    case .messageSenderChat(let chat):
+        return ["type": "chat", "chat_id": chat.chatId]
+    }
+}
 
 /// `message`, the message's own fields, with the fields of its content. A content field never
 /// replaces one of the message's own (#123).

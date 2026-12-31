@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Message objects say what a reply answers ([#222](https://github.com/PsychQuant/che-msg/issues/222)): `reply_to` holds the `message_id` and `chat_id` of the message, and the `quote` when a passage was quoted, or names the story. Before, a reply looked like any other message in the answers of `get_chat_history`, `search_messages` and every other tool that returns messages. With `format: "lines"` a reply has the id right after its direction, such as `in>5242880`; lines of other messages are unchanged. Answers from the local cache do not have it.
+
 ## [0.12.0] - 2026-12-30
 
 ### Added
