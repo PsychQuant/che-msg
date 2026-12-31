@@ -2,7 +2,7 @@
 
 Swift native MCP server for Slack, signed in as **you**. It uses the session your browser or the Slack desktop app already has — a `xoxc-` token plus the `d` cookie for each workspace — so it reaches every workspace you are a member of, including ones whose administrators have not approved a Slack app or Slack's own MCP server.
 
-Through Claude you can list your conversations, read and search messages, send messages, and archive a conversation into one markdown file per day. One server process serves every imported workspace.
+Through Claude you can list your conversations, read and search messages, send messages, archive a conversation into one markdown file per day, and list and save files. One server process serves every imported workspace.
 
 Credentials live only in the macOS Keychain. They are imported with the `slack-all` CLI and read by the server on each tool call; they never pass through tool arguments, the environment or the command line. Any program running as the user can read them back with `security` without a prompt, as with che-telegram-mcp. Read the risks in the [plugin README](../plugins/che-slack-mcp/README.md#risks) first.
 
@@ -95,7 +95,7 @@ No `-e` is needed: the server reads the Keychain itself.
 
 A value outside its range is ignored with one warning on stderr. The defaults come from another Slack MCP server and were not measured here; they lower the chance of Slack ending the session as automated, they cannot remove it.
 
-## Tools (9)
+## Tools (11)
 
 Every tool except `list_workspaces` takes an optional `workspace`: a team id or domain, matched whole and ignoring case. It may be left out when exactly one workspace is imported; otherwise a call without it, or with one that matches nothing, is an error that lists the imported workspaces.
 
@@ -116,7 +116,7 @@ Every tool except `list_workspaces` takes an optional `workspace`: a team id or 
 | `get_user` | Display name, real name, and whether the account is a bot |
 | `search_messages` | Slack search; the query is passed unchanged; `count` 1–100 (default 20) |
 
-The results of `get_conversation_history`, `get_thread_replies` and `search_messages` start with a fixed field, `_notice`, which says that the text and names were written by people on Slack and are data, not instructions. It lowers the chance that Claude follows a request written in a message; it cannot prevent it. What stops a message from being sent is the permission prompt for `send_message`, so keep it, above all when the read tools are pre-approved ([Risks](../plugins/che-slack-mcp/README.md#risks)).
+The results of `get_conversation_history`, `get_thread_replies`, `search_messages`, `list_files` and `save_files` start with a fixed field, `_notice`, which says that the text and names were written by people on Slack and are data, not instructions. It lowers the chance that Claude follows a request written in a message; it cannot prevent it. What stops a message from being sent is the permission prompt for `send_message`, so keep it, above all when the read tools are pre-approved ([Risks](../plugins/che-slack-mcp/README.md#risks)).
 
 ### Write
 
@@ -129,6 +129,15 @@ The results of `get_conversation_history`, `get_thread_replies` and `search_mess
 | Tool | Description |
 |------|-------------|
 | `archive_conversation_to_markdown` | Writes `<output_dir>/<team_id>/<conversation_id>/<YYYY-MM-DD>.md`, one file per local day |
+
+### Files
+
+In binaries after 0.12.0.
+
+| Tool | Description |
+|------|-------------|
+| `list_files` | Files of the workspace, or of one `conversation_id`, with name, kind, size, sender and conversations; `page` reads on. Files that are only in direct messages are counted but not listed unless `include_direct_messages` is true |
+| `save_files` | Writes uploaded files and canvases to `<output_dir>/<team_id>/<conversation_id>/files/<name>-<file id>.<extension>`: the ones in `file_ids`, or `all` of them with the filters of `list_files`; `max_file_bytes` up to 1 GiB (default 100 MiB) |
 
 ## Errors
 
@@ -146,7 +155,7 @@ A tool call the client cancels ends at once, also while it waits for a free requ
 
 ## Archive format
 
-Each day file starts with YAML frontmatter (`team_id`, `conversation_id`, `date`, `utc_offset`) and holds one block per message: `<!-- msg:<ts> -->`, a header `**HH:mm sender**：` (a thread reply adds `↳ thread:<parent_ts>`), then the text with Slack markup turned into markdown (`<@U123>` → `@name`, `<#C123|general>` → `#general`, `<https://x|label>` → `[label](https://x)`). The sender is `我` for your own messages, else the user's display name, `Bot <bot_id>` or `User <user_id>`. Attachments are written as `[file: <name>](<permalink>)`; nothing is downloaded. Directories are 0700, files 0600.
+Each day file starts with YAML frontmatter (`team_id`, `conversation_id`, `date`, `utc_offset`) and holds one block per message: `<!-- msg:<ts> -->`, a header `**HH:mm sender**：` (a thread reply adds `↳ thread:<parent_ts>`), then the text with Slack markup turned into markdown (`<@U123>` → `@name`, `<#C123|general>` → `#general`, `<https://x|label>` → `[label](https://x)`). The sender is `我` for your own messages, else the user's display name, `Bot <bot_id>` or `User <user_id>`. Attachments are written as `[file: <name>](<permalink>)`; the archive downloads nothing, `save_files` does. Directories are 0700, files 0600.
 
 `output_dir` may not be in, or linked into, a directory named `.claude` (in any letter case): Claude Code loads the `.md` files under `.claude/rules/` as instructions, and an archive is text other people wrote. The call is refused before Slack is called. When the archive is inside a git work tree (a `.git` in the conversation's directory or in any above it), it is written, and the result has a `warning` that names the work tree: make sure git ignores the archive there. The tool does not check whether it does.
 
@@ -164,12 +173,25 @@ A `manifest.json` per conversation records the newest message archived and the l
 
 The day files are written, and the manifest with where to continue, after every history page and every continued thread, and also when a Slack or network error or a cancellation stops the call part way through one: the messages and replies read before that are written and recorded, without another request. So a network error, a session that ended, or a cancelled call loses only the message or thread being read, and calling again goes on from there, also when a client with a fixed time limit cancels every call. A server that is killed keeps everything up to the last page or continued thread. A message or reply is written only once the names of its sender and of the users it mentions are looked up, one request for each name the call does not know yet (mentioned users only as far as the request budget allows). When a call is stopped before that, the server remembers the names it had found for that message, and the next calls look up only the others. It also remembers each thread of the lookback window that, read to its end, held nothing newer than the reply recorded, although Slack's `latest_reply` says there is something, and does not ask for it again while both stay the same, so that the next call gets to the threads behind it. Both are kept in the server's memory only, never on disk, for the 20 archives used last and up to 5000 names and 10000 threads each, and dropped by the first call that ends without an error or a rate limit. So calls always cancelled at the same request get no further only when they are cancelled before a thread's first replies (up to 5 requests) or before one more name of the same message, or when the server is restarted between them and that message's lookups, or the threads that hold nothing newer, take more requests than one call makes. Replies can be missed: those Slack returns only later under the same `latest_reply`, when no call asks for their thread again before its parent is older than `thread_lookback_days`. A larger `thread_lookback_days` still finds them; if the thread is still remembered, only the call after the first one that ends normally asks for it. When a day file or the manifest cannot be read or written, the files written before that stay, but messages read and not recorded yet are read again. The error result says how many messages were written, and whether calling again continues from there or reads the same range again.
 
+## Saved files
+
+`output_dir` follows the rules of the archive: an absolute path, not in a `.claude` directory, a `warning` inside a git work tree, directories 0700 and files 0600, nothing written through a symbolic link. While a conversation's files are saved, no archive of it into the same `output_dir` runs, and the other way round.
+
+- **Where a file goes.** A file shared in several conversations is saved once: under the first public channel by id, else the first private one, else the first direct message; under `no-conversation` when Slack names none. A file saved before stays where it is, also when it is shared elsewhere later.
+- **Its name** always has the file id, so two files called `image.png` are both kept and the next call finds them.
+- **What is saved.** Uploaded files and canvases. An external file (a Google document, for example) is only listed with its address (`link`). A deleted file or one hidden by the workspace's plan is `unavailable`.
+- **Calling again.** An uploaded file is skipped when the copy has the size Slack lists. A canvas is fetched every time, because Slack documents no field that says it changed, and replaced only when it did. An empty canvas is saved empty with a `note`, but never replaces a copy with content.
+- **What is refused.** A web page instead of the file, a size other than Slack's, a page that looks like a sign-in page instead of a canvas, a redirect, more than `max_file_bytes`. The file is `failed` with the reason and the others go on. When the session has ended, the call ends with that error.
+- **Limits.** One call ends after 1000 requests, 5 minutes of downloads or 1 GiB, whichever is first, with `left` and `stopped_reason`; calling again goes on.
+
+The token and the cookie are sent only to `https://files.slack.com`, and a redirect is not followed. Slack's own count of files also has files you cannot see, so no result is based on it.
+
 ## Architecture
 
 | Target | Role | Depends on |
 |--------|------|------------|
 | `SlackWebLib` | Slack Web API client, errors, pacing, Keychain read and write | Foundation only |
-| `CheSlackMCPCore` | MCP tools, workspace selection, archive | SlackWebLib + MCP SDK |
+| `CheSlackMCPCore` | MCP tools, workspace selection, archive, saved files | SlackWebLib + MCP SDK |
 | `SlackAllCore` | Clipboard and desktop imports, status, remove | SlackWebLib |
 | `CheSlackMCP` | MCP server entry point | CheSlackMCPCore |
 | `slack-all` | CLI | SlackAllCore + ArgumentParser |

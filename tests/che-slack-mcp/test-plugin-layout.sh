@@ -104,11 +104,12 @@ PLUGIN = "che-slack-mcp"
 SERVER = "slack"
 WRAPPER = "che-slack-mcp-wrapper.sh"
 # Tools that only read: from Slack, or the Keychain index. Everything else
-# keeps its permission prompt — send_message posts as the user, and
-# archive_conversation_to_markdown writes other people's messages to disk.
+# keeps its permission prompt: send_message posts as the user, and
+# archive_conversation_to_markdown and save_files write other people's
+# messages and files to disk.
 READ_ONLY = {"list_workspaces", "auth_status", "list_conversations", "get_conversation_history",
-             "get_thread_replies", "get_user", "search_messages"}
-NEVER_PREAPPROVED = {"send_message", "archive_conversation_to_markdown"}
+             "get_thread_replies", "get_user", "search_messages", "list_files"}
+NEVER_PREAPPROVED = {"send_message", "archive_conversation_to_markdown", "save_files"}
 
 def read(path):
     with open(path, encoding="utf-8") as fh:

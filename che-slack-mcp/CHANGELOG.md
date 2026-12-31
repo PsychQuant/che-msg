@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- `list_files` lists the files of a workspace or of one conversation: name, kind (uploaded, canvas, external, …), size, sender, conversations, and the address of an external link. Files that are only in direct messages are left out and counted unless `include_direct_messages` is true ([#219](https://github.com/PsychQuant/che-msg/issues/219)).
+- `save_files` saves uploaded files and canvases to `<output_dir>/<team_id>/<conversation_id>/files/`, chosen by `file_ids` or `all` of them. Files of one name are all kept, a second call skips what is there, and a call that reaches a limit says what is left ([#219](https://github.com/PsychQuant/che-msg/issues/219)).
+
 ## [0.12.0] - 2026-12-30
 
 ### Added

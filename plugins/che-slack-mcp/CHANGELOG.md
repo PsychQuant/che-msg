@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- README: `list_files` and `save_files`, which need a binary after 0.12.0: where files go, what a second call does, and why `save_files` belongs on the ask rules ([#219](https://github.com/PsychQuant/che-msg/issues/219)).
+
 ## [0.3.0] - 2026-12-30
 
 ### Changed

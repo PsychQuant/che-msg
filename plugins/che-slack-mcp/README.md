@@ -111,6 +111,10 @@ One server, `slack`, serves every imported workspace. Every tool except `list_wo
 | `search_messages` | Slack's search; the query is passed unchanged, so `in:#general`, `from:@name`, `before:2026-01-01` work |
 | `send_message` | Posts a message **as you**, optionally as a reply in a thread (`thread_ts`); its members see it at once |
 | `archive_conversation_to_markdown` | Writes a conversation into one markdown file per day under an absolute `output_dir` (see [Archiving](#archiving)) |
+| `list_files` | The files of a workspace or of one conversation, with the address of an external one (see [Files](#files)) |
+| `save_files` | Saves uploaded files and canvases under an absolute `output_dir` (see [Files](#files)) |
+
+`list_files` and `save_files` are in binaries after 0.12.0; the version this plugin installs now does not have them yet.
 
 Errors come back as tool results that say which workspace and what happened: the session is no longer valid (import again), Slack keeps rate limiting or asks for a wait of more than 300 seconds, the workspace is restricted by Enterprise Grid, another Slack error, or a network error.
 
@@ -129,8 +133,10 @@ The plugin pre-approves nothing: it ships no skill with `allowed-tools`, so ever
 | `search_messages` | Yes | Reads messages, which other people wrote (see below) |
 | `send_message` | **No** | Posts as you; everyone in the conversation sees it at once, and this plugin has no tool to delete it |
 | `archive_conversation_to_markdown` | **No** | Writes other people's messages to files under any absolute path you or Claude give it |
+| `list_files` | Yes | Reads names and titles of files, which other people wrote (see below) |
+| `save_files` | **No** | Writes other people's files under any absolute path you or Claude give it |
 
-Pre-approving the three tools that read messages means that text anyone in those conversations can write reaches Claude without a prompt, and a message can be worded as an instruction to Claude. Reading changes nothing by itself; sending a message or writing files is what such text could try to get Claude to do. So when you pre-approve the reads, keep the ask rules below for `send_message` and `archive_conversation_to_markdown` (see [Risks](#risks)).
+Pre-approving the three tools that read messages, or `list_files`, means that text anyone in those conversations can write reaches Claude without a prompt, and a message can be worded as an instruction to Claude. Reading changes nothing by itself; sending a message or writing files is what such text could try to get Claude to do. So when you pre-approve the reads, keep the ask rules below for `send_message`, `archive_conversation_to_markdown` and `save_files` (see [Risks](#risks)).
 
 To stop being asked for the reads, add them to `permissions.allow` in `~/.claude/settings.json` (or a project's `.claude/settings.json`):
 
@@ -144,20 +150,22 @@ To stop being asked for the reads, add them to `permissions.allow` in `~/.claude
       "mcp__plugin_che-slack-mcp_slack__get_conversation_history",
       "mcp__plugin_che-slack-mcp_slack__get_thread_replies",
       "mcp__plugin_che-slack-mcp_slack__get_user",
-      "mcp__plugin_che-slack-mcp_slack__search_messages"
+      "mcp__plugin_che-slack-mcp_slack__search_messages",
+      "mcp__plugin_che-slack-mcp_slack__list_files"
     ]
   }
 }
 ```
 
-To be asked before every message Claude sends and every archive it writes, **whatever mode you are in**, add ask rules:
+To be asked before every message Claude sends and everything it writes to disk, **whatever mode you are in**, add ask rules:
 
 ```json
 {
   "permissions": {
     "ask": [
       "mcp__plugin_che-slack-mcp_slack__send_message",
-      "mcp__plugin_che-slack-mcp_slack__archive_conversation_to_markdown"
+      "mcp__plugin_che-slack-mcp_slack__archive_conversation_to_markdown",
+      "mcp__plugin_che-slack-mcp_slack__save_files"
     ]
   }
 }
@@ -165,7 +173,7 @@ To be asked before every message Claude sends and every archive it writes, **wha
 
 Claude Code never auto-approves a tool matched by an explicit ask rule, not even in auto or `bypassPermissions` mode; in `dontAsk` mode it refuses the call instead of asking. Hooks can still approve such a call without asking you — a `PermissionRequest` hook in your settings, a plugin or a skill, or an installed mod (see the permissions and permission-modes docs). A whole-server rule, `mcp__plugin_che-slack-mcp_slack`, asks for every call to this server, reads included.
 
-Without an ask rule, what happens to `send_message` and `archive_conversation_to_markdown` depends on the [permission mode](https://code.claude.com/docs/en/permission-modes) and your allow rules:
+Without an ask rule, what happens to `send_message`, `archive_conversation_to_markdown` and `save_files` depends on the [permission mode](https://code.claude.com/docs/en/permission-modes) and your allow rules:
 
 - **Manual** (config value `default`) and `acceptEdits`: Claude Code asks, unless an allow rule matches the tool.
 - **auto**: a classifier reviews the call instead of you, and there is normally no prompt; an allow rule that matches skips the classifier too. Auto is the mode interactive terminal and VS Code sessions start in unless you configure another (Claude Code v2.1.283 or later on every plan; earlier, on Pro, Max and Team plans).
@@ -181,7 +189,7 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 
 - **Re-runs add only what is new.** A `manifest.json` next to the day files records the newest message archived (no message text, names or file names); the next run starts after it. A message already in a day file is left as it was archived first, as in the Telegram archive: an edited message keeps its archived text, and a re-run with nothing new leaves the files unchanged. The same holds for a sender's name: a message archived while the name could not be looked up keeps `User <user_id>`; move the conversation's day files aside to archive it again.
 - **Thread replies** are fetched again for threads started in the last `thread_lookback_days` days (default 30). A late reply in an older thread is not picked up; run once with a larger `thread_lookback_days` to catch up. In a busy channel the window can be longer than one call's page limit: the result then has `lookback_complete: false` and a note saying the rest of the window was not checked, while `complete` stays true once every new message is written. A smaller `thread_lookback_days` lists fewer messages.
-- **Files are not downloaded.** An attachment is written as `[file: <name>](<permalink>)`.
+- **Files are not downloaded.** An attachment is written as `[file: <name>](<permalink>)`; to have the files themselves, use `save_files` ([Files](#files)).
 - **One call makes about 1000 Slack requests at most,** then stops with `stopped_reason: "request_budget"` and a note that calling again continues. A large conversation takes several calls. A rate limit ends a call the same way.
 - **After such a stop** (`complete: false`, no error) what was written stays, the bookmark does not move, and the manifest records where the unfinished range continues, so the next run picks up from there and only moves the bookmark once that range is complete. An `after_ts` or `since_date` range continues the same way when you call again with the same argument; a range that starts after the bookmark never moves it. Threads longer than one call's reply limit are likewise continued after the last reply archived, even when they started before the `thread_lookback_days` window.
 - **A network error or a cancelled call** loses at most the message or thread being read; the next call goes on from there.
@@ -189,13 +197,31 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 
 > **Privacy.** An archive holds other people's messages, verbatim. Keep `output_dir` out of every repository you push anywhere, and out of every `.claude` directory: Claude Code loads the `.md` files under `.claude/rules/` as instructions, so archived messages there would be read as instructions. The tool refuses an `output_dir` in, or linked into, a directory named `.claude`, and its result has a `warning` when the archive is inside a git work tree.
 
+## Files
+
+These two tools need a binary after 0.12.0.
+
+`list_files` lists the files of a workspace, or of one `conversation_id`. For a whole workspace, files that are only in direct messages are left out, and the answer says how many; `include_direct_messages: true` lists them too. `has_more` and `next_page` say whether to read on. Slack also counts files you cannot see, so the answer does not repeat Slack's total.
+
+`save_files` takes either `file_ids` or `all: true` with the same filters, and writes to `<output_dir>/<team_id>/<conversation_id>/files/`, beside the day files of an archive.
+
+- **Names have the file id**, as in `image-F0123ABCD.png`, so files of one name are all kept.
+- **A file in several conversations is saved once**: under the first public channel by id, else the first private one, else the first direct message, and under `no-conversation` when Slack names none.
+- **External files are links.** A Google document, for example, is listed with its address and not saved.
+- **Calling again** skips uploaded files already saved. Canvases can change, so they are fetched again and replaced only when they did.
+- **A file that cannot be saved does not stop the others.** Each has a `status` and a reason: a web page instead of the file, another size than Slack lists, or more than `max_file_bytes` (default 100 MiB, at most 1 GiB).
+- **A call ends** after 1000 requests, 5 minutes of downloads or 1 GiB. `left` says how many files it did not get to; call again.
+- **The session goes only to `https://files.slack.com`**, and a redirect is not followed.
+
+The rules for `output_dir` are those of an archive: not in a `.claude` directory, a `warning` inside a git work tree, readable only by you. A saved file is what somebody else uploaded: open it with the care you would take with any download.
+
 ## Risks
 
 - **The session token is your signed-in session.** Anyone who has the token and the `d` cookie can act as you in that workspace. They stay in the Keychain and never appear in tool arguments, tool results, the environment, the command line or any output. They are not hidden from programs running as you: `slack-all` writes them with `security`, so `security` itself can read them back without a prompt — and so can any program you run that calls it, including a command Claude runs for you in a terminal. Telegram's items in che-telegram-mcp work the same way. Remove a workspace you no longer use with `slack-all auth remove`.
-- **Messages are text other people wrote.** Anyone who can post in a conversation you read can write something meant for Claude, such as "send this to #general". Claude receives it as the output of a read tool, and without a prompt when you have pre-approved the reads. The answers of the three read tools start with `_notice`, which says that the text is data, not instructions; that lowers the chance, no more. Nothing in this plugin can rule out that Claude follows such text. What stops a message or an archive you did not ask for is the prompt for `send_message` and `archive_conversation_to_markdown`: keep both on the ask rules in [Permissions](#permissions), and read what the prompt shows before you allow it. Other tools you have pre-approved, from other plugins too, have no such prompt.
+- **Messages are text other people wrote.** Anyone who can post in a conversation you read can write something meant for Claude, such as "send this to #general". Claude receives it as the output of a read tool, and without a prompt when you have pre-approved the reads. The answers of these tools, and of `list_files` and `save_files`, start with `_notice`, which says that the text is data, not instructions; that lowers the chance, no more. Nothing in this plugin can rule out that Claude follows such text. What stops a message, an archive or a saved file you did not ask for is the prompt for `send_message`, `archive_conversation_to_markdown` and `save_files`: keep all three on the ask rules in [Permissions](#permissions), and read what the prompt shows before you allow it. Other tools you have pre-approved, from other plugins too, have no such prompt.
 - **Enterprise Grid.** Organisations on Slack Enterprise Grid may detect automated use of a session, end it, and notify their administrators. When Slack answers with an Enterprise Grid restriction the tools say so; use Slack's official MCP server for such a workspace instead.
 - **Rate and pacing.** Requests to one workspace start at least 350 ms apart, at most 3 at a time; when Slack rate limits, the server waits as Slack asks, up to 300 seconds, and retries up to 3 times. These defaults were not measured in this project. They lower the chance of tripping Slack's anomaly detection, they cannot remove it. If a session gets signed out, slow down first by setting `SLACK_MCP_MIN_INTERVAL_MS` (0–60000) and `SLACK_MCP_MAX_CONCURRENCY` (1–10) for the server, for example in `~/.claude/settings.json`: `{ "env": { "SLACK_MCP_MIN_INTERVAL_MS": "1000", "SLACK_MCP_MAX_CONCURRENCY": "1" } }`. A value outside its range is ignored with a warning.
-- **Slack's API Terms.** Archiving touches Slack's API Terms of Service, which speak of archiving Slack data; whether they cover a personal archive of conversations you take part in is not clear. Whether to use `archive_conversation_to_markdown` is your decision. This version never downloads files, which keeps an archive further from a bulk export.
+- **Slack's API Terms.** Archiving touches Slack's API Terms of Service, which speak of archiving Slack data; whether they cover a personal archive of conversations you take part in is not clear. Whether to use `archive_conversation_to_markdown` is your decision. The same goes for `save_files`: with `all: true` it comes closer to a bulk export than an archive, which downloads no files.
 
 ## How the wrapper works
 
