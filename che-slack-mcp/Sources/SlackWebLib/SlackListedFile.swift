@@ -38,6 +38,7 @@ public struct SlackListedFile: Equatable, Sendable, Decodable {
     public let groups: [String]
     public let ims: [String]
     public let isExternal: Bool
+    public let isHiddenByLimit: Bool
     public let externalURL: String?
     /// Addresses that need the credential, except an external file's
     /// `url_private`, which is its address elsewhere.
@@ -47,7 +48,7 @@ public struct SlackListedFile: Equatable, Sendable, Decodable {
     public init(id: String, name: String? = nil, title: String? = nil, mimetype: String? = nil,
                 filetype: String? = nil, mode: String? = nil, size: Int? = nil, created: Int? = nil,
                 user: String? = nil, channels: [String] = [], groups: [String] = [], ims: [String] = [],
-                isExternal: Bool = false, externalURL: String? = nil, urlPrivate: String? = nil,
+                isExternal: Bool = false, isHiddenByLimit: Bool = false, externalURL: String? = nil, urlPrivate: String? = nil,
                 urlPrivateDownload: String? = nil) {
         self.id = id
         self.name = name
@@ -62,6 +63,7 @@ public struct SlackListedFile: Equatable, Sendable, Decodable {
         self.groups = groups
         self.ims = ims
         self.isExternal = isExternal
+        self.isHiddenByLimit = isHiddenByLimit
         self.externalURL = externalURL
         self.urlPrivate = urlPrivate
         self.urlPrivateDownload = urlPrivateDownload
@@ -70,6 +72,7 @@ public struct SlackListedFile: Equatable, Sendable, Decodable {
     enum CodingKeys: String, CodingKey {
         case id, name, title, mimetype, filetype, mode, size, created, user, channels, groups, ims
         case isExternal = "is_external"
+        case isHiddenByLimit = "is_hidden_by_limit"
         case externalURL = "external_url"
         case urlPrivate = "url_private"
         case urlPrivateDownload = "url_private_download"
@@ -78,17 +81,19 @@ public struct SlackListedFile: Equatable, Sendable, Decodable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         func field<T: Decodable>(_ key: CodingKeys) -> T? { try? container.decode(T.self, forKey: key) }
+        let hidden: Int = field(.isHiddenByLimit) ?? 0   // Slack documents an integer
         self.init(id: try container.decode(String.self, forKey: .id), name: field(.name), title: field(.title),
                   mimetype: field(.mimetype), filetype: field(.filetype), mode: field(.mode), size: field(.size),
                   created: field(.created), user: field(.user), channels: field(.channels) ?? [],
                   groups: field(.groups) ?? [], ims: field(.ims) ?? [], isExternal: field(.isExternal) ?? false,
+                  isHiddenByLimit: hidden != 0,
                   externalURL: field(.externalURL), urlPrivate: field(.urlPrivate),
                   urlPrivateDownload: field(.urlPrivateDownload))
     }
 
     public var kind: Kind {
         if mode == "tombstone" { return .deleted }
-        if mode == "hidden_by_limit" { return .hidden }
+        if mode == "hidden_by_limit" || isHiddenByLimit { return .hidden }
         if mode == "external" || isExternal { return .external }
         let canvasNames = ["quip", "canvas"]
         if canvasNames.contains(mode ?? "") || canvasNames.contains(filetype ?? "")
@@ -113,9 +118,9 @@ public struct SlackFilePage: Equatable, Sendable {
 
 /// Where a walk through `files.list` stands (spec: slack-web-client, "The
 /// end of a file list"). `paging.total` and `paging.pages` also count files
-/// the user cannot see, so they never say that a list is complete; an empty
-/// page they say has others after it is passed over. The caller bounds the
-/// number of pages.
+/// the user cannot see, so they never say that a list is complete; a page
+/// with nothing new is passed over while they say that others follow. The
+/// caller bounds the number of pages.
 public struct SlackFileWalk: Sendable {
     /// The page to ask for next; nil at the end.
     public private(set) var nextPage: Int?
@@ -132,8 +137,7 @@ public struct SlackFileWalk: Sendable {
             return []
         }
         let new = page.files.filter { seen.insert($0.id).inserted }
-        let goesOn = page.files.isEmpty ? asked < page.pages ?? 0 : !new.isEmpty
-        nextPage = goesOn ? asked + 1 : nil
+        nextPage = !new.isEmpty || asked < page.pages ?? 0 ? asked + 1 : nil
         return new
     }
 }
@@ -149,10 +153,13 @@ extension SlackWebClient {
         let paging: Paging?
     }
 
-    /// One `files.list` page, of the whole workspace or of `channel`.
+    /// One `files.list` page, of the whole workspace or of `channel`. Files
+    /// hidden by the plan's limit come only when asked for; Slack then sends
+    /// them with little more than their id.
     public func filesList(channel: String?, page: Int, count: Int,
                           credential: SlackCredential) async throws -> SlackFilePage {
-        var parameters = ["page": String(page), "count": String(count)]
+        var parameters = ["page": String(page), "count": String(count),
+                          "show_files_hidden_by_limit": "true"]
         parameters["channel"] = channel
         let answer = try Self.decode(FilesAnswer.self,
                                      try await call("files.list", parameters: parameters, credential: credential))

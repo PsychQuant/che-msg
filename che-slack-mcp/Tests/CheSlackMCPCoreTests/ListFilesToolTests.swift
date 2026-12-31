@@ -103,8 +103,8 @@ struct ListFilesToolTests {
 
         #expect(Self.ids(object) == ["F3"])
         #expect(object["conversation_id"] as? String == "D01")
-        #expect(transport.calls.map(\.parameters) == [["channel": "D01", "count": "100", "page": "1"],
-                                                      ["channel": "D01", "count": "100", "page": "2"]])
+        #expect(transport.calls.map(\.parameters) == [["channel": "D01", "count": "100", "page": "1", "show_files_hidden_by_limit": "true"],
+                                                      ["channel": "D01", "count": "100", "page": "2", "show_files_hidden_by_limit": "true"]])
     }
 
     // spectra-scenario: slack-files / An entry of the list / what is returned for each kind

@@ -28,7 +28,8 @@ struct FileListTests {
         #expect(page.page == 2)
         #expect(page.pages == 3)
         let bodies = await transport.requests.map { String(decoding: $0.httpBody ?? Data(), as: UTF8.self) }
-        #expect(bodies == ["token=xoxc-1&count=100&page=2", "token=xoxc-1&channel=C01&count=100&page=1"])
+        #expect(bodies == ["token=xoxc-1&count=100&page=2&show_files_hidden_by_limit=true",
+                           "token=xoxc-1&channel=C01&count=100&page=1&show_files_hidden_by_limit=true"])
     }
 
     @Test("files.info answers one file")
@@ -52,6 +53,8 @@ struct FileListTests {
         (#"{"id":"F1","mode":"external","filetype":"gdoc","is_external":true}"#, .external),
         (#"{"id":"F1","mode":"tombstone"}"#, .deleted),
         (#"{"id":"F1","mode":"hidden_by_limit"}"#, .hidden),
+        (#"{"id":"F1","mode":"hosted","is_hidden_by_limit":1}"#, .hidden),
+        (#"{"id":"F1","mode":"hosted","is_hidden_by_limit":0}"#, .uploaded),
         (#"{"id":"F1","mode":"post"}"#, .other),
         (#"{"id":"F1"}"#, .other),
     ])
@@ -90,7 +93,7 @@ struct FileListTests {
         #expect(silent.nextPage == nil)
     }
 
-    @Test("a file seen before is left out, a page with nothing new or another page than asked for is the end")
+    @Test("a file seen before is left out, a last page with nothing new or another page than asked for is the end")
     func repeats() {
         var shifted = SlackFileWalk(from: 1)
         _ = shifted.take(Self.page(["F3", "F2"]))
@@ -98,6 +101,15 @@ struct FileListTests {
         #expect(shifted.nextPage == 3)
         #expect(shifted.take(Self.page(["F2", "F1"])).isEmpty)
         #expect(shifted.nextPage == nil)
+
+        // Slack counts a page after the one that brought nothing new.
+        var repeated = SlackFileWalk(from: 1)
+        _ = repeated.take(Self.page(["F1", "F2"], page: 1, pages: 3))
+        #expect(repeated.take(Self.page(["F2"], page: 2, pages: 3)).isEmpty)
+        #expect(repeated.nextPage == 3)
+        #expect(repeated.take(Self.page(["F3"], page: 3, pages: 3)).map(\.id) == ["F3"])
+        #expect(repeated.take(Self.page(["F3"], page: 4, pages: 3)).isEmpty)
+        #expect(repeated.nextPage == nil)
 
         var clamped = SlackFileWalk(from: 7)
         #expect(clamped.take(Self.page(["F1"], page: 1, pages: 1)).isEmpty)
