@@ -21,7 +21,7 @@ extension SlackToolHandler {
              title, type, mode, size, created (UTC), user_id, conversation_ids and kind: uploaded, canvas, external \
              (kept elsewhere; url is its address), deleted, hidden (too old for the workspace's plan) or other. \
              direct_message_files_left_out counts the files left out for being only in direct messages; \
-             undetermined_file_ids names those left out because Slack does not say whether they are. When \
+             undetermined_file_ids names those left out because Slack does not say where they are. When \
              has_more is true, call again with next_page as page; there may turn out to be no more. \(namesAreData)
              """,
              properties: workspaceProperty.merging(filterProperties) { $1 }.merging([
@@ -37,8 +37,8 @@ extension SlackToolHandler {
              given with its address; cannot_be_saved counts these and the unavailable ones. complete is true when \
              every wanted file was looked at and none failed or was left; it does not mean that those in \
              cannot_be_saved are on disk. A call ends after \(FileSaveLimits().requests) downloads, 1 GiB, or \
-             \(FileSaveLimits().seconds / 60) minutes of downloading, which start once the list is read: left counts the \
-             files not looked at. Calling again skips uploads already saved, takes files not saved yet first (those \
+             \(FileSaveLimits().seconds / 60) minutes of downloading, which start once the list is read; a download still \
+             running then is ended. left counts the files not looked at or cut off. Calling again skips uploads already saved, takes files not saved yet first (those \
              that failed included), then compares saved canvases with Slack. \(namesAreData)
              """,
              properties: workspaceProperty.merging(filterProperties) { $1 }.merging([

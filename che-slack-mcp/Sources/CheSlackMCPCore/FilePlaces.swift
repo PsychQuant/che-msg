@@ -96,7 +96,7 @@ final class FilePlaces {
 }
 
 /// The files left out because it cannot be told whether they are only in
-/// direct messages, for the answers of `list_files` and `save_files`.
+/// direct messages, or whether they are in the conversation asked for, for the answers of `list_files` and `save_files`.
 struct UndeterminedFiles {
     /// Ids named in one answer.
     static let shown = 1000
@@ -111,8 +111,13 @@ struct UndeterminedFiles {
 
     /// Nil when there are none.
     var shownIDs: [String]? { ids.isEmpty ? nil : ids }
-    var note: String? {
+
+    func note(for filter: FileFilter) -> String? {
         guard count > 0 else { return nil }
+        guard filter.conversationID == nil else {
+            return "Slack names no conversation for the files in undetermined_file_ids, so they were left out; to have "
+                + "them, give their ids to save_files as file_ids."
+        }
         return "Slack does not say whether the files in undetermined_file_ids are shared only in direct messages, so they "
             + "were left out; to have them, set include_direct_messages, or give their ids to save_files as file_ids."
     }

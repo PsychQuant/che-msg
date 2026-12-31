@@ -6,8 +6,8 @@ import Foundation
 struct FileSaveLimits: Sendable {
     /// Downloads and session checks: the archive's number.
     var requests = SlackToolHandler.archiveRequestBudget
-    /// Counted from when the list is read; a file begun is finished, so
-    /// that one on a slow connection is saved at all.
+    /// Counted from when the list is read. A download still running then is
+    /// ended.
     var seconds = 300
     /// Bytes downloaded, 1 GiB. Not applied to a call's first file.
     var bytes = 1 << 30
@@ -82,6 +82,9 @@ struct FileSaveProgress {
     var directMessageFilesLeftOut: Int?
     /// Nil when nothing is left out for its place.
     var undetermined: UndeterminedFiles?
+    var undeterminedNote: String?
+    /// The file whose download the end of the time cut off.
+    var cutOff: String?
     var warning: String?
 
     private var cannotBeSaved: Int { count(.link) + count(.unavailable) }
@@ -124,6 +127,10 @@ struct FileSaveProgress {
                              + "the others in file_ids.")
             }
         }
+        if let cutOff {
+            notes.append("The time ended while \(cutOff) was downloaded; nothing of it was kept, and the next call begins it "
+                         + "anew. When that happens again, name the others in file_ids to leave it out.")
+        }
         if savedCanvasesLeft > 0 {
             notes.append("\(savedCanvasesLeft == 1 ? "1 of them is a canvas" : "\(savedCanvasesLeft) of them are canvases") "
                          + "already saved, only not compared with Slack again. Each call compares the ones not compared for "
@@ -136,7 +143,7 @@ struct FileSaveProgress {
             notes.append("The list of files is longer than one call reads, so older files were not looked at, and calling "
                          + "again does not reach them; use conversation_id, or list_files and file_ids.")
         }
-        if let unclear = undetermined?.note { notes.append(unclear) }
+        if let undeterminedNote { notes.append(undeterminedNote) }
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 }

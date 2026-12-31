@@ -72,10 +72,10 @@ extension SlackToolHandler {
             return ToolResult.json(FileList(
                 conversation_id: request.filter.conversationID, page: request.page, files: files,
                 direct_message_files_left_out: leavesOut ? listing.directMessageFilesLeftOut : nil,
-                undetermined_files_left_out: leavesOut ? listing.undetermined.count : nil,
+                undetermined_files_left_out: request.filter.needsPlace ? listing.undetermined.count : nil,
                 undetermined_file_ids: listing.undetermined.shownIDs,
                 has_more: listing.walk.nextPage != nil, next_page: listing.walk.nextPage,
-                note: listing.undetermined.note))
+                note: listing.undetermined.note(for: request.filter)))
         }
     }
 }

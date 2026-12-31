@@ -112,9 +112,21 @@ struct FileDownloadTests {
 
         let short = RecordingTransport([.respond(status: 200, headers: ["Content-Length": "9"], body: "abcd")])
         await #expect(throws: SlackDownloadError.incomplete) { try await download(short) }
-        let packed = RecordingTransport([.respond(status: 200, headers: ["Content-Length": "9", "Content-Encoding": "gzip"],
-                                                  body: "abcd")])
-        #expect(try await download(packed) == 4)
+    }
+
+    @Test("a body in another encoding than identity is refused, because unpacking it is not limited", arguments: [
+        ("gzip", false), ("br", false), ("identity, gzip", false), ("identity", true), (" Identity ", true),
+    ])
+    func encodings(encoding: String, accepted: Bool) async throws {
+        let received = Received()
+        let transport = RecordingTransport([.respond(status: 200, headers: ["Content-Encoding": encoding], body: "abcd")])
+        if accepted {
+            #expect(try await download(transport, into: received) == 4)
+        } else {
+            await #expect(throws: SlackDownloadError.encoded) { try await download(transport, into: received) }
+            #expect(received.types.isEmpty && received.data.isEmpty)
+        }
+        #expect(await transport.requests.first?.value(forHTTPHeaderField: "Accept-Encoding") == "identity")
     }
 
     @Test("a transport error is a network error without the credential")

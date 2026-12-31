@@ -37,6 +37,11 @@ struct FileListing {
         pagesRead += 1
         var files: [SlackListedFile] = []
         for file in walk.take(answer) { files.append(try await detailed(file)) }
+        if let asked = filter.conversationID {
+            // What Slack returns beside the conversation asked for is not used.
+            for file in files where file.conversationIDs.isEmpty { undetermined.add(file) }
+            return files.filter { $0.conversationIDs.contains(asked) }
+        }
         guard filter.leavesDirectMessagesOut else { return files }
         var found: [SlackListedFile] = []
         for file in files {

@@ -29,15 +29,15 @@ final class FileDownload {
     }
 
     private var isCanvas: Bool { item.file.kind == .canvas }
-    private var isPage: Bool { contentType == "text/html" }
+    private var isPage: Bool { ["text/html", "application/xhtml+xml"].contains(contentType) }
+    private var isJSON: Bool { contentType.hasSuffix("/json") || contentType.hasSuffix("+json") }
 
     func run(_ client: SlackWebClient, _ credential: SlackCredential) async throws {
         do {
             _ = try await client.downloadFile(from: item.address, maxBytes: maxBytes, credential: credential, began: { type in
-                contentType = (type ?? "").split(separator: ";").first
-                    .map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
-                if isPage, !isCanvas, !item.file.isHTML {
-                    throw Refused(reason: "Slack answered with a web page instead of the file.", checksSession: true)
+                contentType = SlackListedFile.mediaType(type)
+                if let reason = isCanvas ? canvasTypeRefusal : uploadTypeRefusal {
+                    throw Refused(reason: reason, checksSession: true)
                 }
             }, receive: { piece in
                 try partial.write(piece)
@@ -52,6 +52,40 @@ final class FileDownload {
         if isCanvas, isPage, Self.isSignInPage(head) {
             throw Refused(reason: "Slack answered with what looks like a sign-in page instead of the canvas.", checksSession: true)
         }
+        if hasFormOrScript, let copy, !copy.isUnchanged, !Self.hasFormOrScript(copy.head) {
+            throw Refused(reason: "Slack answered with a page that has a form or a script, which the copy saved before does "
+                          + "not have, so the copy was kept; move it aside to save the page.", checksSession: true)
+        }
+    }
+
+    /// Why an answer of this content type is not the canvas.
+    private var canvasTypeRefusal: String? {
+        guard isPage || contentType == "text/plain" else {
+            return "Slack answered with neither a page nor text instead of the canvas."
+        }
+        guard let saved = item.saved, (saved.name as NSString).pathExtension.lowercased() != canvasExtension else { return nil }
+        return "Slack answered with another type than that of the copy saved before, so the copy was kept; move it aside to "
+            + "save the answer."
+    }
+
+    /// Why an answer of this content type is not the uploaded file. Slack
+    /// reports errors as pages and as JSON; for a file that is one itself
+    /// only its size tells them apart.
+    private var uploadTypeRefusal: String? {
+        let file = item.file
+        if isPage, !file.isHTML { return "Slack answered with a web page instead of the file." }
+        if isJSON, !file.isJSON { return "Slack answered with JSON instead of the file." }
+        guard file.size == nil else { return nil }
+        let isOwn = contentType == SlackListedFile.mediaType(file.mimetype) || contentType == "application/octet-stream"
+        guard isPage || isJSON || contentType.isEmpty || !isOwn else { return nil }
+        return "Slack lists no size for it, and the type of the answer does not show that it is the file."
+    }
+
+    /// The copy of a canvas saved before.
+    private lazy var copy: (isUnchanged: Bool, head: Data)? = item.saved.map { saved in
+        let file = item.directory.url.appendingPathComponent(saved.name)
+        let handle = try? FileHandle(forReadingFrom: file)
+        return (partial.equals(file), (try? handle?.read(upToCount: Self.headBytes)) ?? Data())
     }
 
     private static func refused(_ error: SlackDownloadError) -> Refused {
@@ -67,14 +101,20 @@ final class FileDownload {
             return Refused(reason: "It is larger than max_file_bytes (\(limit)).")
         case .incomplete:
             return Refused(reason: "The download ended early.")
+        case .encoded:
+            return Refused(reason: "Slack sent it compressed, which was not asked for and is not unpacked.")
         }
     }
 
-    /// Whether a canvas has a tag that a page of Slack's own could have. In
-    /// a canvas's text `<` is written `&lt;`; whether Slack puts such a tag
-    /// into a canvas was not measured, so the session decides.
-    var hasFormOrScript: Bool {
-        guard isCanvas, isPage else { return false }
+    /// Whether the session has to be confirmed before the canvas is saved:
+    /// it changed, and has a tag that a page of Slack's own could have. In a
+    /// canvas's text `<` is written `&lt;`; whether Slack puts such a tag
+    /// into a canvas was not measured.
+    var needsSession: Bool { hasFormOrScript && copy?.isUnchanged != true }
+
+    private var hasFormOrScript: Bool { isCanvas && isPage && Self.hasFormOrScript(head) }
+
+    private static func hasFormOrScript(_ head: Data) -> Bool {
         let page = String(decoding: head, as: UTF8.self).lowercased()
         return page.contains("<form") || page.contains("<script")
     }
@@ -94,6 +134,7 @@ final class FileDownload {
 
     /// Puts the file in place, or leaves a canvas that did not change.
     func keep() throws -> (name: String, isNew: Bool, note: String?) {
+        try item.directory.checkOwn()
         guard let saved = item.saved else {
             let name = SavedFileName.make(from: item.file.nameToSave, id: item.file.id,
                                           canvasExtension: isCanvas ? canvasExtension : nil)
@@ -102,7 +143,7 @@ final class FileDownload {
         }
         let file = item.directory.url.appendingPathComponent(saved.name)
         if isCanvas {
-            if partial.equals(file) {
+            if copy?.isUnchanged == true {
                 item.directory.touch(saved.name)
                 return (saved.name, false, nil)
             }
@@ -115,21 +156,28 @@ final class FileDownload {
         return (saved.name, true, "It replaced the copy saved before.")
     }
 
-    private var canvasExtension: String {
-        switch contentType {
-        case "text/html": return "html"
-        case "text/plain": return "txt"
-        case "text/markdown": return "md"
-        default: return ""
-        }
-    }
+    private var canvasExtension: String { isPage ? "html" : "txt" }
 }
 
 extension SlackListedFile {
-    /// Whether HTML is what the file should be.
+    /// A content type without its parameters; "" for none.
+    static func mediaType(_ type: String?) -> String {
+        (type ?? "").split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+    }
+
+    /// Whether a web page is what the file should be.
     var isHTML: Bool {
-        filetype == "html" || mimetype?.hasPrefix("text/html") == true
-            || [".html", ".htm"].contains { name?.lowercased().hasSuffix($0) == true }
+        ["html", "xhtml"].contains(filetype) || ["text/html", "application/xhtml+xml"].contains(Self.mediaType(mimetype))
+            || hasName(endingIn: [".html", ".htm", ".xhtml"])
+    }
+
+    /// Whether JSON is what the file should be.
+    var isJSON: Bool {
+        filetype == "json" || Self.mediaType(mimetype).hasSuffix("json") || hasName(endingIn: [".json", ".geojson", ".ipynb"])
+    }
+
+    private func hasName(endingIn endings: [String]) -> Bool {
+        endings.contains { name?.lowercased().hasSuffix($0) == true }
     }
 
     /// An uploaded file's name is its file name; a canvas has only a title

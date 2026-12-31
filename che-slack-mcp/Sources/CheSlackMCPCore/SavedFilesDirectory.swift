@@ -23,10 +23,18 @@ struct SavedFilesDirectory {
         let isRegular: Bool
     }
 
+    /// Refuses a link on the way to the directory, or in its place. Asked
+    /// again before each file is begun and before it is put in place; an
+    /// exchange in the instant between this and the next step is not
+    /// noticed.
+    func checkOwn() throws(ToolFailure) {
+        for directory in [archive.teamDir, archive.conversationDir, url] { try ArchiveDirectory.checkOwnDirectory(directory) }
+    }
+
     /// The files whose names end in a file id, by that id; empty when the
     /// directory does not exist. Refuses a link on the way to it.
     func saved() throws(ToolFailure) -> [String: Saved] {
-        for directory in [archive.teamDir, archive.conversationDir, url] { try ArchiveDirectory.checkOwnDirectory(directory) }
+        try checkOwn()
         guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else {
             throw ToolFailure("Could not list \(url.path).")
@@ -67,7 +75,8 @@ struct SavedFilesDirectory {
     }
 
     func partialFile() throws(ToolFailure) -> PartialFile {
-        try PartialFile(url.appendingPathComponent(Self.partialPrefix + UUID().uuidString + Self.partialSuffix))
+        try checkOwn()
+        return try PartialFile(url.appendingPathComponent(Self.partialPrefix + UUID().uuidString + Self.partialSuffix))
     }
 
     /// Records that the file was compared with Slack's just now.
@@ -123,10 +132,17 @@ final class PartialFile {
     }
 
     func discard() {
+        if isThere { unlink(currentPath) }
         if descriptor >= 0 { close(descriptor) }
         descriptor = -1
-        if isThere { unlink(url.path) }
         isThere = false
+    }
+
+    /// Where the file is, also when its directory was moved meanwhile.
+    private var currentPath: String {
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard descriptor >= 0, fcntl(descriptor, F_GETPATH, &path) == 0 else { return url.path }
+        return path.withUnsafeBufferPointer { $0.baseAddress.map { String(cString: $0) } } ?? url.path
     }
 
     private func failure(_ code: Int32) -> ToolFailure {

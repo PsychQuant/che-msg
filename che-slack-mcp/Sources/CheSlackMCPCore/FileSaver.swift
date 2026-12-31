@@ -98,9 +98,10 @@ final class FileSaver {
             var listing = FileListing(client: client, credential: credential, filter: filter, places: places)
             while listing.pagesRead < limits.listPages, let found = try await listing.next() { files += found }
             progress.listingComplete = listing.walk.nextPage == nil
-            if filter.leavesDirectMessagesOut {
-                progress.directMessageFilesLeftOut = listing.directMessageFilesLeftOut
+            if filter.leavesDirectMessagesOut { progress.directMessageFilesLeftOut = listing.directMessageFilesLeftOut }
+            if filter.needsPlace {
                 progress.undetermined = listing.undetermined
+                progress.undeterminedNote = listing.undetermined.note(for: filter)
             }
         }
         return files
@@ -109,7 +110,7 @@ final class FileSaver {
     /// The file to fetch, or nil after recording why it is not fetched.
     private func item(_ file: SlackListedFile) async throws -> Item? {
         do {
-            guard ToolArguments.isSlackID(file.id) else { throw ToolFailure("Its id is not letters and digits.") }
+            guard ToolArguments.isSlackID(file.id) else { throw ToolFailure("Its id is not capital letters and digits.") }
             switch file.kind {
             case .uploaded, .canvas: break
             case .external: return done(file, .link, url: file.shownAddress)
@@ -121,9 +122,7 @@ final class FileSaver {
             }
             let (directory, saved) = try await place(of: file)
             if let saved {
-                guard saved.isRegular else {
-                    throw ToolFailure("\(directory.relativePath(saved.name)) is not a regular file; move it aside.")
-                }
+                try Self.checkRegular(saved, in: directory)
                 if file.kind == .uploaded, file.size == nil || file.size == saved.size {
                     return done(file, .skipped, path: directory.relativePath(saved.name))
                 }
@@ -152,8 +151,7 @@ final class FileSaver {
     /// whatever conversation that is, or else its first conversation in the
     /// order of `FilePlaces`, which is the same on every run.
     private func place(of file: SlackListedFile) async throws -> (SavedFilesDirectory, SavedFilesDirectory.Saved?) {
-        var ids = file.conversationIDs.filter(ToolArguments.isSlackID)
-        if ids.isEmpty, case let .all(filter) = request.selection, let asked = filter.conversationID { ids = [asked] }
+        let ids = file.conversationIDs.filter(ToolArguments.isSlackID)
         if let copy = try copies()[file.id] {
             warnOfGit(copy.directory)
             return (copy.directory, copy.saved)
@@ -240,6 +238,7 @@ final class FileSaver {
         requests += 1
         let download: FileDownload
         do {
+            if let saved = item.saved { try Self.checkRegular(saved, in: item.directory) }
             download = try FileDownload(item: item, maxBytes: request.maxFileBytes,
                                         markQuarantined: markQuarantined)
         } catch {
@@ -251,8 +250,13 @@ final class FileSaver {
             download.partial.discard()
         }
         do {
-            try await download.run(client, credential)
-            if download.hasFormOrScript, try await !sessionIsValid() {
+            guard try await finishesInTime(download) else {
+                progress.stopped = .time_budget
+                progress.cutOff = item.file.id
+                leave(item)
+                return
+            }
+            if download.needsSession, try await !sessionIsValid() {
                 throw FileDownload.Refused(reason: "The canvas has a form or a script and Slack did not confirm the "
                                            + "session, so it may be a sign-in page.")
             }
@@ -270,6 +274,33 @@ final class FileSaver {
             leave(item)
         } catch let SlackError.network(description) {
             done(item.file, .failed, reason: "Network error: \(description)")
+        }
+    }
+
+    /// Runs the download, and ends it when the call's time is over: then
+    /// false. That covers waiting for the workspace's turn and after a 429.
+    private func finishesInTime(_ download: FileDownload) async throws -> Bool {
+        let seconds = max(0, Double(limits.seconds) - now().timeIntervalSince(started))
+        // Used by the task alone until it has ended, which is waited for.
+        nonisolated(unsafe) let download = download
+        let work = Task { [client, credential] in try await download.run(client, credential) }
+        let timer = Task {
+            try await Task.sleep(for: .seconds(seconds))
+            work.cancel()
+        }
+        defer { timer.cancel() }
+        do {
+            try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+            return true
+        } catch is CancellationError where !Task.isCancelled {
+            return false
+        }
+    }
+
+    private static func checkRegular(_ saved: SavedFilesDirectory.Saved,
+                                     in directory: SavedFilesDirectory) throws(ToolFailure) {
+        guard saved.isRegular else {
+            throw ToolFailure("\(directory.relativePath(saved.name)) is not a regular file; move it aside.")
         }
     }
 

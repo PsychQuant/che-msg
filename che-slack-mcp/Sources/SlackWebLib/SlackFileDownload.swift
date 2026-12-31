@@ -10,6 +10,8 @@ public enum SlackDownloadError: Error, Equatable, Sendable {
     case tooLarge(limit: Int)
     /// Another number of bytes than `Content-Length` says.
     case incomplete
+    /// A body in another `Content-Encoding` than identity.
+    case encoded
 }
 
 extension SlackWebClient {
@@ -47,6 +49,8 @@ extension SlackWebClient {
         request.httpShouldHandleCookies = false
         request.setValue("Bearer \(credential.token)", forHTTPHeaderField: "Authorization")
         request.setValue("d=\(credential.cookie)", forHTTPHeaderField: "Cookie")
+        // URLSession unpacks a compressed body in memory, whatever its size.
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         var retries = 0
         while true {
             try await pacer.acquire(workspace: credential.teamID)
@@ -79,6 +83,8 @@ extension SlackWebClient {
         case 300...399: throw SlackDownloadError.redirected(status: response.statusCode)
         default: throw SlackDownloadError.http(status: response.statusCode)
         }
+        let encoding = response.value(forHTTPHeaderField: "Content-Encoding")?.trimmingCharacters(in: .whitespaces)
+        guard ["", "identity"].contains(encoding?.lowercased() ?? "") else { throw SlackDownloadError.encoded }
         try began(response.value(forHTTPHeaderField: "Content-Type"))
         var bytes = 0
         var pieces = answer.pieces.makeAsyncIterator()
@@ -89,9 +95,7 @@ extension SlackWebClient {
         }
         // A cancelled task's stream ends early without an error.
         try Task.checkCancellation()
-        // Unpacked on the way, a body has another length than was sent.
-        if response.value(forHTTPHeaderField: "Content-Encoding") == nil,
-           let sent = response.value(forHTTPHeaderField: "Content-Length").flatMap({ Int($0) }), sent != bytes {
+        if let sent = response.value(forHTTPHeaderField: "Content-Length").flatMap({ Int($0) }), sent != bytes {
             throw SlackDownloadError.incomplete
         }
         return bytes
