@@ -47,7 +47,7 @@ struct SlackToolHandler: Sendable {
              reported in the list, not as an error result.
              """,
              properties: workspaceProperty),
-    ] + readTools + writeTools + archiveTools
+    ] + readTools + writeTools + archiveTools + fileTools
 
     /// The optional `workspace` argument every tool except
     /// `list_workspaces` takes (spec: slack-mcp-tools, "Workspace selection").
@@ -72,6 +72,7 @@ struct SlackToolHandler: Sendable {
         case "search_messages": return await searchMessages(arguments)
         case "send_message": return await sendMessage(arguments)
         case "archive_conversation_to_markdown": return await archiveConversation(arguments)
+        case "list_files": return await listFiles(arguments)
         default: return ToolResult.error("Unknown tool: \(name)")
         }
     }
