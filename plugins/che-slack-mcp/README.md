@@ -201,7 +201,7 @@ So in auto mode a message can be sent without a prompt: add the ask rule above i
 
 These two tools need a binary after 0.12.0.
 
-`list_files` lists the files of a workspace, or of one `conversation_id`. For a whole workspace, files that are only in direct messages are left out, and the answer says how many; `include_direct_messages: true` lists them too. `has_more` and `next_page` say whether to read on. Slack also counts files you cannot see, so the answer does not repeat Slack's total.
+`list_files` lists the files of a workspace, or of one `conversation_id`. For a whole workspace, files that are only in direct messages are left out, and the answer says how many; `include_direct_messages: true` lists them too. When Slack does not say whether a file is only in direct messages, it is left out too, and `undetermined_file_ids` has its id, without its name. `has_more` and `next_page` say whether to read on. Slack also counts files you cannot see, so the answer does not repeat Slack's total.
 
 `save_files` takes either `file_ids` or `all: true` with the same filters, and writes to `<output_dir>/<team_id>/<conversation_id>/files/`, beside the day files of an archive.
 
@@ -213,7 +213,7 @@ These two tools need a binary after 0.12.0.
 - **A call ends** after 1000 requests, 5 minutes of downloads or 1 GiB. `left` says how many files it did not get to; call again.
 - **The session goes only to `https://files.slack.com`**, and a redirect is not followed.
 
-The rules for `output_dir` are those of an archive: not in a `.claude` directory, a `warning` inside a git work tree, readable only by you. A saved file is what somebody else uploaded: open it with the care you would take with any download.
+The rules for `output_dir` are those of an archive: not in a `.claude` directory, a `warning` inside a git work tree, readable only by you. A saved file is what somebody else uploaded: open it with the care you would take with any download. It has the macOS quarantine attribute, so macOS checks an app or a script before opening it; a file that cannot be marked is not saved.
 
 ## Risks
 
