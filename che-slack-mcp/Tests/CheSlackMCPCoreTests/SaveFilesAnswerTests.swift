@@ -130,6 +130,7 @@ struct SaveFilesAnswerTests {
         let answer = try await SaveFiles.run(transport, output)
         #expect(["F1", "F2"].map(answer.status) == ["failed", "failed"], "\(answer.raw)")
         #expect(answer.reason("F1").contains("symbolic link"))
+        #expect(transport.inner.downloads == ["F1"])   // F2 was not even begun
         #expect(!output.listing().contains { $0.hasSuffix(".png") || $0.hasSuffix(".tmp") }, "\(output.listing())")
     }
 
