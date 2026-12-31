@@ -22,7 +22,7 @@ public final class CheTelegramBotMCPServer: Sendable {
 
         server = Server(
             name: "che-telegram-bot-mcp",
-            version: "0.12.0",
+            version: "0.13.0",
             capabilities: .init(tools: .init())
         )
 

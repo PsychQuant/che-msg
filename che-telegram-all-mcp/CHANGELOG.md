@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
 ### Added
 
 - Message objects say what a reply answers ([#222](https://github.com/PsychQuant/che-msg/issues/222)): `reply_to` holds the `message_id` and `chat_id` of the message, and the `quote` when a passage was quoted, or names the story. Before, a reply looked like any other message in the answers of `get_chat_history` and `search_messages`, in the `last_message` of a chat, and in the JSON of `telegram-all history`, `search` and `chats`. With `format: "lines"` a reply has the id right after its direction, such as `in>5242880`; lines of other messages are unchanged. The answers of `send_message`, `edit_message`, `forward_messages` and `create_group` do not have it. Answers from the local cache do not have it either, and their `source: local-cache` item now says that a message in them can be a reply.
