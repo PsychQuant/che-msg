@@ -11,12 +11,12 @@
 /plugin install che-line-mcp@che-msg
 ```
 
-重新啟動 Claude Code。第一次啟動時，外掛會在背景下載執行檔 `CheLineMCP` 0.12.0 到 `~/bin`，並核對它的 sha256。它來自 che-msg 的 v0.12.0 發行版，已簽章並經 Apple 公證。下載若還沒完成，Claude Code 會顯示 LINE 沒有啟動。過一分鐘再用 `/mcp` 重新連線即可。
+重新啟動 Claude Code。第一次啟動時，外掛會在背景下載執行檔 `CheLineMCP` 0.13.0 到 `~/bin`，並核對它的 sha256。它來自 che-msg 的 v0.13.0 發行版，已簽章並經 Apple 公證。下載若還沒完成，Claude Code 會顯示 LINE 沒有啟動。過一分鐘再用 `/mcp` 重新連線即可。
 
 這些情況不下載：
 
-- `~/bin/CheLineMCP` 已經是 0.12.0 或更新的版本。
-- `~/bin` 裡沒有，但[其他位置](#外掛啟動哪一個執行檔)有 0.12.0 或更新的執行檔。這時 `~/bin/CheLineMCP` 不存在，下一節的指令要改用那個執行檔的路徑。
+- `~/bin/CheLineMCP` 已經是 0.13.0 或更新的版本。
+- `~/bin` 裡沒有，但[其他位置](#外掛啟動哪一個執行檔)有 0.13.0 或更新的執行檔。這時 `~/bin/CheLineMCP` 不存在，下一節的指令要改用那個執行檔的路徑。
 - 你用 `CHE_LINE_MCP_BINARY` 指定了執行檔，或外掛資料夾裡附有執行檔。
 - 外掛沒有這個版本的 sha256。
 
@@ -40,11 +40,11 @@
 
 0.6.0-dev 要自己建置執行檔，所以 `~/bin/CheLineMCP` 可能還不存在。請依序做：
 
-1. 啟動一次 Claude Code。外掛先用舊的執行檔，同時在背景把 0.12.0 下載到 `~/bin`。
+1. 啟動一次 Claude Code。外掛先用舊的執行檔，同時在背景把 0.13.0 下載到 `~/bin`。
 2. 過一分鐘，用 `/mcp` 重新連線，或重新啟動 Claude Code。從這次起使用 `~/bin/CheLineMCP`。
 3. 執行上面的 `--setup` 和 `--check-accessibility`。先前核准的是舊的執行檔，新的要再核准。
 
-`~/bin/CheLineMCP --version` 印出 `che-line-mcp 0.12.0`，就表示下載完成了。外掛不會更動舊的執行檔，不需要時可以自己刪除。設定了 `CHE_LINE_MCP_BINARY` 時，外掛只用它指定的執行檔，不會下載。要改用下載的，請先移除這個環境變數。
+`~/bin/CheLineMCP --version` 印出 `che-line-mcp 0.13.0`，就表示下載完成了。外掛不會更動舊的執行檔，不需要時可以自己刪除。設定了 `CHE_LINE_MCP_BINARY` 時，外掛只用它指定的執行檔，不會下載。要改用下載的，請先移除這個環境變數。
 
 ## 七項工具
 
@@ -64,7 +64,7 @@
 2. 外掛資料夾裡的 `server/CheLineMCP`（本機壓縮檔附的）。
 3. `~/bin/CheLineMCP`，也就是外掛下載的那一份。
 4. 你自己建置或放置的執行檔，依序是：外掛所在的 che-msg 專案的 `che-line-mcp/.build/release/CheLineMCP`、`/usr/local/bin/CheLineMCP`、`~/.local/bin/CheLineMCP`、`~/Developer/che-msg/che-line-mcp/.build/release/CheLineMCP`。
-5. 都沒有時，下載外掛指定的版本（`DESIRED_VERSION`，現在是 v0.12.0）。
+5. 都沒有時，下載外掛指定的版本（`DESIRED_VERSION`，現在是 v0.13.0）。
 
 外掛只會更新第 3 項，其他位置的檔案都不會被取代。用到第 1、2 項時不下載。
 
@@ -96,7 +96,7 @@
 
 ```bash
 mkdir -p ~/bin
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.12.0/CheLineMCP -o ~/bin/CheLineMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.13.0/CheLineMCP -o ~/bin/CheLineMCP.new
 shasum -a 256 ~/bin/CheLineMCP.new
 ```
 
@@ -106,7 +106,7 @@ shasum -a 256 ~/bin/CheLineMCP.new
 chmod +x ~/bin/CheLineMCP.new
 xattr -dr com.apple.quarantine ~/bin/CheLineMCP.new
 mv ~/bin/CheLineMCP.new ~/bin/CheLineMCP
-echo 0.12.0 > ~/bin/.CheLineMCP.version
+echo 0.13.0 > ~/bin/.CheLineMCP.version
 ```
 
 最後一行記下安裝的版本。沒有它，外掛下次啟動時會重新下載。
@@ -165,4 +165,4 @@ claude --plugin-dir ./che-line-mcp
 
 ## 版本
 
-外掛版本 0.7.0，指定 `CheLineMCP` 0.12.0，隨 che-msg 的 v0.12.0 發行。改了什麼見 [CHANGELOG.md](CHANGELOG.md)。伺服器的完整說明見專案的 [che-line-mcp/README.md](../../che-line-mcp/README.md)。
+外掛版本 0.7.1，指定 `CheLineMCP` 0.13.0，隨 che-msg 的 v0.13.0 發行。改了什麼見 [CHANGELOG.md](CHANGELOG.md)。伺服器的完整說明見專案的 [che-line-mcp/README.md](../../che-line-mcp/README.md)。

@@ -174,8 +174,8 @@ Download both binaries next to their final place, then check them:
 
 ```bash
 mkdir -p ~/bin
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.12.0/CheTelegramAllMCP -o ~/bin/CheTelegramAllMCP.new
-curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.12.0/CheTelegramBotMCP -o ~/bin/CheTelegramBotMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.13.0/CheTelegramAllMCP -o ~/bin/CheTelegramAllMCP.new
+curl -fL -C - https://github.com/PsychQuant/che-msg/releases/download/v0.13.0/CheTelegramBotMCP -o ~/bin/CheTelegramBotMCP.new
 shasum -a 256 ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramBotMCP.new
 ```
 
@@ -185,8 +185,8 @@ If a `curl` stops part-way, run the same line again: `-C -` continues where it s
 chmod +x ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramBotMCP.new
 mv ~/bin/CheTelegramAllMCP.new ~/bin/CheTelegramAllMCP
 mv ~/bin/CheTelegramBotMCP.new ~/bin/CheTelegramBotMCP
-echo 0.12.0 > ~/bin/.CheTelegramAllMCP.version
-echo 0.12.0 > ~/bin/.CheTelegramBotMCP.version
+echo 0.13.0 > ~/bin/.CheTelegramAllMCP.version
+echo 0.13.0 > ~/bin/.CheTelegramBotMCP.version
 ```
 
 Each file is moved into place in one step, so a session that is running the old binary keeps running it; writing over `~/bin/CheTelegramAllMCP` directly would change the file under that session. The last two lines record the installed version. Without them the wrapper keeps reading the old record, which no longer describes the binary: an older record makes it download again on the next start, and a newer one hides the version you installed.
@@ -454,7 +454,7 @@ This plugin requires:
 
 ## Version
 
-Plugin version: 1.12.0 (currently pins `che-telegram-all-mcp` v0.12.0 + `che-telegram-bot-mcp` v0.12.0 binaries; the wrapper upgrades a binary whose version record is older than the pin)
+Plugin version: 1.13.0 (currently pins `che-telegram-all-mcp` v0.13.0 + `che-telegram-bot-mcp` v0.13.0 binaries; the wrapper upgrades a binary whose version record is older than the pin)
 
 ### Changelog
 
