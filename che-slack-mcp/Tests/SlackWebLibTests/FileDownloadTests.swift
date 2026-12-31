@@ -3,7 +3,7 @@ import Testing
 @testable import SlackWebLib
 
 /// spec: slack-web-client, "File downloads".
-@Suite("File downloads")
+@Suite("File downloads", .timeLimit(.minutes(1)))
 struct FileDownloadTests {
     static let address = "https://files.slack.com/files-pri/T01-F1/download/a.png"
     let credential = SlackCredential(teamID: "T01", token: "xoxc-secret", cookie: "xoxd-se%2Fcret")
@@ -126,7 +126,7 @@ struct FileDownloadTests {
         }
     }
 
-    @Test("an error of the receiver ends the download as it is, and frees the workspace's slot", .timeLimit(.minutes(1)))
+    @Test("an error of the receiver ends the download as it is, and frees the workspace's slot")
     func receiverFails() async throws {
         struct Full: Error {}
         let transport = RecordingTransport([.respond(status: 200, body: "abc")])
@@ -157,7 +157,7 @@ struct FileDownloadTests {
 
 /// The production transport's `open`, answered by `DownloadStub`; no
 /// request leaves the process.
-@Suite("Streaming transport", .serialized)
+@Suite("Streaming transport", .serialized, .timeLimit(.minutes(1)))
 struct FileStreamTransportTests {
     let credential = SlackCredential(teamID: "T01", token: "xoxc-1", cookie: "xoxd-1")
 

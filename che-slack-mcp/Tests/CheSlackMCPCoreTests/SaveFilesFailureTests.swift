@@ -5,7 +5,7 @@ import Testing
 import SlackWebLib
 
 /// spec: slack-files, "Downloads that are not the file".
-@Suite("save_files failures")
+@Suite("save_files failures", .timeLimit(.minutes(1)))
 struct SaveFilesFailureTests {
     static let html = "text/html; charset=utf-8"
     static let signIn = #"<!DOCTYPE html><html><head><title>Sign in | Slack</title></head><body><form action="/signin"></form></body></html>"#
@@ -116,7 +116,7 @@ struct SaveFilesFailureTests {
         #expect(output.listing().isEmpty)
     }
 
-    @Test("a cancelled download leaves neither the file nor its beginning", .timeLimit(.minutes(1)))
+    @Test("a cancelled download leaves neither the file nor its beginning")
     func cancelled() async throws {
         let output = TemporaryDirectory()
         defer { output.remove() }

@@ -5,7 +5,7 @@ import Testing
 import SlackWebLib
 
 /// spec: slack-files, "Where files are saved": the archive tool's rules.
-@Suite("save_files output location")
+@Suite("save_files output location", .timeLimit(.minutes(1)))
 struct SaveFilesLocationTests {
     static func transport() -> FilesTransport {
         FilesTransport([FilesFake.uploaded("F1", channels: ["C01"]), FilesFake.uploaded("F2", channels: ["C02"])],

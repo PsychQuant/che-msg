@@ -38,7 +38,7 @@ enum FilesFake {
 }
 
 /// spec: slack-files, "Listing files".
-@Suite("list_files")
+@Suite("list_files", .timeLimit(.minutes(1)))
 struct ListFilesToolTests {
     static func call(_ transport: MethodTransport, _ arguments: [String: Value] = [:]) async throws -> CallTool.Result {
         let (handler, _) = try await readHandler(transport)

@@ -6,7 +6,7 @@ import SlackWebLib
 
 /// spec: slack-files, "Saving files": what is saved, where, and what the
 /// answer says.
-@Suite("save_files")
+@Suite("save_files", .timeLimit(.minutes(1)))
 struct SaveFilesToolTests {
     // spectra-scenario: slack-files / What is saved / one file of each kind
     @Test("spec: uploaded files and canvases are saved, an external file only listed, a deleted one named as such")

@@ -5,7 +5,7 @@ import Testing
 import SlackWebLib
 
 /// spec: slack-files, "Saving again": a second run, and calls that stop.
-@Suite("save_files again")
+@Suite("save_files again", .timeLimit(.minutes(1)))
 struct SaveFilesAgainTests {
     static let page = "text/html; charset=utf-8"
 
