@@ -10,6 +10,8 @@ Lists the files of a Slack workspace or conversation, and saves uploaded files a
 
 `list_files` SHALL list the files of one workspace, or with `conversation_id` those of one conversation, without downloading anything. It SHALL read `files.list` as the `slack-web-client` capability defines, 100 files a page, from `page` (an integer from 1 to 100000, default 1) on, until it has 100 files, has read 10 pages or is at the end. The result SHALL have `has_more` true and `next_page`, the page to go on with, unless the end was reached.
 
+A file of the mode `file_access`, which comes without its facts, SHALL be asked for once with `files.info`, for at most 100 files in a call, and be treated by what comes back; when Slack answers with an error it SHALL stay as it is.
+
 Each file SHALL have `id`, `kind` and `conversation_ids`, and where Slack gives them `name`, `title`, `type`, `mode`, `size`, `created` in UTC and `user_id`. A file of the kind `external` SHALL have `url`, its address, unless that is an address of Slack, is not `http` or `https`, or holds a user name or password. The result SHALL NOT contain any other address of a file, nor a credential.
 
 #### Scenario: An entry of the list
@@ -81,10 +83,12 @@ A conversation named by `conversation_id` SHALL be used whatever it is, and file
 
 The result SHALL name each file with its `status`, one of `saved`, `skipped`, `failed`, `link` and `unavailable`, with the `path` relative to `output_dir` or the `reason`, and SHALL have the number of files of each status. It SHALL name at most 300 files, the failed ones first and the skipped ones last, and say how many it does not name. A file that fails SHALL NOT keep the others from being saved.
 
+`complete` SHALL be true only when the list was read to its end, no file was left out as undetermined, every wanted file was looked at, and none failed or was left. It says nothing about files this tool cannot save: `cannot_be_saved` SHALL have the number of those with the status `link` or `unavailable`, and when it is not 0 the note SHALL say so.
+
 #### Scenario: What is saved
 
 - **WHEN** `save_files` is called with `all` true
-- **THEN** uploaded files and canvases are written and the others are reported
+- **THEN** uploaded files and canvases are written and the others are reported, with `cannot_be_saved` 2 and `complete` true for the files below
 
 ##### Example: one file of each kind
 
@@ -101,7 +105,7 @@ The result SHALL name each file with its `status`, one of `saved`, `skipped`, `f
 
 A file SHALL be saved in `<output_dir>/<team_id>/<conversation_id>/files/`. For `output_dir` the rules of the `slack-chat-archive` capability SHALL hold: an absolute path, not inside a `.claude` directory, a warning inside a git work tree, directories with the permissions 0700 and files with 0600, and nothing written through a symbolic link below `output_dir`. A directory or a file that is a link SHALL fail the files that would go there, and no others.
 
-A file SHALL be saved once. When a copy is already saved under one of its conversations or under `no-conversation`, it SHALL stay there. Otherwise the conversation SHALL be the first by id of `channels`, without one the first of `groups`, without one the first of `ims`. A file for which Slack names no conversation SHALL be saved under the conversation the call asked for, or without one under `no-conversation`.
+A file SHALL be saved once. Before a download its id SHALL be looked for in the `files` directory of every conversation of the team below `output_dir`, `no-conversation` included; a directory that is a link SHALL be passed over. A copy found there SHALL count as the file's copy and stay there. Otherwise the conversation SHALL be the first public channel by id, without one the first private channel, without one the first direct message, group ones included. What a conversation is SHALL be told as in the requirement "Direct messages in a file list", not by the field it stands in; an id for which Slack does not say SHALL come last. A file for which Slack names no conversation SHALL be saved under the conversation the call asked for, or without one under `no-conversation`.
 
 While files of a conversation are saved, the call SHALL hold the lock of an archive of that conversation into that `output_dir`. When an archive or another `save_files` call holds it, the files of that conversation SHALL fail with a reason that says so; an archive started meanwhile fails as for another archive.
 
@@ -114,8 +118,10 @@ While files of a conversation are saved, the call SHALL hold the lock of an arch
 
 | `channels` | `groups` | `ims` | Directory |
 | --- | --- | --- | --- |
-| C09, C02 | G01 | D01 | `T01/C02/files` |
-| | G07, G01 | D01 | `T01/G01/files` |
+| C05, C02 | G01 | D01 | `T01/C02/files` |
+| | C09, a group direct message, and G01 | D01 | `T01/G01/files` |
+| | C09 and C02, a public channel | | `T01/C02/files` |
+| | G98, unknown, and G02, a group direct message | | `T01/G02/files` |
 | | | D02, D01 | `T01/D01/files` |
 | | | | `T01/no-conversation/files` |
 
@@ -129,6 +135,18 @@ While files of a conversation are saved, the call SHALL hold the lock of an arch
 - **GIVEN** F1 in C01, F2 in C02, and a link at `T01/C01`, at `T01/C01/files` or at `T01/C01/files/a-F1.png`
 - **WHEN** both files are saved
 - **THEN** F1 is `failed`, F2 is `saved`, and nothing is written where the link leads
+
+#### Scenario: A file saved elsewhere
+
+- **WHEN** a file is wanted whose id is in the name of a file below another conversation of the team
+- **THEN** that copy counts, and the file is not saved a second time
+
+##### Example: the copy is found by its id
+
+| Copy | Conversations now | Outcome |
+| --- | --- | --- |
+| `T01/no-conversation/files/a-F1.png` | C01 | `skipped` with that path |
+| `T01/C05/files/a-F1.png` | C01 | `skipped` with that path |
 
 ---
 ### Requirement: Names of saved files
@@ -155,9 +173,9 @@ A file SHALL be saved as `<name>-<file id>.<extension>`, always with the id, so 
 ---
 ### Requirement: Saving again
 
-An uploaded file whose copy has the size Slack lists SHALL be skipped without a download; a copy of another size SHALL be replaced. A canvas SHALL be fetched again on every call, because Slack does not document a field that changes with it: the same contents leave the copy as it is and count as `skipped`, other contents replace it, and an empty answer SHALL NOT replace a copy that is not empty. An empty canvas without a copy SHALL be saved empty, and the result SHALL say so. New files SHALL come before canvases saved before, and of those the one checked longest ago SHALL come first.
+An uploaded file whose copy has the size Slack lists SHALL be skipped without a download; a copy of another size SHALL be replaced. A canvas SHALL be fetched again on every call, because Slack does not document a field that changes with it: the same contents leave the copy as it is and count as `skipped`, other contents replace it, and an empty answer SHALL NOT replace a copy that is not empty. An empty canvas without a copy SHALL be saved empty, and the result SHALL say so. Files without a copy SHALL come first, then uploaded files of another size, then canvases with a copy, the one compared longest ago first.
 
-A call SHALL end between two files when it has made 1000 downloads and session checks, when 300 seconds have passed since the list was read, or when the next file would take it past 1 GiB downloaded; it SHALL fetch at least one file. It SHALL also end when the client gives up on a rate limit. The result SHALL then not be an error, and SHALL have `stopped_reason`, the number of files not looked at in `left`, and a note that calling again goes on. A list of more than 100 pages SHALL be reported with `listing_complete` false.
+A call SHALL end between two files when it has made 1000 downloads and session checks, when 300 seconds have passed since the list was read, reading it not counted, or when the next file would take it past 1 GiB downloaded; it SHALL fetch at least one file. It SHALL also end when the client gives up on a rate limit. The result SHALL then not be an error, and SHALL have `stopped_reason`, the number of files not looked at in `left`, and a note that calling again goes on with what is not saved yet. When files failed too, the note SHALL say that they are tried again on every call and how to leave them out with `file_ids`. When canvases with a copy are among those left, the note SHALL give their number and say that `complete` stays false while there are more canvases than one call can fetch. A list of more than 100 pages SHALL be reported with `listing_complete` false.
 
 #### Scenario: A second run
 
@@ -198,7 +216,9 @@ A call SHALL end between two files when it has made 1000 downloads and session c
 ---
 ### Requirement: Downloads that are not the file
 
-A download SHALL be written to a temporary file in the same directory and put in place in one step after every check has passed; after a failure or a cancellation neither the file nor the temporary one SHALL be left, and what a killed run left SHALL be removed by the next one. An answer SHALL NOT be saved, and the file SHALL be `failed` with the reason, when it is a web page for an uploaded file that is not one, when an uploaded file has another size than Slack lists, when it is for a canvas a page with a form or a script that speaks of signing in, when it is a redirect or has another status than 200, or when it has more bytes than `max_file_bytes` (1 to 1073741824, default 104857600). An uploaded file listed as larger SHALL NOT be asked for.
+A download SHALL be written to a temporary file in the same directory and put in place in one step after every check has passed; after a failure or a cancellation neither the file nor the temporary one SHALL be left, and what a killed run left SHALL be removed by the next one. An answer SHALL NOT be saved, and the file SHALL be `failed` with the reason, when it is a web page for an uploaded file that is not one, when an uploaded file has another size than Slack lists, when it is for a canvas a page with a password field or with a form that posts to an address one part of which is a word such as `signin`, `login` or `sso`, when it is a redirect or has another status than 200, or when it has more bytes than `max_file_bytes` (1 to 1073741824, default 104857600). An uploaded file listed as larger SHALL NOT be asked for.
+
+HTML is what a canvas is expected to be, and words in its text SHALL NOT count. A canvas with any other form or script SHALL be saved only when `auth.test` confirms the session; otherwise it SHALL be `failed`.
 
 After an answer that a session no longer valid would explain, the tool SHALL ask `auth.test` once. When the session is not valid or the workspace is restricted, the call SHALL end with that error, as for every tool, saying how many files it had saved; these SHALL stay.
 
@@ -213,7 +233,7 @@ After an answer that a session no longer valid would explain, the tool SHALL ask
 | --- | --- | --- |
 | `a.png` | HTML with status 200 | a web page |
 | `a.html` of 3 bytes | a longer page | the bytes |
-| canvas | HTML with a sign-in form | a sign-in page |
+| canvas | HTML with a form that posts to `/signin` | a sign-in page |
 | `a.png` of 3 bytes | 2 bytes | 2 bytes |
 | `a.png` | HTTP 302 | the redirect |
 | `a.png` | HTTP 404 | HTTP 404 |
