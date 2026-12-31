@@ -32,9 +32,27 @@ enum FilesFake {
     static func privateURL(_ id: String) -> String { "https://files.slack.com/files-pri/T01-\(id)/f" }
     static func downloadURL(_ id: String) -> String { "https://files.slack.com/files-pri/T01-\(id)/download/f" }
 
-    /// C01 public, G01 private, G02 and C09 group direct messages, D01.
-    static let conversations = #"{"ok":true,"channels":[{"id":"C01","name":"general"},{"id":"G01","is_private":true},"#
-        + #"{"id":"G02","is_mpim":true},{"id":"C09","is_mpim":true,"is_private":true},{"id":"D01","is_im":true}]}"#
+    /// A conversation with the flags Slack gives for every kind.
+    static func conversation(_ id: String, im: Bool = false, mpim: Bool = false, isPrivate: Bool = false) -> String {
+        #"{"id":"\#(id)","name":"n","is_im":\#(im),"is_mpim":\#(mpim),"is_private":\#(isPrivate)}"#
+    }
+
+    /// C01, C02 and C05 public, G01 private, G02 and C09 group direct
+    /// messages, D01.
+    static let conversations = #"{"ok":true,"channels":["#
+        + [conversation("C01"), conversation("C02"), conversation("C05"), conversation("G01", isPrivate: true),
+           conversation("G02", mpim: true), conversation("C09", mpim: true, isPrivate: true),
+           conversation("D01", im: true)].joined(separator: ",") + "]}"
+
+    /// `conversations.info`: C77 is a public channel the user has not
+    /// joined, C78 an archived group direct message; the others are unknown.
+    static func info(_ id: String?) -> String {
+        switch id {
+        case "C77": #"{"ok":true,"channel":\#(conversation("C77"))}"#
+        case "C78": #"{"ok":true,"channel":\#(conversation("C78", mpim: true, isPrivate: true))}"#
+        default: Fake.slackError("channel_not_found")
+        }
+    }
 }
 
 /// spec: slack-files, "Listing files".
@@ -62,41 +80,18 @@ struct ListFilesToolTests {
             case "files.list": return .body(FilesFake.list(call.parameters["page"] == "1" ? files : [],
                                                            page: Int(call.parameters["page"] ?? "") ?? 0))
             case "users.conversations": return .body(FilesFake.conversations)
+            case "conversations.info": return .body(FilesFake.info(call.parameters["channel"]))
             default: return .body(Fake.slackError("no_scripted_answer"))
             }
         }
     }
 
-    static let places = [
-        FilesFake.uploaded("F1", channels: ["C01"]),
-        FilesFake.uploaded("F2", groups: ["G01"]),
-        FilesFake.uploaded("F3", ims: ["D01"]),
-        FilesFake.uploaded("F4", groups: ["G02"]),
-        FilesFake.uploaded("F5", channels: ["C09"]),
-        FilesFake.uploaded("F6", channels: ["C01"], ims: ["D01"]),
-        FilesFake.uploaded("F7", groups: ["G99"]),
-        FilesFake.uploaded("F8"),
-        FilesFake.uploaded("F9", channels: ["C77"]),
-    ]
-
-    // spectra-scenario: slack-files / Files of direct messages / which files the whole workspace has
-    @Test("spec: files shared only in direct messages are left out and counted; one whose place is unknown stays, marked")
-    func directMessages() async throws {
-        let object = try Self.object(try await Self.call(Self.onePage(Self.places)))
-
-        #expect(Self.ids(object) == ["F1", "F2", "F6", "F7", "F8", "F9"])
-        #expect(object["direct_message_files_left_out"] as? Int == 3)
-        let files = try #require(object["files"] as? [[String: Any]])
-        #expect(files.filter { $0["place_unknown"] as? Bool == true }.compactMap { $0["id"] as? String } == ["F7", "F8"])
-        #expect(files[2]["conversation_ids"] as? [String] == ["C01", "D01"])
-    }
-
     @Test("include_direct_messages leaves nothing out and asks for no conversations")
     func included() async throws {
-        let transport = Self.onePage(Self.places)
+        let transport = Self.onePage(FilePlaceTests.places)
         let object = try Self.object(try await Self.call(transport, ["include_direct_messages": .bool(true)]))
 
-        #expect(Self.ids(object).count == Self.places.count)
+        #expect(Self.ids(object).count == FilePlaceTests.places.count)
         #expect(object["direct_message_files_left_out"] == nil)
         #expect(transport.methods == ["files.list", "files.list"])
     }
@@ -127,7 +122,7 @@ struct ListFilesToolTests {
             + #"{"conversation_ids":["C01"],"id":"F2","kind":"external","mode":"external","name":"Sheet","title":"Sheet","url":"https://docs.example.com/d/1?x=2"},"#
             + #"{"conversation_ids":["C01"],"id":"F3","kind":"deleted","mode":"tombstone"},"#
             + #"{"conversation_ids":["C01"],"id":"F4","kind":"canvas","mode":"quip","name":"Plan","size":99,"title":"Plan","type":"quip"}"#
-            + #"],"has_more":false,"page":1}"#
+            + #"],"has_more":false,"page":1,"undetermined_files_left_out":0}"#
         expectJSON(result, expected)
     }
 

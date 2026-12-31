@@ -30,6 +30,7 @@ final class FileSaver {
     let request: Request
     private let limits: FileSaveLimits
     private let now: @Sendable () -> Date
+    private let markQuarantined: @Sendable (URL) throws -> Void
 
     var progress = FileSaveProgress()
     var requests = 0
@@ -39,13 +40,15 @@ final class FileSaver {
     private var contents: [String: [String: SavedFilesDirectory.Saved]] = [:]
 
     init(client: SlackWebClient, credential: SlackCredential, teamID: String, request: Request,
-         limits: FileSaveLimits, now: @escaping @Sendable () -> Date) {
+         limits: FileSaveLimits, now: @escaping @Sendable () -> Date,
+         markQuarantined: @escaping @Sendable (URL) throws -> Void) {
         self.client = client
         self.credential = credential
         self.teamID = teamID
         self.request = request
         self.limits = limits
         self.now = now
+        self.markQuarantined = markQuarantined
     }
 
     func run() async throws {
@@ -82,9 +85,12 @@ final class FileSaver {
             }
         case let .all(filter):
             var listing = FileListing(client: client, credential: credential, filter: filter)
-            while listing.pagesRead < limits.listPages, let found = try await listing.next() { files += found.map(\.file) }
+            while listing.pagesRead < limits.listPages, let found = try await listing.next() { files += found }
             progress.listingComplete = listing.walk.nextPage == nil
-            if filter.leavesDirectMessagesOut { progress.directMessageFilesLeftOut = listing.directMessageFilesLeftOut }
+            if filter.leavesDirectMessagesOut {
+                progress.directMessageFilesLeftOut = listing.directMessageFilesLeftOut
+                progress.undetermined = listing.undetermined
+            }
         }
         return files
     }
@@ -210,7 +216,8 @@ final class FileSaver {
         requests += 1
         let download: FileDownload
         do {
-            download = try FileDownload(item: item, maxBytes: request.maxFileBytes)
+            download = try FileDownload(item: item, maxBytes: request.maxFileBytes,
+                                        markQuarantined: markQuarantined)
         } catch {
             done(item.file, .failed, reason: error.message)
             return

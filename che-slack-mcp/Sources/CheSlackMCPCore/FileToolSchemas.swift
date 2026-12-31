@@ -20,8 +20,8 @@ extension SlackToolHandler {
              List the files shared in one workspace or conversation, without downloading them. Each has id, name, \
              title, type, mode, size, created (UTC), user_id, conversation_ids and kind: uploaded, canvas, external \
              (kept elsewhere; url is its address), deleted, hidden (too old for the workspace's plan) or other. \
-             place_unknown marks a file that may belong to a direct message or to no conversation. \
-             direct_message_files_left_out counts the files left out for being only in direct messages. When \
+             direct_message_files_left_out counts the files left out for being only in direct messages; \
+             undetermined_file_ids names those left out because Slack does not say whether they are. When \
              has_more is true, call again with next_page as page; there may turn out to be no more. \(namesAreData)
              """,
              properties: workspaceProperty.merging(filterProperties) { $1 }.merging([

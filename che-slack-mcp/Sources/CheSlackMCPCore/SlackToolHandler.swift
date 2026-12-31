@@ -31,6 +31,10 @@ struct SlackToolHandler: Sendable {
     /// files.
     var fileSaveLimits = FileSaveLimits()
 
+    /// Marks a saved file as one that came from someone else; injectable so
+    /// tests make it fail.
+    var markQuarantined: @Sendable (URL) throws -> Void = { try PartialFile.markQuarantined($0) }
+
     var resolver: WorkspaceResolver { WorkspaceResolver(store: store, archiveMemory: archiveMemory) }
 
     /// Every tool, in the order `tools/list` returns them.

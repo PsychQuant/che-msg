@@ -57,6 +57,8 @@ struct FileSaveReport: Encodable {
     let left: Int
     let listing_complete: Bool?
     let direct_message_files_left_out: Int?
+    let undetermined_files_left_out: Int?
+    let undetermined_file_ids: [String]?
     let stopped_reason: StopReason?
     let retry_after_seconds: Int?
     let note: String?
@@ -72,6 +74,8 @@ struct FileSaveProgress {
     /// Nil when no list was read.
     var listingComplete: Bool?
     var directMessageFilesLeftOut: Int?
+    /// Nil when nothing is left out for its place.
+    var undetermined: UndeterminedFiles?
     var warning: String?
 
     func count(_ status: FileSaveReport.Status) -> Int { entries.count { $0.status == status } }
@@ -84,11 +88,14 @@ struct FileSaveProgress {
         let counts = FileSaveReport.Counts(saved: count(.saved), skipped: count(.skipped), failed: count(.failed),
                                            links: count(.link), unavailable: count(.unavailable))
         return FileSaveReport(team_id: teamID, output_dir: outputDir,
-                              complete: left == 0 && counts.failed == 0 && listingComplete != false, counts: counts,
+                              complete: left == 0 && counts.failed == 0 && listingComplete != false
+                                  && (undetermined?.count ?? 0) == 0, counts: counts,
                               files: Array(sorted.prefix(limit)),
                               files_not_shown: sorted.count > limit ? sorted.count - limit : nil, left: left,
                               listing_complete: listingComplete,
-                              direct_message_files_left_out: directMessageFilesLeftOut, stopped_reason: stopped,
+                              direct_message_files_left_out: directMessageFilesLeftOut,
+                              undetermined_files_left_out: undetermined?.count,
+                              undetermined_file_ids: undetermined?.shownIDs, stopped_reason: stopped,
                               retry_after_seconds: retryAfterSeconds, note: note, warning: warning)
     }
 
@@ -108,6 +115,7 @@ struct FileSaveProgress {
             notes.append("The list of files is longer than one call reads, so older files were not looked at, and calling "
                          + "again does not reach them; use conversation_id, or list_files and file_ids.")
         }
+        if let unclear = undetermined?.note { notes.append(unclear) }
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 }

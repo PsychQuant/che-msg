@@ -22,12 +22,9 @@ extension SlackToolHandler {
         let created: String?
         let user_id: String?
         let conversation_ids: [String]
-        /// True, or left out.
-        let place_unknown: Bool?
         let url: String?
 
-        init(_ found: FileListing.Found) {
-            let file = found.file
+        init(_ file: SlackListedFile) {
             id = file.id
             name = file.name
             title = file.title
@@ -38,7 +35,6 @@ extension SlackToolHandler {
             created = file.created.map { Date(timeIntervalSince1970: TimeInterval($0)).formatted(.iso8601) }
             user_id = file.user
             conversation_ids = file.conversationIDs
-            place_unknown = found.placeUnknown ? true : nil
             url = file.shownAddress
         }
     }
@@ -49,8 +45,11 @@ extension SlackToolHandler {
         let page: Int
         let files: [ListedFile]
         let direct_message_files_left_out: Int?
+        let undetermined_files_left_out: Int?
+        let undetermined_file_ids: [String]?
         let has_more: Bool
         let next_page: Int?
+        let note: String?
     }
 
     private struct ListFilesRequest {
@@ -69,11 +68,14 @@ extension SlackToolHandler {
                   let found = try await listing.next() {
                 files += found.map(ListedFile.init)
             }
+            let leavesOut = request.filter.leavesDirectMessagesOut
             return ToolResult.json(FileList(
                 conversation_id: request.filter.conversationID, page: request.page, files: files,
-                direct_message_files_left_out: request.filter.leavesDirectMessagesOut
-                    ? listing.directMessageFilesLeftOut : nil,
-                has_more: listing.walk.nextPage != nil, next_page: listing.walk.nextPage))
+                direct_message_files_left_out: leavesOut ? listing.directMessageFilesLeftOut : nil,
+                undetermined_files_left_out: leavesOut ? listing.undetermined.count : nil,
+                undetermined_file_ids: listing.undetermined.shownIDs,
+                has_more: listing.walk.nextPage != nil, next_page: listing.walk.nextPage,
+                note: listing.undetermined.note))
         }
     }
 }

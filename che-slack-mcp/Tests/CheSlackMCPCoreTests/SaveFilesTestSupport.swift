@@ -64,6 +64,7 @@ final class FilesTransport: SlackTransport, @unchecked Sendable {
                 let file = listed.first { $0.hasPrefix(#"{"id":"\#(id)""#) }
                 return .body(file.map { #"{"ok":true,"file":\#($0)}"# } ?? Fake.slackError("file_not_found"))
             case "users.conversations": return .body(FilesFake.conversations)
+            case "conversations.info": return .body(FilesFake.info(call.parameters["channel"]))
             case "auth.test": return .body(Fake.authTestOK(team: "T01", user: "U01"))
             default: return .body(Fake.slackError("no_scripted_answer"))
             }
@@ -100,11 +101,13 @@ enum SaveFiles {
     static func result(_ transport: any SlackTransport, _ output: TemporaryDirectory,
                        _ arguments: [String: Value] = ["all": .bool(true)],
                        limits: FileSaveLimits = FileSaveLimits(),
+                       markQuarantined: (@Sendable (URL) throws -> Void)? = nil,
                        now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_793_500_000) })
         async throws -> CallTool.Result {
         var handler = try await archiveHandler(over: transport)
         handler.fileSaveLimits = limits
         handler.now = now
+        if let markQuarantined { handler.markQuarantined = markQuarantined }
         return await handler.callTool(name: "save_files",
                                       arguments: arguments.merging(["output_dir": .string(output.path)]) { given, _ in given })
     }

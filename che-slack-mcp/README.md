@@ -136,7 +136,7 @@ In binaries after 0.12.0.
 
 | Tool | Description |
 |------|-------------|
-| `list_files` | Files of the workspace, or of one `conversation_id`, with name, kind, size, sender and conversations; `page` reads on. Files that are only in direct messages are counted but not listed unless `include_direct_messages` is true |
+| `list_files` | Files of the workspace, or of one `conversation_id`, with name, kind, size, sender and conversations; `page` reads on. Files that are, or may be, only in direct messages are not listed unless `include_direct_messages` is true ([which ones](#saved-files)) |
 | `save_files` | Writes uploaded files and canvases to `<output_dir>/<team_id>/<conversation_id>/files/<name>-<file id>.<extension>`: the ones in `file_ids`, or `all` of them with the filters of `list_files`; `max_file_bytes` up to 1 GiB (default 100 MiB) |
 
 ## Errors
@@ -177,11 +177,13 @@ The day files are written, and the manifest with where to continue, after every 
 
 `output_dir` follows the rules of the archive: an absolute path, not in a `.claude` directory, a `warning` inside a git work tree, directories 0700 and files 0600, nothing written through a symbolic link. While a conversation's files are saved, no archive of it into the same `output_dir` runs, and the other way round.
 
+- **Direct messages.** For a whole workspace, `list_files` and `save_files` with `all` use a file only when Slack says that one of its conversations is a channel. The server asks for your conversation list and, for ids that are not in it (archived ones, public channels you have not joined), `conversations.info`, for up to 100 ids a call. Files only in direct messages are counted in `direct_message_files_left_out`. Files for which Slack does not say are left out as well: `undetermined_file_ids` names them by id only. Use `include_direct_messages`, or `file_ids`, to get them; files named by `file_ids` are saved wherever they are.
 - **Where a file goes.** A file shared in several conversations is saved once: under the first public channel by id, else the first private one, else the first direct message; under `no-conversation` when Slack names none. A file saved before stays where it is, also when it is shared elsewhere later.
 - **Its name** always has the file id, so two files called `image.png` are both kept and the next call finds them.
 - **What is saved.** Uploaded files and canvases. An external file (a Google document, for example) is only listed with its address (`link`). A deleted file or one hidden by the workspace's plan is `unavailable`.
 - **Calling again.** An uploaded file is skipped when the copy has the size Slack lists. A canvas is fetched every time, because Slack documents no field that says it changed, and replaced only when it did. An empty canvas is saved empty with a `note`, but never replaces a copy with content.
 - **What is refused.** A web page instead of the file, a size other than Slack's, a page that looks like a sign-in page instead of a canvas, a redirect, more than `max_file_bytes`. The file is `failed` with the reason and the others go on. When the session has ended, the call ends with that error.
+- **Quarantine.** Every saved file has the macOS attribute `com.apple.quarantine`, like a browser download and like the media of a Telegram archive, so macOS checks an app or a script in it before opening. A file that cannot be marked is not saved, and is reported.
 - **Limits.** One call ends after 1000 requests, 5 minutes of downloads or 1 GiB, whichever is first, with `left` and `stopped_reason`; calling again goes on.
 
 The token and the cookie are sent only to `https://files.slack.com`, and a redirect is not followed. Slack's own count of files also has files you cannot see, so no result is based on it.

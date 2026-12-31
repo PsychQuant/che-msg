@@ -99,8 +99,23 @@ final class PartialFile {
     /// Whether `file` holds the same bytes.
     func equals(_ file: URL) -> Bool { FileManager.default.contentsEqual(atPath: url.path, andPath: file.path) }
 
-    /// Puts the file under `target`, replacing what is there, in one step.
-    func move(to target: URL) throws(ToolFailure) {
+    /// Marks `file` as one received in a message, as the Telegram archive
+    /// does, so that macOS checks an app or a script in it before opening.
+    static func markQuarantined(_ file: URL) throws {
+        var values = URLResourceValues()
+        values.quarantineProperties = ["LSQuarantineType": "LSQuarantineTypeInstantMessageAttachment"]
+        var file = file
+        try file.setResourceValues(values)
+    }
+
+    /// Marks the file, then puts it under `target`, replacing what is
+    /// there, in one step. A file that cannot be marked is not put there.
+    func move(to target: URL, _ markQuarantined: (URL) throws -> Void) throws(ToolFailure) {
+        do {
+            try markQuarantined(url)
+        } catch {
+            throw ToolFailure("It could not be marked with the macOS quarantine attribute, so it was not saved.")
+        }
         let closed = close(descriptor)
         descriptor = -1
         guard closed == 0, rename(url.path, target.path) == 0 else { throw failure(errno) }

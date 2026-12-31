@@ -30,7 +30,7 @@ extension SlackToolHandler {
             let teamID = selection.workspace.teamID
             try ArchiveDirectory(withoutConversationIn: request.outputDir, teamID: teamID).checkPlace()
             let saver = FileSaver(client: client, credential: selection.credential, teamID: teamID, request: request,
-                                  limits: fileSaveLimits, now: now)
+                                  limits: fileSaveLimits, now: now, markQuarantined: markQuarantined)
             do {
                 try await saver.run()
             } catch {

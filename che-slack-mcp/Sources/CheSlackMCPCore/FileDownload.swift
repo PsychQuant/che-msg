@@ -14,13 +14,16 @@ final class FileDownload {
     let partial: PartialFile
     private let item: FileSaver.Item
     private let maxBytes: Int
+    private let markQuarantined: @Sendable (URL) throws -> Void
     private var contentType = ""
     /// The first bytes of a canvas, for `isSignInPage`.
     private var head = Data()
     private static let headBytes = 256 * 1024
 
-    init(item: FileSaver.Item, maxBytes: Int) throws(ToolFailure) {
+    init(item: FileSaver.Item, maxBytes: Int,
+         markQuarantined: @escaping @Sendable (URL) throws -> Void) throws(ToolFailure) {
         self.item = item
+        self.markQuarantined = markQuarantined
         self.maxBytes = maxBytes
         partial = try item.directory.partialFile()
     }
@@ -81,7 +84,7 @@ final class FileDownload {
         guard let saved = item.saved else {
             let name = SavedFileName.make(from: item.file.nameToSave, id: item.file.id,
                                           canvasExtension: isCanvas ? canvasExtension : nil)
-            try partial.move(to: item.directory.url.appendingPathComponent(name))
+            try partial.move(to: item.directory.url.appendingPathComponent(name), markQuarantined)
             return (name, true, isCanvas && partial.size == 0 ? "Slack sent an empty canvas; it was saved empty." : nil)
         }
         let file = item.directory.url.appendingPathComponent(saved.name)
@@ -95,7 +98,7 @@ final class FileDownload {
                 throw Refused(reason: "Slack sent an empty canvas; the copy saved before was kept.")
             }
         }
-        try partial.move(to: file)
+        try partial.move(to: file, markQuarantined)
         return (saved.name, true, "It replaced the copy saved before.")
     }
 
