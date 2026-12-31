@@ -83,6 +83,29 @@ final class CheTelegramAllMCPTests: XCTestCase {
         }
     }
 
+    // spectra-scenario: telegram-history-export / Tool list names the reply / both reading tools describe reply_to
+    func testReadingToolsDescribeReplies() throws {
+        let tools = CheTelegramAllMCPServer.defineTools()
+        let cache = "Local-cache answers never have reply_to, so a message in them can be a reply."
+        for name in ["get_chat_history", "search_messages"] {
+            let description = try XCTUnwrap(tools.first { $0.name == name }?.description)
+            XCTAssertTrue(description.contains("reply_to"), description)
+            XCTAssertTrue(description.contains(cache), description)
+            for part in ["message_id", "chat_id", "quote", "story", "left out"] { XCTAssertTrue(description.contains(part), part) }
+        }
+        for name in ["get_chats", "search_chats", "get_chat"] {
+            let description = try XCTUnwrap(tools.first { $0.name == name }?.description)
+            XCTAssertTrue(description.contains("When that message is a reply it has reply_to"), name)
+            // `get_chat` is never answered from the cache.
+            XCTAssertEqual(description.contains(cache), name != "get_chat", name)
+        }
+        let history = try XCTUnwrap(tools.first { $0.name == "get_chat_history" })
+        let format = history.inputSchema.objectValue?["properties"]?.objectValue?["format"]?.objectValue?["description"]?.stringValue
+        for part in ["in>123", "in>chat/123", "in>?", "in>story", "after the space is part of the message"] {
+            XCTAssertTrue(try XCTUnwrap(format).contains(part), part)
+        }
+    }
+
     /// #189: the archive and the dump say that unsent messages are left out.
     func testArchiveAndDumpDescribeUnsentMessages() throws {
         for name in ["archive_chat_to_markdown", "dump_chat_to_markdown"] {

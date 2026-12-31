@@ -109,6 +109,42 @@ final class HistoryLinesTests: XCTestCase {
         XCTAssertEqual(source.userLookups, [])
     }
 
+    // spectra-scenario: telegram-history-export / A reply names its message / marks after the direction
+    func testAReplyIsMarkedAfterTheDirection() async throws {
+        let same: [String: Any] = ["type": "message", "message_id": 5_242_880, "chat_id": 777]
+        let rows: [(reply: [String: Any]?, out: Bool, state: String?, direction: String)] = [
+            (nil, false, nil, "in"),
+            (same, false, nil, "in>5242880"),
+            (same.merging(["quote": "these two"]) { $1 }, true, nil, "out>5242880"),
+            (same, true, "failed", "out-failed>5242880"),
+            (["type": "message", "message_id": 1_048_576, "chat_id": dailyNews], false, nil, "in>-1000000000043/1048576"),
+            (["type": "message"], false, nil, "in>?"),
+            (["type": "story", "story_id": 7, "story_poster_chat_id": 1001], false, nil, "in>story"),
+        ]
+        for row in rows {
+            var fields = text("a")
+            fields["chat_id"] = 777
+            fields["reply_to"] = row.reply
+            fields["sending_state"] = row.state
+            let answer = try await answer([message(6_291_456, user: 1001, out: row.out, fields)], chat: 777,
+                                          from: source(chat: 777, type: "private"))
+            XCTAssertEqual(answer, "6291456 2025-10-09T16:53:20+08:00 \(row.direction) a")
+        }
+    }
+
+    // spectra-scenario: telegram-history-export / A reply names its message / a text that looks like a mark
+    func testATextCannotImitateTheMark() async throws {
+        var reply = text(">1 b")
+        reply["chat_id"] = 777
+        reply["reply_to"] = ["type": "message", "message_id": 5_242_880, "chat_id": 777]
+        let answer = try await answer([message(6_291_456, user: 777, text(">5242880 a")), message(7_340_032, user: 777, reply)],
+                                      chat: 777, from: source(chat: 777, type: "private"))
+        XCTAssertEqual(answer, """
+            6291456 2025-10-09T16:53:20+08:00 in >5242880 a
+            7340032 2025-10-09T16:53:20+08:00 in>5242880 >1 b
+            """)
+    }
+
     // spectra-scenario: telegram-history-export / Private chat as lines / three messages in private chat 777
     func testPrivateChatLines() async throws {
         let answer = try await answer([

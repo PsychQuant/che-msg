@@ -158,7 +158,7 @@ enum TDLibMessageDecoder {
     }
 
     /// The TDLib-mode `type` name for a `MessageContentType` value (the names
-    /// `TDLibClient.messageToDict` uses; live locations are `messageLocation`
+    /// `messageToDict` uses; live locations are `messageLocation`
     /// in the TDLib API). Nil for a value TDLib 1.8.60 does not define. An
     /// `other` message names its content through `TDLibContentTypeNames` (#118).
     static func kind(forContentType type: Int32) -> LocalMessage.Kind? {

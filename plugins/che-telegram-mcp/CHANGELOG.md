@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `telegram-messaging` says how a reply names the message it answers (`reply_to`, and the id after the direction in `format: "lines"`), and that binaries up to 0.12.0 and answers from the local cache do not ([#222](https://github.com/PsychQuant/che-msg/issues/222)).
+
 ## [1.12.0] - 2026-12-30
 
 ### Changed

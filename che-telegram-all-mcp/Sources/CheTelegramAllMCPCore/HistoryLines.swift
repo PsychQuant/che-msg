@@ -77,11 +77,22 @@ private func historyLines(_ messages: [[String: Any]], senders: Set<HistorySende
         let direction = (message["sending_state"] as? String).map { "out-" + $0 }
             ?? (message["is_outgoing"] as? Bool).map { $0 ? "out" : "in" } ?? "?"
         let sender = HistorySender(namedIn: message).flatMap { labels[$0] }.map { $0 + ": " } ?? ""
-        return "\(id) \(date) \(direction) \(sender)\(oneLine(messageLineBody(message)))"
+        return "\(id) \(date) \(direction)\(replyMark(message)) \(sender)\(oneLine(messageLineBody(message)))"
     }
     guard !labels.isEmpty else { return lines.joined(separator: "\n") }
     let ids = Dictionary(uniqueKeysWithValues: labels.map { ($1, $0.id) })
     return (["senders: " + compactJSON(ids)] + lines).joined(separator: "\n")
+}
+
+/// What follows the direction of a reply, without a space (#222): the part of a line before its third space
+/// holds nothing people wrote, so a text that looks like a mark is not one. The quote is only in the JSON.
+private func replyMark(_ message: [String: Any]) -> String {
+    guard let reply = message["reply_to"] as? [String: Any] else { return "" }
+    if reply["type"] as? String == "story" { return ">story" }
+    guard let id = (reply["message_id"] as? NSNumber)?.int64Value, let chat = (reply["chat_id"] as? NSNumber)?.int64Value else {
+        return ">?"
+    }
+    return chat == (message["chat_id"] as? NSNumber)?.int64Value ? ">\(id)" : ">\(chat)/\(id)"
 }
 
 /// One label per sender, as the lines write it and all different. People choose their own names, so a
@@ -126,3 +137,14 @@ private func compactJSON(_ ids: [String: Int64]) -> String {
     }
     return String(decoding: data, as: UTF8.self)
 }
+
+/// How a message object says what it replies to, for the descriptions of the tools that read messages (#222).
+internal let replyIsNamed = "A reply has reply_to: type message with the message_id and chat_id of the message it answers "
+    + "(both left out when Telegram does not give them) and quote, the passage of it that is shown above the reply; or type story. "
+    + cacheHasNoReplies
+
+/// Said by each reading tool that the local cache can answer: there a missing `reply_to` means nothing.
+internal let cacheHasNoReplies = "Local-cache answers never have reply_to, so a message in them can be a reply."
+
+/// The same as `replyIsNamed` for the tools whose answers have a `last_message`.
+internal let lastMessageReply = "When that message is a reply it has reply_to, as get_chat_history describes it."

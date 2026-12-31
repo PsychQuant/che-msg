@@ -37,7 +37,7 @@ struct LocalMessage: Equatable {
         self.isFailedToSend = isFailedToSend
     }
 
-    /// The TDLib-mode JSON object (`TDLibClient.messageToDict`); fields the
+    /// The TDLib-mode JSON object (`messageToDict`); fields the
     /// reader could not determine are omitted.
     var dictionary: [String: Any] {
         var result: [String: Any] = ["id": id, "chat_id": chatId, "type": type.rawValue]

@@ -228,7 +228,7 @@ final class UnmappedMessageContentTests: XCTestCase {
                 closeDate: 0, id: 1, isAnonymous: true, isClosed: false, openPeriod: 0, options: [], question: text,
                 recentVoterIds: [], totalVoterCount: 0, type: .pollTypeRegular(.init(allowMultipleAnswers: false))))),
         ]
-        let messageLevel: Set<String> = ["id", "chat_id", "date", "sender", "is_outgoing", "file"]
+        let messageLevel: Set<String> = ["id", "chat_id", "date", "sender", "is_outgoing", "sending_state", "reply_to", "file"]
         for content in mapped + [contact, dice, call, story, venue, animatedEmoji, pin, .messageUnsupported] {
             let fields = messageContentFields(content)
             XCTAssertTrue(messageLevel.isDisjoint(with: fields.keys), "\(fields.keys)")

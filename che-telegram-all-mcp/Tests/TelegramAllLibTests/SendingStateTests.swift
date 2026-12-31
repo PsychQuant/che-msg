@@ -16,14 +16,10 @@ final class SendingStateTests: XCTestCase {
         XCTAssertEqual(SendState(.messageSendingStateFailed(failed)).label, "failed")
     }
 
-    /// A `Message` has too many fields to build here, so that every message object gets the label
-    /// can only be read in the source.
-    func testEveryMessageObjectGetsTheLabel() throws {
-        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/TelegramAllLib/TDLibClient.swift"), encoding: .utf8)
-        let body = try XCTUnwrap(source.components(separatedBy: "func messageToDict(").last?.components(separatedBy: "\n    }\n").first)
-        XCTAssertTrue(body.contains(#"dict["sending_state"] = SendState(msg.sendingState).label"#), body)
+    func testAMessageObjectGetsTheLabel() throws {
+        let pending = try TDLibMessageJSON.message(id: 6_291_457, sendingState: #"{"@type":"messageSendingStatePending","sending_id":0}"#)
+        XCTAssertEqual(messageToDict(pending)["sending_state"] as? String, "pending")
+        XCTAssertNil(messageToDict(try TDLibMessageJSON.message(id: 6_291_456))["sending_state"])
     }
 
     // spectra-scenario: telegram-history-export / A failed message in the local cache / the stored flag

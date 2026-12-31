@@ -659,7 +659,7 @@ public final class TDLibClient: Sendable {
     public func searchChats(query: String, limit: Int = 20) async throws -> ChatSearchAnswer {
         try requireOpen(authorized: true)
         let found = try await findChats(query: query, limit: limit, in: self)
-        return ChatSearchAnswer(json: try toJSON(found.chats.map(chatToDict)), incomplete: found.incomplete)
+        return ChatSearchAnswer(json: try toJSON(found.chats.map { chatToDict($0) }), incomplete: found.incomplete)
     }
 
     // MARK: - Message Operations
@@ -695,7 +695,7 @@ public final class TDLibClient: Sendable {
         ) }
         let outcome = await SendSettle.settle(
             messages: [(SendKey(chatId: result.chatId, messageId: result.id), SendState(result.sendingState))], waiter: sendResults, timeout: timeout)
-        return try toJSON(SendSettle.respond(messageToDict(result), outcome: outcome.first ?? .unconfirmed), afterChange: true)
+        return try toJSON(SendSettle.respond(messageToDict(result, reply: false), outcome: outcome.first ?? .unconfirmed), afterChange: true)
     }
 
     public func editMessage(chatId: Int64, messageId: Int64, text: String) async throws -> String {
@@ -714,7 +714,7 @@ public final class TDLibClient: Sendable {
             messageId: messageId,
             replyMarkup: nil
         ) }
-        return try toJSON(messageToDict(result), afterChange: true)
+        return try toJSON(messageToDict(result, reply: false), afterChange: true)
     }
 
     public func deleteMessages(chatId: Int64, messageIds: [Int64], revoke: Bool = true) async throws -> String {
@@ -739,7 +739,7 @@ public final class TDLibClient: Sendable {
         let answer = try await tdlibCall { try await openClient.rawAnswer(to: query) }
         return try toJSON(await ForwardResult.report(
             answer: answer, sourceIds: messageIds, waiter: sendResults, timeout: timeout,
-            fields: messageToDict), afterChange: true)
+            fields: { messageToDict($0, reply: false) }), afterChange: true)
     }
 
     public func searchMessages(chatId: Int64, query: String, limit: Int = 50) async throws -> String {
@@ -864,7 +864,7 @@ public final class TDLibClient: Sendable {
             userIds: userIds
         ) }
         let group = await CreatedGroup.fields(chatId: created.chatId) {
-            chatToDict(try await tdlibCall { try await openClient.getChat(chatId: created.chatId) })
+            chatToDict(try await tdlibCall { try await openClient.getChat(chatId: created.chatId) }, reply: false)
         }
         return try toJSON(MembersNotAdded.list(created.failedToAddMembers, in: group), afterChange: true)
     }
@@ -895,7 +895,7 @@ public final class TDLibClient: Sendable {
 
     // MARK: - Serialization Helpers
 
-    private func chatToDict(_ chat: Chat) -> [String: Any] {
+    private func chatToDict(_ chat: Chat, reply: Bool = true) -> [String: Any] {
         var dict: [String: Any] = [
             "id": chat.id,
             "title": chat.title,
@@ -909,32 +909,9 @@ public final class TDLibClient: Sendable {
         case .chatTypeSecret: dict["type"] = "secret"
         }
         if let lastMsg = chat.lastMessage {
-            dict["last_message"] = messageToDict(lastMsg)
+            dict["last_message"] = messageToDict(lastMsg, reply: reply)
         }
         return dict
-    }
-
-    func messageToDict(_ msg: Message) -> [String: Any] {
-        var dict: [String: Any] = [
-            "id": msg.id,
-            "chat_id": msg.chatId,
-            "date": msg.date,
-            "sender": senderToDict(msg.senderId),
-            "is_outgoing": msg.isOutgoing,
-        ]
-        dict["sending_state"] = SendState(msg.sendingState).label
-        dict = messageObject(dict, addingContentFields: messageContentFields(msg.content))
-        if let file = mediaFileInfo(msg.content) { dict["file"] = file }
-        return dict
-    }
-
-    private func senderToDict(_ sender: MessageSender) -> [String: Any] {
-        switch sender {
-        case .messageSenderUser(let user):
-            return ["type": "user", "user_id": user.userId]
-        case .messageSenderChat(let chat):
-            return ["type": "chat", "chat_id": chat.chatId]
-        }
     }
 
     private func userToDict(_ user: User) -> [String: Any] {
@@ -971,6 +948,33 @@ public final class TDLibClient: Sendable {
 }
 
 extension TDLibClient: TDLibClosable {}
+
+/// The object every tool answers with for a message. Not a method, so that a test can make one without TDLib.
+/// The tools that send, edit, forward or create a group pass `reply: false` (#222): a forwarded reply names its message by an id
+/// that is gone once that one is sent, and the quote can be text of other people, which their answers do not mark.
+internal func messageToDict(_ msg: Message, reply: Bool = true) -> [String: Any] {
+    var dict: [String: Any] = [
+        "id": msg.id,
+        "chat_id": msg.chatId,
+        "date": msg.date,
+        "sender": senderToDict(msg.senderId),
+        "is_outgoing": msg.isOutgoing,
+    ]
+    dict["sending_state"] = SendState(msg.sendingState).label
+    if reply { dict["reply_to"] = replyFields(msg.replyTo) }
+    dict = messageObject(dict, addingContentFields: messageContentFields(msg.content))
+    if let file = mediaFileInfo(msg.content) { dict["file"] = file }
+    return dict
+}
+
+private func senderToDict(_ sender: MessageSender) -> [String: Any] {
+    switch sender {
+    case .messageSenderUser(let user):
+        return ["type": "user", "user_id": user.userId]
+    case .messageSenderChat(let chat):
+        return ["type": "chat", "chat_id": chat.chatId]
+    }
+}
 
 /// `message`, the message's own fields, with the fields of its content. A content field never
 /// replaces one of the message's own (#123).
