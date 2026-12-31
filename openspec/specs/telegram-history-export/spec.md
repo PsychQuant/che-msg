@@ -777,7 +777,7 @@ With `lines`, the first content item SHALL be plain text with one line per messa
 - `<direction>` is `out-pending` or `out-failed` for a message with a `sending_state`, whatever its `is_outgoing` (the local cache stores what you send to yourself as not outgoing); otherwise `out` when `is_outgoing` is true, `in` when it is false, and `?` when the message has no `is_outgoing`. When the message has a `reply_to`, the reply mark follows it without a space: `>` and then `<message_id>` for a message of the same chat, `<chat_id>/<message_id>` for a message of another chat, `?` for a message TDLib gives no ids for, and `story` for a story;
 - `<body>` is the message's body as "Markdown output format" and "Labels of messages of type other" define it, with `[<type>]`, the message's `type` value, as the label of every non-text type: the `text` of a text message, a label followed by one space and the caption of a photo that has one, a poll's question and one `- <option>` line per option, a sticker's emoji, a location's coordinates, and for type `other` the label its `content_type` gives.
 
-Inside a body or a display name, each backslash SHALL be written as `\\` and each line break as the two characters `\n`, so that one message is one line whatever its text holds. Line breaks SHALL be found by Unicode code point and are exactly these: CR LF as one, LF, CR, VT (U+000B), FF (U+000C), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029). Inside a display name, each colon SHALL also be written as `\:`, so the first colon of a line's `<body>` part that no backslash escapes ends the name, whatever name its owner chose. The lines SHALL NOT contain `chat_id`.
+Inside a body or a display name, each backslash SHALL be written as `\\` and each line break as the two characters `\n`, so that one message is one line whatever its text holds. Line breaks SHALL be found by Unicode code point and are exactly these: CR LF as one, LF, CR, VT (U+000B), FF (U+000C), NEL (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029). Inside a display name, each colon SHALL also be written as `\:`, so the first colon of a line's `<body>` part that no backslash escapes ends the name, whatever name its owner chose. The lines SHALL NOT contain the `chat_id` of the chat they come from; the reply mark is the only place where the `chat_id` of another chat can stand.
 
 In a private chat, a secret chat or a channel, lines SHALL NOT name the sender. In a basic group, a supergroup, or a chat whose type the server cannot determine, every line of a message that is not outgoing, has no `sending_state` and has a `sender` SHALL write the sender's display name followed by `: ` before the body, and the first line SHALL be `senders: ` followed by a compact JSON object with sorted keys that maps each display name, exactly as the lines write it, to the sender's id (`user_id` for a user, `chat_id` for a chat). The `senders` line SHALL be present only when at least one line names a sender.
 
@@ -1067,14 +1067,14 @@ A Markdown dump, whether from `dump_chat_to_markdown`, in TDLib mode or from the
 ---
 ### Requirement: Message objects say what they reply to
 
-In TDLib mode, every message object the server returns for a message that is a reply SHALL carry `reply_to`, an object; every other message object SHALL NOT carry the field. `reply_to` SHALL hold `type` and, by its value, these fields and no other:
+In TDLib mode, every message object that `get_chat_history` or `search_messages` returns, and every `last_message` that `get_chats`, `search_chats` or `get_chat` returns, SHALL carry `reply_to`, an object, when the message is a reply; every other message object SHALL NOT carry the field. The answers of `send_message`, `edit_message`, `forward_messages` and `create_group` SHALL NOT carry it, whether or not the message is a reply: TDLib answers a forward with a reply that names its message by a temporary id, which is gone once that message is sent, and a quote can be text other people wrote, which the answers of the other three do not mark as such. `reply_to` SHALL hold `type` and, by its value, these fields and no other:
 
-- `message`, for a reply to a message: `message_id` and `chat_id`, the message replied to and its chat, also when it is the chat of the reply; and `quote`, the text of the passage quoted from it, when TDLib gives one that is not empty. TDLib writes 0 for an id it does not know; when either is 0, both SHALL be left out.
+- `message`, for a reply to a message: `message_id` and `chat_id`, the message replied to and its chat, also when it is the chat of the reply; and `quote`, the text of the passage quoted from it, by the sender or by Telegram itself, when TDLib gives one that is not empty. TDLib writes 0 for an id it does not know; when either is 0, both SHALL be left out.
 - `story`, for a reply to a story: `story_id` and `story_poster_chat_id`.
 
-A field that comes from the content SHALL NOT replace `reply_to`.
+For a message with a `sending_state`, `message_id` can be temporary, as its own `id` is. A field that comes from the content SHALL NOT replace `reply_to`.
 
-The local cache does not give what a message replies to. A message object answered from it SHALL NOT carry `reply_to`, and SHALL NOT say in another way whether the message is a reply. The descriptions of the tools `get_chat_history` and `search_messages` SHALL name `reply_to` and say that answers from the local cache do not have it, because an MCP client reads the tool list and not the README; the description of the `format` parameter SHALL show the reply mark of "`get_chat_history` line format".
+The local cache does not give what a message replies to. A message object answered from it SHALL NOT carry `reply_to`, and SHALL NOT say in another way whether the message is a reply; the source note of "Reader marks its results as coming from the local cache" says so for the whole answer. Because an MCP client reads the tool list and not the README, the descriptions of `get_chat_history` and `search_messages` SHALL name `reply_to`, both its types and their fields of a message, say that the ids can be left out, and say that answers from the local cache do not have it; those of `get_chats`, `search_chats` and `get_chat` SHALL name `reply_to`; and the description of the `format` parameter SHALL show the four forms of the reply mark of "`get_chat_history` line format" and say that a `>` after the space is part of the message.
 
 #### Scenario: A reply in the message JSON
 
@@ -1099,6 +1099,17 @@ The local cache does not give what a message replies to. A message object answer
 - **WHEN** their message objects are made
 - **THEN** the first has `reply_to` `{"type":"message","message_id":5242880,"chat_id":777}`, the second has no `reply_to`, and both keep `id`, `chat_id`, `date`, `sender`, `is_outgoing`, `type` and `text`
 
+#### Scenario: A reply in the answer of a change
+
+- **WHEN** a tool that sends, edits, forwards or creates answers with a message that is a reply
+- **THEN** its message object has no `reply_to`
+
+##### Example: no reply_to after a change
+
+- **GIVEN** a text message that replies to message 5242880 of chat 777 and quotes "these two"
+- **WHEN** its object is made for `get_chat_history`, and for `send_message`, `edit_message`, `forward_messages` or `create_group`
+- **THEN** the first has `reply_to` with the quote, and the others have no `reply_to`
+
 #### Scenario: A reply in the local cache
 
 - **WHEN** the message is answered from the local cache
@@ -1106,9 +1117,9 @@ The local cache does not give what a message replies to. A message object answer
 
 ##### Example: a cached reply
 
-- **GIVEN** a cached text message whose record carries after its content the bytes TDLib stores there, such as a reply
-- **WHEN** the reader makes its message object
-- **THEN** the object has its `text` and no `reply_to`
+- **GIVEN** two cached text messages that are replies: one whose record has TDLib's flag for reply data and those data after its content, and one of the older form, with the id of the message replied to before its content
+- **WHEN** the reader makes their message objects
+- **THEN** each object has its `text` and no `reply_to`
 
 #### Scenario: Tool list names the reply
 
@@ -1119,4 +1130,4 @@ The local cache does not give what a message replies to. A message object answer
 
 - **GIVEN** the server's tool list
 - **WHEN** the descriptions of `get_chat_history` and `search_messages`, and of the parameter `format`, are read
-- **THEN** each tool's description contains `reply_to` and says that local-cache answers do not have it, and that of `format` contains `in>`
+- **THEN** each tool's description contains `reply_to`, `message_id`, `chat_id`, `quote` and `story` and says that local-cache answers do not have it; those of `get_chats`, `search_chats` and `get_chat` contain `reply_to`; and that of `format` contains `in>123`, `in>chat/123`, `in>?` and `in>story` and says that a `>` after the space is part of the message
