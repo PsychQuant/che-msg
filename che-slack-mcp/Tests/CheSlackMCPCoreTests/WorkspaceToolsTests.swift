@@ -210,12 +210,12 @@ struct ToolListTests {
         return try #require(tool.inputSchema.objectValue)
     }
 
-    @Test("the tools are list_workspaces, auth_status, the read tools, send_message and archive_conversation_to_markdown, in that order")
+    @Test("the tools are list_workspaces, auth_status, the read tools, send_message, the archive tool and the file tools, in that order")
     func names() {
         #expect(SlackToolHandler.tools.map(\.name) == ["list_workspaces", "auth_status", "list_conversations",
                                                        "get_conversation_history", "get_thread_replies", "get_user",
                                                        "search_messages", "send_message",
-                                                       "archive_conversation_to_markdown"])
+                                                       "archive_conversation_to_markdown", "list_files", "save_files"])
     }
 
     @Test("each read tool and send_message declares exactly its required arguments, each as a property, plus an optional string workspace",
@@ -235,7 +235,8 @@ struct ToolListTests {
 
     @Test("limit and count declare the integer ranges and defaults the tools enforce",
           arguments: [("get_conversation_history", "limit", 1, 200, 50), ("get_thread_replies", "limit", 1, 200, 200),
-                      ("search_messages", "count", 1, 100, 20)]
+                      ("search_messages", "count", 1, 100, 20), ("list_files", "page", 1, 100_000, 1),
+                      ("save_files", "max_file_bytes", 1, 1_073_741_824, 104_857_600)]
               as [(String, String, Int, Int, Int)])
     func integerRanges(tool: String, argument: String, minimum: Int, maximum: Int, defaultValue: Int) throws {
         let property = try #require(try schema(tool)["properties"]?.objectValue?[argument]?.objectValue)
@@ -243,6 +244,23 @@ struct ToolListTests {
         #expect(property["minimum"] == .int(minimum))
         #expect(property["maximum"] == .int(maximum))
         #expect(property["default"] == .int(defaultValue))
+    }
+
+    @Test("the file tools declare their arguments with the types they accept")
+    func fileTools() throws {
+        let list = try schema("list_files")
+        #expect(list["required"] == .array([]))
+        #expect(try types(list) == ["conversation_id": "string", "include_direct_messages": "boolean", "page": "integer",
+                                    "workspace": "string"])
+        let save = try schema("save_files")
+        #expect(save["required"] == .array([.string("output_dir")]))
+        #expect(try types(save) == ["all": "boolean", "conversation_id": "string", "file_ids": "array",
+                                    "include_direct_messages": "boolean", "max_file_bytes": "integer",
+                                    "output_dir": "string", "workspace": "string"])
+    }
+
+    func types(_ schema: [String: Value]) throws -> [String: String] {
+        try #require(schema["properties"]?.objectValue).compactMapValues { $0.objectValue?["type"]?.stringValue }
     }
 
     @Test("send_message's thread_ts is an optional string")

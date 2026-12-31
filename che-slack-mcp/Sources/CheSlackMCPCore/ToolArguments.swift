@@ -42,19 +42,23 @@ struct ToolArguments: Sendable {
     }
 
     /// A required Slack id (`C0123ABCD`, `U0123ABCD`): a string of 1 to 64
-    /// ASCII letters and digits. A name such as `#general` or `@alice` is
+    /// ASCII capital letters and digits. A name such as `#general` or `@alice` is
     /// refused rather than sent to Slack.
     func id(_ name: String, _ meaning: String) throws(ToolFailure) -> String {
         guard case let .string(value)? = values[name], Self.isSlackID(value) else {
-            throw ToolFailure("\(name) is required and must be \(meaning): a Slack id made of letters and digits; "
+            throw ToolFailure("\(name) is required and must be \(meaning): a Slack id made of capital letters and digits; "
                               + "a name such as #general or @alice is not accepted.")
         }
         return value
     }
 
-    /// 1 to 64 ASCII letters and digits, the form of every Slack id.
+    /// 1 to 64 ASCII capital letters and digits, the form of every Slack
+    /// id. Small letters are refused: ids become file names, and most Macs
+    /// do not tell `F1A` from `F1a` there.
     static func isSlackID(_ value: String) -> Bool {
-        (1...64).contains(value.utf8.count) && value.utf8.allSatisfy(isASCIIAlphanumeric)
+        (1...64).contains(value.utf8.count) && value.utf8.allSatisfy {
+            (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0)
+        }
     }
 
     /// A required Slack timestamp string.
@@ -90,11 +94,6 @@ struct ToolArguments: Sendable {
     }
 
     private static func isASCIIDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) }
-
-    private static func isASCIIAlphanumeric(_ byte: UInt8) -> Bool {
-        isASCIIDigit(byte) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte)
-            || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
-    }
 
     /// A required string that is not empty or only whitespace, returned
     /// exactly as given (not trimmed).

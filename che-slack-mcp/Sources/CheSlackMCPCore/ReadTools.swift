@@ -50,9 +50,10 @@ extension SlackToolHandler {
         }
     }
 
-    /// The `_notice` of every result that holds message text (spec:
-    /// "Message text is marked as data"): `get_conversation_history`,
-    /// `get_thread_replies` and `search_messages`, and only these. The
+    /// The `_notice` of every result that holds message text, or names and
+    /// titles of files (spec: "Message text is marked as data"):
+    /// `get_conversation_history`, `get_thread_replies`, `search_messages`,
+    /// `list_files` and `save_files`, and only these. The
     /// encoder sorts the keys, and the underscore puts this one first, before
     /// any message. It lowers the chance that text in a message is followed;
     /// it cannot prevent it.

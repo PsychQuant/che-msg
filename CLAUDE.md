@@ -74,7 +74,7 @@ Telegram 的兩個 MCP 都拆為三層，共用一個底層 library：
 | Target | 用途 | 依賴 |
 |--------|------|------|
 | `SlackWebLib` | Slack Web API client、五類錯誤、pacing、Keychain 讀寫（經 `/usr/bin/security`） | Foundation only |
-| `CheSlackMCPCore` | MCP 工具（9 個）、workspace 選擇、歸檔 | SlackWebLib + MCP SDK |
+| `CheSlackMCPCore` | MCP 工具（11 個）、workspace 選擇、歸檔、檔案 | SlackWebLib + MCP SDK |
 | `SlackAllCore` | 剪貼簿與桌面 app 匯入、status、remove | SlackWebLib |
 | `CheSlackMCP` | MCP Server entry point；`--version` 在啟動 server 之前回答（#114） | CheSlackMCPCore |
 | `slack-all` | CLI 工具（`auth import [--from-desktop]`、`auth status`、`auth remove`） | SlackAllCore + ArgumentParser |

@@ -5,6 +5,36 @@ import Foundation
 /// "Session token request authentication").
 public protocol SlackTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+    /// Sends `request` and answers before the body has arrived, for a file
+    /// too large to hold in memory. By default the body `send` returns, in
+    /// one piece.
+    func open(_ request: URLRequest) async throws -> SlackStreamedAnswer
+}
+
+/// An answer whose body is still to come.
+public struct SlackStreamedAnswer: Sendable {
+    public let response: HTTPURLResponse
+    /// Read once; each piece is fetched when it is asked for.
+    public let pieces: AsyncThrowingStream<Data, any Error>
+    /// Ends the request, also before the body was read.
+    public let cancel: @Sendable () -> Void
+
+    public init(response: HTTPURLResponse, pieces: AsyncThrowingStream<Data, any Error>,
+                cancel: @escaping @Sendable () -> Void = {}) {
+        self.response = response
+        self.pieces = pieces
+        self.cancel = cancel
+    }
+}
+
+extension SlackTransport {
+    public func open(_ request: URLRequest) async throws -> SlackStreamedAnswer {
+        let (data, response) = try await send(request)
+        return SlackStreamedAnswer(response: response, pieces: AsyncThrowingStream { continuation in
+            if !data.isEmpty { continuation.yield(data) }
+            continuation.finish()
+        })
+    }
 }
 
 /// The production transport. It follows no HTTP redirect (spec:
@@ -49,6 +79,32 @@ public struct URLSessionTransport: SlackTransport {
             throw SlackRedirectRefused(status: http.statusCode)
         }
         return (data, http)
+    }
+
+    /// The most bytes in one piece of `open`'s body.
+    static let pieceBytes = 64 * 1024
+
+    /// `send` without waiting for the body: the same session, and no
+    /// redirect followed.
+    public func open(_ request: URLRequest) async throws -> SlackStreamedAnswer {
+        let (bytes, response) = try await session.bytes(for: request, delegate: RedirectRefusal.shared)
+        let task = bytes.task
+        guard let http = response as? HTTPURLResponse else {
+            task.cancel()
+            throw URLError(.badServerResponse)
+        }
+        if (300...399).contains(http.statusCode) {
+            task.cancel()
+            throw SlackRedirectRefused(status: http.statusCode)
+        }
+        // Read by one task only, piece after piece.
+        nonisolated(unsafe) var iterator = bytes.makeAsyncIterator()
+        let pieces = AsyncThrowingStream<Data, any Error> {
+            var piece = Data(capacity: Self.pieceBytes)
+            while piece.count < Self.pieceBytes, let byte = try await iterator.next() { piece.append(byte) }
+            return piece.isEmpty ? nil : piece
+        }
+        return SlackStreamedAnswer(response: http, pieces: pieces, cancel: { task.cancel() })
     }
 }
 

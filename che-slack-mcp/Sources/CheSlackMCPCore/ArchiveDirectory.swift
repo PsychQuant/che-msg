@@ -33,15 +33,27 @@ struct ArchiveDirectory {
     init(outputDir: URL, teamID: String, conversationID: String) throws(ToolFailure) {
         // The ids become directory names, so each must be a plain Slack id.
         guard ToolArguments.isSlackID(teamID) else {
-            throw ToolFailure("The workspace's team id is not letters and digits only, so it cannot name a directory "
+            throw ToolFailure("The workspace's team id is not capital letters and digits only, so it cannot name a directory "
                               + "under output_dir; import the workspace again.")
         }
         guard ToolArguments.isSlackID(conversationID) else {
-            throw ToolFailure("conversation_id must be a Slack id made of letters and digits.")
+            throw ToolFailure("conversation_id must be a Slack id made of capital letters and digits.")
         }
         self.outputDir = outputDir
         self.teamID = teamID
         self.conversationID = conversationID
+    }
+
+    /// The name of the directory for files that Slack names no conversation
+    /// for. No Slack id has a hyphen.
+    static let withoutConversation = "no-conversation"
+
+    /// `<output_dir>/<team_id>/no-conversation/`.
+    init(withoutConversationIn outputDir: URL, teamID: String) throws(ToolFailure) {
+        let valid = try ArchiveDirectory(outputDir: outputDir, teamID: teamID, conversationID: "C0")
+        self.outputDir = valid.outputDir
+        self.teamID = valid.teamID
+        conversationID = Self.withoutConversation
     }
 
     // MARK: - Before Slack is called
@@ -56,6 +68,13 @@ struct ArchiveDirectory {
     /// The manifest is not asked: without day files there is no offset to
     /// disagree with.
     func preflight(utcOffset given: String?, fallback: String) throws(ToolFailure) -> String {
+        try checkPlace()
+        return try checkDayFiles(utcOffset: given) ?? given ?? fallback
+    }
+
+    /// The part of `preflight` that `save_files` shares: everything but the
+    /// day files.
+    func checkPlace() throws(ToolFailure) {
         try checkOutsideClaudeDirectory()
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: outputDir.path, isDirectory: &isDirectory), !isDirectory.boolValue {
@@ -63,7 +82,6 @@ struct ArchiveDirectory {
         }
         try Self.checkOwnDirectory(teamDir)
         try Self.checkOwnDirectory(conversationDir)
-        return try checkDayFiles(utcOffset: given) ?? given ?? fallback
     }
 
     /// Every file named like a day file in the conversation directory must
@@ -191,7 +209,7 @@ struct ArchiveDirectory {
         }
     }
 
-    private static func writeAll(_ descriptor: Int32, _ data: Data) -> Bool {
+    static func writeAll(_ descriptor: Int32, _ data: Data) -> Bool {
         data.withUnsafeBytes { buffer in
             guard let base = buffer.baseAddress else { return true }
             var offset = 0
@@ -216,7 +234,7 @@ struct ArchiveDirectory {
 
     /// Creates `url` with mode 0700 and returns true, or leaves an existing
     /// directory as it is and returns false.
-    private static func makeDirectory(_ url: URL) throws(ToolFailure) -> Bool {
+    static func makeDirectory(_ url: URL) throws(ToolFailure) -> Bool {
         if mkdir(url.path, 0o700) == 0 {
             // mkdir applies the umask; the mode is set exactly afterwards.
             guard chmod(url.path, 0o700) == 0 else { throw directoryFailure(url, errno) }
@@ -234,7 +252,7 @@ struct ArchiveDirectory {
     }
 
     /// A directory the tool owns must be a real directory when it exists.
-    private static func checkOwnDirectory(_ url: URL) throws(ToolFailure) {
+    static func checkOwnDirectory(_ url: URL) throws(ToolFailure) {
         var info = stat()
         guard lstat(url.path, &info) == 0 else {
             if errno == ENOENT { return }

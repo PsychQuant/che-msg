@@ -85,6 +85,17 @@ extension SlackWebClient {
         return SlackConversationList(conversations: conversations, hasMore: cursor != nil)
     }
 
+    private struct ConversationAnswer: Decodable {
+        let channel: SlackConversation
+    }
+
+    /// `conversations.info` for `id`, which need not be one of the user's
+    /// own conversations.
+    public func conversationInfo(id: String, credential: SlackCredential) async throws -> SlackConversation {
+        try Self.decode(ConversationAnswer.self,
+                        try await call("conversations.info", parameters: ["channel": id], credential: credential)).channel
+    }
+
     private struct UserAnswer: Decodable {
         let user: SlackUser
     }

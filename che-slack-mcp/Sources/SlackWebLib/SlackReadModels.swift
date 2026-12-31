@@ -107,8 +107,12 @@ public struct SlackConversation: Equatable, Sendable, Decodable {
     /// For a direct message, the other user's id.
     public let user: String?
     public let kind: Kind
+    /// Whether it is a direct message, group ones included. Nil when Slack
+    /// did not give the flags that say so; `kind` is then only a guess.
+    public let isDirect: Bool?
 
     public init(id: String, name: String? = nil, user: String? = nil, kind: Kind) {
+        isDirect = [.im, .mpim].contains(kind)
         self.id = id
         self.name = name
         self.user = user
@@ -130,6 +134,9 @@ public struct SlackConversation: Equatable, Sendable, Decodable {
         id = try container.decode(String.self, forKey: .id)
         name = try container.decodeIfPresent(String.self, forKey: .name)
         user = try container.decodeIfPresent(String.self, forKey: .user)
+        let flags = [try container.decodeIfPresent(Bool.self, forKey: .isIM),
+                     try container.decodeIfPresent(Bool.self, forKey: .isMPIM)]
+        isDirect = flags.contains(true) ? true : flags.contains(nil) ? nil : false
         func flag(_ key: CodingKeys) throws -> Bool { try container.decodeIfPresent(Bool.self, forKey: key) ?? false }
         if try flag(.isIM) {
             kind = .im

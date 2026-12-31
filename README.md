@@ -73,7 +73,7 @@ che-msg/
 │   └── telegram-all/               #   CLI tool (10 commands)
 ├── che-slack-mcp/                  # Slack, signed in as you (browser session)
 │   ├── SlackWebLib/                #   Slack Web API client (Foundation only)
-│   ├── CheSlackMCPCore/            #   MCP tools and archive (9 tools)
+│   ├── CheSlackMCPCore/            #   MCP tools, archive and files (11 tools)
 │   ├── SlackAllCore/               #   Workspace import, status, remove
 │   ├── CheSlackMCP/                #   MCP Server
 │   └── slack-all/                  #   CLI tool (auth import / status / remove)

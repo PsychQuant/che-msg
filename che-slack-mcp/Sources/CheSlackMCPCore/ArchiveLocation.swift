@@ -49,9 +49,18 @@ extension ArchiveDirectory {
     /// looked for; whether an ignore rule covers the files is left to the
     /// caller, and no `git` process is started.
     var gitWorkTreeWarning: String? {
+        gitWorkTreeWarning("The archive is inside", "its day files hold other people's messages verbatim")
+    }
+
+    /// The same warning for files saved by `save_files`.
+    var savedFilesWarning: String? {
+        gitWorkTreeWarning("The saved files are inside", "they are other people's files")
+    }
+
+    private func gitWorkTreeWarning(_ start: String, _ content: String) -> String? {
         guard let tree = gitWorkTree else { return nil }
-        return "The archive is inside the git work tree \(tree.path); its day files hold other people's messages "
-            + "verbatim. Make sure that git ignores them there, so that they are not committed or pushed by accident."
+        return "\(start) the git work tree \(tree.path); \(content). Make sure that git ignores them "
+            + "there, so that they are not committed or pushed by accident."
     }
 
     /// The nearest directory, from the conversation directory up, holding a

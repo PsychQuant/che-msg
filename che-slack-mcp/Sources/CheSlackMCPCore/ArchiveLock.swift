@@ -5,6 +5,7 @@ import Foundation
 /// concurrency and partial progress"). A run reads, merges and replaces the
 /// day files and the manifest, so two at once would drop each other's
 /// blocks, or move the bookmark past messages the other has not written.
+/// `save_files` takes the same lock for the files of a conversation.
 ///
 /// The lock is an exclusive, non-blocking `flock` on the conversation
 /// directory itself, opened `O_RDONLY | O_DIRECTORY | O_NOFOLLOW`. A
@@ -101,8 +102,8 @@ struct ArchiveLock {
 
     private static func busy(_ directory: ArchiveDirectory) -> ToolFailure {
         ToolFailure("Another archive of conversation \(directory.conversationID) of workspace \(directory.teamID) "
-                    + "into \(directory.outputDir.path) is running. Nothing was written; try again when it has "
-                    + "finished.")
+                    + "into \(directory.outputDir.path), or a save_files call that writes there, is running. Nothing "
+                    + "was written; try again when it has finished.")
     }
 
     private static func failure(_ directory: ArchiveDirectory, _ code: Int32) -> ToolFailure {

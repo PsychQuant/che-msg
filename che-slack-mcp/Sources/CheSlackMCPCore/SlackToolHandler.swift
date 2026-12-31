@@ -27,6 +27,14 @@ struct SlackToolHandler: Sendable {
     /// injectable so tests use it up with fewer messages.
     var archiveRequestBudget = SlackToolHandler.archiveRequestBudget
 
+    /// What ends a `save_files` call; injectable so tests reach it with few
+    /// files.
+    var fileSaveLimits = FileSaveLimits()
+
+    /// Marks a saved file as one that came from someone else; injectable so
+    /// tests make it fail.
+    var markQuarantined: @Sendable (URL) throws -> Void = { try PartialFile.markQuarantined($0) }
+
     var resolver: WorkspaceResolver { WorkspaceResolver(store: store, archiveMemory: archiveMemory) }
 
     /// Every tool, in the order `tools/list` returns them.
@@ -47,7 +55,7 @@ struct SlackToolHandler: Sendable {
              reported in the list, not as an error result.
              """,
              properties: workspaceProperty),
-    ] + readTools + writeTools + archiveTools
+    ] + readTools + writeTools + archiveTools + fileTools
 
     /// The optional `workspace` argument every tool except
     /// `list_workspaces` takes (spec: slack-mcp-tools, "Workspace selection").
@@ -72,6 +80,8 @@ struct SlackToolHandler: Sendable {
         case "search_messages": return await searchMessages(arguments)
         case "send_message": return await sendMessage(arguments)
         case "archive_conversation_to_markdown": return await archiveConversation(arguments)
+        case "list_files": return await listFiles(arguments)
+        case "save_files": return await saveFiles(arguments)
         default: return ToolResult.error("Unknown tool: \(name)")
         }
     }
