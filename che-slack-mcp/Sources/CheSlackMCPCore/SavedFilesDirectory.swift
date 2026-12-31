@@ -1,0 +1,120 @@
+import Foundation
+
+/// `<output_dir>/<team_id>/<conversation_id>/files/`, beside the day files
+/// and apart from them (spec: slack-files, "Where files are saved"). The
+/// archive's rules hold for the directories above; the same holds here: no
+/// link is written through, directories are 0700 and files 0600.
+struct SavedFilesDirectory {
+    static let name = "files"
+
+    let archive: ArchiveDirectory
+    var url: URL { archive.conversationDir.appendingPathComponent(Self.name, isDirectory: true) }
+
+    /// The path of `file` relative to `output_dir`.
+    func relativePath(_ file: String) -> String { "\(archive.teamID)/\(archive.conversationID)/\(Self.name)/\(file)" }
+
+    /// What is there under a file id.
+    struct Saved {
+        let name: String
+        let size: Int
+        let modified: Date
+        /// False for a link or a directory, which is neither read nor
+        /// replaced.
+        let isRegular: Bool
+    }
+
+    /// The files whose names end in a file id, by that id; empty when the
+    /// directory does not exist. Refuses a link on the way to it.
+    func saved() throws(ToolFailure) -> [String: Saved] {
+        for directory in [archive.teamDir, archive.conversationDir, url] { try ArchiveDirectory.checkOwnDirectory(directory) }
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else {
+            throw ToolFailure("Could not list \(url.path).")
+        }
+        var saved: [String: Saved] = [:]
+        for name in names.sorted() {
+            var info = stat()
+            guard let id = SavedFileName.id(in: name), saved[id] == nil,
+                  lstat(url.appendingPathComponent(name).path, &info) == 0 else { continue }
+            saved[id] = Saved(name: name, size: Int(info.st_size),
+                              modified: Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)),
+                              isRegular: info.st_mode & S_IFMT == S_IFREG)
+        }
+        return saved
+    }
+
+    /// Creates the directory, inside `ArchiveLock.holding`. True when it was
+    /// missing.
+    func create() throws(ToolFailure) -> Bool {
+        let created = try ArchiveDirectory.makeDirectory(url)
+        try ArchiveDirectory.checkOwnDirectory(url)
+        return created
+    }
+
+    /// Removes the directory if nothing was saved in it.
+    func removeIfEmpty() { rmdir(url.path) }
+
+    private static let partialPrefix = ".save-"
+    private static let partialSuffix = ".tmp"
+
+    /// Removes what a killed run left. With the lock held no other run is
+    /// writing here.
+    func removeLeftovers() {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        where name.hasPrefix(Self.partialPrefix) && name.hasSuffix(Self.partialSuffix) {
+            unlink(url.appendingPathComponent(name).path)
+        }
+    }
+
+    func partialFile() throws(ToolFailure) -> PartialFile {
+        try PartialFile(url.appendingPathComponent(Self.partialPrefix + UUID().uuidString + Self.partialSuffix))
+    }
+
+    /// Records that the file was compared with Slack's just now.
+    func touch(_ name: String) { utimes(url.appendingPathComponent(name).path, nil) }
+}
+
+/// A file being downloaded: a new 0600 file with a name of its own, which
+/// `move` puts in place and `discard` removes. `discard` after `move` does
+/// nothing.
+final class PartialFile {
+    private let url: URL
+    private var descriptor: Int32
+    private var isThere = true
+    private(set) var size = 0
+
+    init(_ url: URL) throws(ToolFailure) {
+        self.url = url
+        descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            throw ToolFailure("Could not write in \(url.deletingLastPathComponent().path): \(String(cString: strerror(errno))).")
+        }
+    }
+
+    func write(_ data: Data) throws(ToolFailure) {
+        guard ArchiveDirectory.writeAll(descriptor, data) else { throw failure(errno) }
+        size += data.count
+    }
+
+    /// Whether `file` holds the same bytes.
+    func equals(_ file: URL) -> Bool { FileManager.default.contentsEqual(atPath: url.path, andPath: file.path) }
+
+    /// Puts the file under `target`, replacing what is there, in one step.
+    func move(to target: URL) throws(ToolFailure) {
+        let closed = close(descriptor)
+        descriptor = -1
+        guard closed == 0, rename(url.path, target.path) == 0 else { throw failure(errno) }
+        isThere = false
+    }
+
+    func discard() {
+        if descriptor >= 0 { close(descriptor) }
+        descriptor = -1
+        if isThere { unlink(url.path) }
+        isThere = false
+    }
+
+    private func failure(_ code: Int32) -> ToolFailure {
+        ToolFailure("Could not write the file in \(url.deletingLastPathComponent().path): \(String(cString: strerror(code))).")
+    }
+}

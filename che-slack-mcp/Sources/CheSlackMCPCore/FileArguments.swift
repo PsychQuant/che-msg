@@ -52,6 +52,14 @@ struct FileFilter: Equatable, Sendable {
         includeDirectMessages = try args.flag("include_direct_messages")
     }
 
+    private init(conversationID: String?, includeDirectMessages: Bool) {
+        self.conversationID = conversationID
+        self.includeDirectMessages = includeDirectMessages
+    }
+
+    /// What omitted arguments mean.
+    static let wholeWorkspace = FileFilter(conversationID: nil, includeDirectMessages: false)
+
     /// Whether files shared only in direct messages are left out. A
     /// conversation asked for by its id is wanted, whatever it is.
     var leavesDirectMessagesOut: Bool { conversationID == nil && !includeDirectMessages }

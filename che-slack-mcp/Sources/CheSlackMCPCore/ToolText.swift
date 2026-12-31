@@ -59,6 +59,8 @@ enum ToolText {
         case let error as SlackError: return ToolFailure(describe(error, in: workspace))
         case let stopped as ArchiveInterrupted:
             return ToolFailure(failure(stopped.cause, in: workspace).message + " " + stopped.kept)
+        case let stopped as FileSaveInterrupted:
+            return ToolFailure(failure(stopped.cause, in: workspace).message + " " + stopped.kept)
         case is CancellationError: return ToolFailure("The call for workspace \(label(workspace)) was cancelled.")
         default: return ToolFailure("The call for workspace \(label(workspace)) failed (\(type(of: error))).")
         }
