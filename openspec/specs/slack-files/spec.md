@@ -267,9 +267,9 @@ The content type SHALL be judged so, a page being `text/html` or `application/xh
 - An uploaded file may be a page or JSON only when Slack lists it as one, by its type or its name, and with a size.
 - An uploaded file without a listed size may otherwise only have the type Slack lists for it, or `application/octet-stream`.
 
-Words in the text of a canvas SHALL NOT count. A canvas with any other form or script SHALL be saved only when `auth.test` confirms the session. A copy of a canvas saved before that is not empty SHALL stay, and the file SHALL be `failed`, when the answer is refused, when it is text and the copy a page or the other way round, when it has a form or a script and the copy has none, and when the copy cannot be read. Whether a copy is empty SHALL be told from its size, and types SHALL be compared by the extension without regard to letter case; a copy keeps its own name when the type is the same.
+The first 256 KiB of a canvas SHALL be looked at for these signs, in a time proportional to their length whatever they hold. Words in its text SHALL NOT count. A canvas with any other form or script SHALL be saved only when `auth.test` confirms the session. A copy of a canvas saved before that is not empty SHALL stay, and the file SHALL be `failed`, when the answer is refused, when it is text and the copy a page or the other way round, when it has a form or a script and the copy has none, and when the copy cannot be read. Whether a copy is empty SHALL be told from its size, and types SHALL be compared by the extension without regard to letter case; a copy keeps its own name when the type is the same.
 
-What cannot be told apart: a page without a form, a script or a password field that Slack sends with status 200 instead of a canvas, such as an unknown error page, is saved as the canvas and replaces the copy of one. An uploaded file with the listed size is not looked into further.
+What cannot be told apart: a page without a form, a script or a password field in its first 256 KiB that Slack sends with status 200 instead of a canvas, such as an unknown error page, is saved as the canvas and replaces the copy of one. An uploaded file with the listed size is not looked into further.
 
 After an answer that a session no longer valid would explain, the tool SHALL ask `auth.test` once. When the session is not valid or the workspace is restricted, the call SHALL end with that error, as for every tool, saying how many files it had saved; these SHALL stay.
 
@@ -334,6 +334,17 @@ After an answer that a session no longer valid would explain, the tool SHALL ask
 | a page | `error` as `text/plain` |
 | a page without a script | a page with a script |
 | a page that cannot be read | another page |
+
+#### Scenario: A page of tags that never end
+
+- **WHEN** a canvas repeats the beginning of a tag without its end
+- **THEN** the check ends in time
+
+##### Example: 256 KiB of one beginning
+
+- **GIVEN** a canvas of 256 KiB that repeats `<form `, or `<form action` followed by spaces only
+- **WHEN** it is looked at for the signs of a sign-in page
+- **THEN** there are none, and each byte was read a bounded number of times
 
 ---
 ### Requirement: Quarantine of saved files
