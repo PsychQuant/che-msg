@@ -52,7 +52,11 @@ final class FileDownload {
         if isCanvas, isPage, Self.isSignInPage(head) {
             throw Refused(reason: "Slack answered with what looks like a sign-in page instead of the canvas.", checksSession: true)
         }
-        if hasFormOrScript, let copy, !copy.isUnchanged, !copy.head.isEmpty, !Self.hasFormOrScript(copy.head) {
+        guard isCanvas, let saved = item.saved, saved.size > 0, let copy else { return }
+        guard let copyHead = copy.head else {
+            throw Refused(reason: "The copy saved before could not be read, so it was kept; move it aside to save the canvas.")
+        }
+        if hasFormOrScript, !copy.isUnchanged, !Self.hasFormOrScript(copyHead) {
             throw Refused(reason: "Slack answered with a page that has a form or a script, which the copy saved before does "
                           + "not have, so the copy was kept; move it aside to save the page.", checksSession: true)
         }
@@ -81,11 +85,12 @@ final class FileDownload {
         return "Slack lists no size for it, and the type of the answer does not show that it is the file."
     }
 
-    /// The copy of a canvas saved before.
-    private lazy var copy: (isUnchanged: Bool, head: Data)? = item.saved.map { saved in
+    /// The copy of a canvas saved before; `head` is nil when it cannot be
+    /// read.
+    private lazy var copy: (isUnchanged: Bool, head: Data?)? = item.saved.map { saved in
         let file = item.directory.url.appendingPathComponent(saved.name)
         let handle = try? FileHandle(forReadingFrom: file)
-        return (partial.equals(file), (try? handle?.read(upToCount: Self.headBytes)) ?? Data())
+        return (partial.equals(file), try? handle?.read(upToCount: Self.headBytes))
     }
 
     private static func refused(_ error: SlackDownloadError) -> Refused {
@@ -155,11 +160,20 @@ final class FileDownload {
         // Only an empty copy is replaced by an answer of another type, which
         // then needs another extension.
         let stem = saved.name as NSString
-        let name = isCanvas && stem.pathExtension != canvasExtension
+        let name = isCanvas && stem.pathExtension.lowercased() != canvasExtension
             ? stem.deletingPathExtension + ".\(canvasExtension)" : saved.name
-        try partial.move(to: item.directory.url.appendingPathComponent(name), markQuarantined)
-        if name != saved.name { unlink(file.path) }
+        let target = item.directory.url.appendingPathComponent(name)
+        try partial.move(to: target, markQuarantined)
+        if name != saved.name, !Self.isSameFile(file, target) { unlink(file.path) }
         return (name, true, "It replaced the copy saved before.")
+    }
+
+    /// Whether two names lead to one file, as `a.HTML` and `a.html` do on
+    /// most Macs. True when it cannot be told.
+    private static func isSameFile(_ one: URL, _ other: URL) -> Bool {
+        var first = stat(), second = stat()
+        guard lstat(one.path, &first) == 0, lstat(other.path, &second) == 0 else { return true }
+        return first.st_dev == second.st_dev && first.st_ino == second.st_ino
     }
 
     private var canvasExtension: String { isPage ? "html" : "txt" }

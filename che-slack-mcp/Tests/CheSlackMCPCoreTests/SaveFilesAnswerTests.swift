@@ -99,6 +99,40 @@ struct SaveFilesAnswerTests {
         #expect(try output.read("T01/C01/files/\(name)") == body)
     }
 
+    @Test("a filled copy that cannot be read is kept, whatever comes", arguments: ["<p>new</p>", "<script>new()</script>"])
+    func unreadableCopy(body: String) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let transport = FilesTransport([FilesFake.canvas("F1")], ["F1": FilesTransport.body("<p>good</p>", type: Self.page)])
+        _ = try await SaveFiles.run(transport, output)
+        let file = output.url.appendingPathComponent("T01/C01/files/Plan-F1.html").path
+        chmod(file, 0)
+        transport.set("F1", FilesTransport.body(body, type: Self.page))
+
+        let answer = try await SaveFiles.run(transport, output)
+
+        chmod(file, 0o600)
+        #expect(answer.status("F1") == "failed", "\(answer.raw)")
+        #expect(answer.reason("F1").contains("could not be read"))
+        #expect(try output.read("T01/C01/files/Plan-F1.html") == "<p>good</p>")
+    }
+
+    @Test("a copy whose extension somebody wrote in capitals is replaced under its own name, not deleted", arguments: ["", "<p>old</p>"])
+    func capitalExtension(copy: String) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        try ArchiveLocationTests.make("T01/C01/files", in: output)
+        try Data(copy.utf8).write(to: output.url.appendingPathComponent("T01/C01/files/Plan-F1.HTML"))
+        let transport = FilesTransport([FilesFake.canvas("F1")], ["F1": FilesTransport.body("<p>new</p>", type: Self.page)])
+
+        let answer = try await SaveFiles.run(transport, output)
+
+        #expect(answer.status("F1") == "saved", "\(answer.raw)")
+        #expect(answer.path("F1") == "T01/C01/files/Plan-F1.HTML")
+        #expect(SaveFiles.saved(output) == ["T01/C01/files/Plan-F1.HTML"])
+        #expect(try output.read("T01/C01/files/Plan-F1.HTML") == "<p>new</p>")
+    }
+
     // spectra-scenario: slack-files / A conversation asked for / files Slack returns for it
     @Test("spec: of the files Slack returns for a conversation, only those it says are there are used")
     func otherConversation() async throws {
