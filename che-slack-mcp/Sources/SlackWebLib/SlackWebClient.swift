@@ -16,8 +16,8 @@ public struct SlackWebClient: Sendable {
     /// `Int.max`. Our own choice, without a measurement behind it.
     public static let maxRetryAfterSeconds = 300
 
-    private let transport: SlackTransport
-    private let clock: SlackClock
+    let transport: SlackTransport
+    let clock: SlackClock
     /// Shared by every copy of this client, so copies pace together.
     let pacer: SlackPacer
 
