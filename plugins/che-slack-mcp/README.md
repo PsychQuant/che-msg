@@ -208,9 +208,9 @@ These two tools need a binary after 0.12.0.
 - **Names have the file id**, as in `image-F0123ABCD.png`, so files of one name are all kept.
 - **A file in several conversations is saved once**: under the first public channel by id, else the first private one, else the first direct message, and under `no-conversation` when Slack names none.
 - **External files are links.** A Google document, for example, is listed with its address and not saved. `cannot_be_saved` counts these, deleted files and files of other kinds; `complete: true` does not mean that they are on disk.
-- **Calling again** skips uploaded files already saved. Canvases can change, so they are fetched again and replaced only when they did.
-- **A file that cannot be saved does not stop the others.** Each has a `status` and a reason: a web page instead of the file, another size than Slack lists, or more than `max_file_bytes` (default 100 MiB, at most 1 GiB).
-- **A call ends** after 1000 downloads, 1 GiB, or 5 minutes of downloading once the list is read. `left` says how many files it did not get to; call again. Files not saved yet come first, those that failed before included; name the others in `file_ids` to leave those out.
+- **Calling again** skips uploaded files already saved. Canvases can change, so they are fetched again and replaced only when they did, and not by an answer that looks like something else. An error page that Slack sends as if it were the canvas, without a form or a script, cannot be told apart and replaces the copy.
+- **A file that cannot be saved does not stop the others.** Each has a `status` and a reason: a web page or JSON instead of the file, another size than Slack lists, or more than `max_file_bytes` (default 100 MiB, at most 1 GiB).
+- **A call ends** after 1000 downloads, 1 GiB, or 5 minutes of downloading once the list is read; a download still running then is ended. `left` says how many files it did not get to or did not finish; call again. Files not saved yet come first, those that failed before included; name the others in `file_ids` to leave those out.
 - **The session goes only to `https://files.slack.com`**, and a redirect is not followed.
 
 The rules for `output_dir` are those of an archive: not in a `.claude` directory, a `warning` inside a git work tree, readable only by you. A saved file is what somebody else uploaded: open it with the care you would take with any download. It has the macOS quarantine attribute, so macOS checks an app or a script before opening it; a file that cannot be marked is not saved.
