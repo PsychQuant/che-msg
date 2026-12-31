@@ -65,9 +65,27 @@ struct SaveFilesFailureTests {
         (#"<form action="https://x.slack.com/sso/saml/start">"#, true), ("<form method=post action='/sign-in?x=1'>", true),
         (#"<form action="/assigning/login-help">"#, false), (#"<input type="text" value="password">"#, false),
         (#"<form><p>sign in</p>"#, false), ("password signin login", false),
+        ("<input\ntype = 'password'/>", true), ("<input type=password", true), (#"<input type="passwords">"#, false),
+        (#"<p <form x action = "/a?next=login">"#, true), (#"<form action="/a" action="/login">"#, true),
+        (#"<form data-action="/login">"#, false), (#"<form></form><a action="/login">"#, false),
+        (#"<forms action="/login">"#, false), ("<form action=", false), ("", false),
     ])
     func signInPages(html: String, expected: Bool) {
         #expect(FileDownload.isSignInPage(Data(html.utf8)) == expected)
+    }
+
+    @Test("a page is read once, however its tags are written", arguments: [
+        "<form ", "<input ", "<form action", "<form action ", "<input type=", "<form action=/", " action=", "<", "<form\u{301}",
+    ])
+    func readOnce(piece: String) {
+        // Reading on to the end from each tag took minutes for this size.
+        let size = 256 * 1024
+        for page in [String(repeating: piece, count: size / piece.utf8.count), piece + String(repeating: " ", count: size)] {
+            var isSignIn = true
+            let time = ContinuousClock().measure { isSignIn = FileDownload.isSignInPage(Data(page.utf8)) }
+            #expect(!isSignIn)
+            #expect(time < .seconds(20))
+        }
     }
 
     @Test("an HTML file that was uploaded is saved when its size is right")

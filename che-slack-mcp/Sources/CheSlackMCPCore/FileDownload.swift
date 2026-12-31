@@ -41,7 +41,7 @@ final class FileDownload {
                 }
             }, receive: { piece in
                 try partial.write(piece)
-                if isCanvas, head.count < Self.headBytes { head.append(piece) }
+                if isCanvas { head.append(piece.prefix(Self.headBytes - head.count)) }
             })
         } catch let error as SlackDownloadError {
             throw Self.refused(error)
@@ -118,24 +118,6 @@ final class FileDownload {
     var needsSession: Bool { hasFormOrScript && copy?.isUnchanged != true }
 
     private var hasFormOrScript: Bool { isCanvas && isPage && Self.hasFormOrScript(head) }
-
-    private static func hasFormOrScript(_ head: Data) -> Bool {
-        let page = String(decoding: head, as: UTF8.self).lowercased()
-        return page.contains("<form") || page.contains("<script")
-    }
-
-    /// Whether a page asks for a password, or has a form that posts to an
-    /// address with a part such as `signin`. Words in the text do not count.
-    static func isSignInPage(_ head: Data) -> Bool {
-        let page = String(decoding: head, as: UTF8.self).lowercased()
-        if page.range(of: #"<input\b[^>]*\stype\s*=\s*["']?password\b"#, options: .regularExpression) != nil { return true }
-        let forms = page.matches(of: /<form\b[^>]*\saction\s*=\s*["']?([^"'\s>]*)/)
-        return forms.contains { form in
-            form.output.1.split { "/?#&=.:".contains($0) }.contains { signInParts.contains(String($0)) }
-        }
-    }
-
-    private static let signInParts: Set<String> = ["signin", "sign-in", "sign_in", "login", "log-in", "sso", "saml"]
 
     /// Puts the file in place, or leaves a canvas that did not change.
     func keep() throws -> (name: String, isNew: Bool, note: String?) {
