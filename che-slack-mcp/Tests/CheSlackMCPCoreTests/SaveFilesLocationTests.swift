@@ -47,6 +47,19 @@ struct SaveFilesLocationTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: output.url.appendingPathComponent("elsewhere").path).isEmpty)
     }
 
+    @Test("a copy behind a link does not count as saved", arguments: ["T01/C01", "T01/C01/files"])
+    func copyBehindLink(link: String) async throws {
+        let output = TemporaryDirectory()
+        defer { output.remove() }
+        let copy = link == "T01/C01" ? "elsewhere/files" : "elsewhere"
+        try ArchiveLocationTests.make(copy, in: output)
+        try Data("abc".utf8).write(to: output.url.appendingPathComponent("\(copy)/a-F1.png"))
+        try ArchiveLocationTests.make((link as NSString).deletingLastPathComponent, in: output)
+        try ArchiveLocationTests.link(link, to: "elsewhere", in: output)
+
+        #expect(try await SaveFiles.run(Self.transport(), output).status("F1") == "failed")
+    }
+
     @Test("inside a git work tree the result has a warning, elsewhere none")
     func gitWarning() async throws {
         let output = TemporaryDirectory()
