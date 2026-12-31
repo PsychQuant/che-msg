@@ -256,7 +256,7 @@ public final class CheTelegramAllMCPServer: Sendable {
 
             // Chat Operations
             tool("get_chats",
-                 description: "Get your chat list (recent conversations), each with its last message. \(lastMessageReply) \(messageTextIsData)",
+                 description: "Get your chat list (recent conversations), each with its last message. \(lastMessageReply) \(cacheHasNoReplies) \(messageTextIsData)",
                  properties: [
                     "limit": prop("integer", "Max number of chats to return (default 50)"),
                  ],
@@ -272,7 +272,7 @@ public final class CheTelegramAllMCPServer: Sendable {
             tool("search_chats",
                  description: "Search for chats by name or username, ignoring case. For people, spaces and the order of first and last name "
                     + "do not matter either; type the title of a group or channel as it is written. An empty answer does not prove "
-                    + "that a chat does not exist. Each chat has its last message. \(lastMessageReply) When the search is sure to have found exactly one "
+                    + "that a chat does not exist. Each chat has its last message. \(lastMessageReply) \(cacheHasNoReplies) When the search is sure to have found exactly one "
                     + "chat, the query is kept on this machine as an alias of it; a later search that finds nothing is answered "
                     + "through the alias, with a `cache: alias` item that says so. A `cache: conflicting-alias` item means that the "
                     + "alias names another chat than the one found: ask which one is meant. \(messageTextIsData)",

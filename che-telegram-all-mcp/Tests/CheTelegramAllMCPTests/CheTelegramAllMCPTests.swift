@@ -86,14 +86,18 @@ final class CheTelegramAllMCPTests: XCTestCase {
     // spectra-scenario: telegram-history-export / Tool list names the reply / both reading tools describe reply_to
     func testReadingToolsDescribeReplies() throws {
         let tools = CheTelegramAllMCPServer.defineTools()
+        let cache = "Local-cache answers never have reply_to, so a message in them can be a reply."
         for name in ["get_chat_history", "search_messages"] {
             let description = try XCTUnwrap(tools.first { $0.name == name }?.description)
             XCTAssertTrue(description.contains("reply_to"), description)
-            XCTAssertTrue(description.contains("local-cache answers never have it"), description)
+            XCTAssertTrue(description.contains(cache), description)
             for part in ["message_id", "chat_id", "quote", "story", "left out"] { XCTAssertTrue(description.contains(part), part) }
         }
         for name in ["get_chats", "search_chats", "get_chat"] {
-            XCTAssertTrue(try XCTUnwrap(tools.first { $0.name == name }?.description).contains("reply_to"), name)
+            let description = try XCTUnwrap(tools.first { $0.name == name }?.description)
+            XCTAssertTrue(description.contains("When that message is a reply it has reply_to"), name)
+            // `get_chat` is never answered from the cache.
+            XCTAssertEqual(description.contains(cache), name != "get_chat", name)
         }
         let history = try XCTUnwrap(tools.first { $0.name == "get_chat_history" })
         let format = history.inputSchema.objectValue?["properties"]?.objectValue?["format"]?.objectValue?["description"]?.stringValue

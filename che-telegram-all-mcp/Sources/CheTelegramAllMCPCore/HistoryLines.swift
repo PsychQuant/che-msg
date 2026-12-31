@@ -140,8 +140,11 @@ private func compactJSON(_ ids: [String: Int64]) -> String {
 
 /// How a message object says what it replies to, for the descriptions of the tools that read messages (#222).
 internal let replyIsNamed = "A reply has reply_to: type message with the message_id and chat_id of the message it answers "
-    + "(both left out when Telegram does not give them) and quote, the passage of it that is shown above the reply; or type "
-    + "story (local-cache answers never have it)."
+    + "(both left out when Telegram does not give them) and quote, the passage of it that is shown above the reply; or type story. "
+    + cacheHasNoReplies
 
-/// The same for the tools whose answers have a `last_message`.
+/// Said by each reading tool that the local cache can answer: there a missing `reply_to` means nothing.
+internal let cacheHasNoReplies = "Local-cache answers never have reply_to, so a message in them can be a reply."
+
+/// The same as `replyIsNamed` for the tools whose answers have a `last_message`.
 internal let lastMessageReply = "When that message is a reply it has reply_to, as get_chat_history describes it."

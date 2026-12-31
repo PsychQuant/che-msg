@@ -60,15 +60,34 @@ final class MessageReplyTests: XCTestCase {
         XCTAssertEqual((messageToDict(reply)["reply_to"] as? [String: Any])?["quote"] as? String, "these two")
         XCTAssertNil(messageToDict(reply, reply: false)["reply_to"])
         // The tools ask TDLib, so that they pass `reply: false` can only be read in the source.
-        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/TelegramAllLib/TDLibClient.swift"), encoding: .utf8)
-        let methods = source.components(separatedBy: "    public func ").dropFirst().map { $0.components(separatedBy: "\n    }\n")[0] }
+        let methods = try source("TelegramAllLib/TDLibClient.swift").components(separatedBy: "    public func ").dropFirst()
+            .map { $0.components(separatedBy: "\n    }\n")[0] }
         for name in ["sendMessage(", "editMessage(", "forwardMessages(", "createGroup("] {
             let body = try XCTUnwrap(methods.first { $0.hasPrefix(name) }, name)
             XCTAssertEqual(body.components(separatedBy: "ToDict(").count, 2, name)
             XCTAssertTrue(body.contains(", reply: false)"), name)
         }
+    }
+
+    // spectra-scenario: telegram-history-export / A reply in every output that reads / outputs that keep the reply
+    func testEveryOutputThatReadsKeepsTheReply() throws {
+        let client = try source("TelegramAllLib/TDLibClient.swift")
+        let methods = client.components(separatedBy: "    public func ").dropFirst().map { $0.components(separatedBy: "\n    }\n")[0] }
+        for (name, object) in [("getChatHistory(", "messageToDict("), ("searchMessages(", "messageToDict("), ("getChats(", "chatToDict("),
+                               ("searchChats(", "chatToDict("), ("getChat(", "chatToDict(")] {
+            let body = try XCTUnwrap(methods.first { $0.hasPrefix(name) }, name)
+            XCTAssertTrue(body.contains(object), name)
+            XCTAssertFalse(body.contains("reply:"), name)
+        }
+        XCTAssertTrue(client.contains("func chatToDict(_ chat: Chat, reply: Bool = true)"))
+        XCTAssertTrue(client.contains(#"dict["last_message"] = messageToDict(lastMsg, reply: reply)"#))
+        let commands = try source("telegram-all/TelegramAllCLI.swift")
+        for call in ["client.getChatHistory(", "client.searchMessages(", "client.getChats("] { XCTAssertTrue(commands.contains(call), call) }
+    }
+
+    private func source(_ path: String) throws -> String {
+        try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources").appendingPathComponent(path), encoding: .utf8)
     }
 
     // spectra-scenario: telegram-history-export / A reply in the local cache / a cached reply
