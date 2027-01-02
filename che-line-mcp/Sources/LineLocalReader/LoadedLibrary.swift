@@ -74,7 +74,7 @@ package struct LoadedLibrary: Sendable {
     }
 
     private struct Journal: Codable {
-        /// 2 when a part has its own time zone. Earlier readers, which know
+        /// 2 when a row or an export has another time zone than `zone`. Earlier readers, which know
         /// one time zone per file, refuse it.
         var schema = 1
         let zone: String
@@ -299,6 +299,7 @@ package struct LoadedLibrary: Sendable {
             let naming = input.title != nil && state.book.records.contains {
                 $0.id == pair?.0.chatID && $0.title == Self.advertisementLabel
             }
+            let moved = state.zone.identifier == state.book.zone ? nil : state.zone.identifier
             // The first match of an export says which time zone it is in.
             let matched = pair.flatMap { state.versions[$0.0.chatID] }
             let pinning = matched.map { revision in
@@ -306,14 +307,19 @@ package struct LoadedLibrary: Sendable {
             } ?? false
             guard !extra.isEmpty || naming || pinning else { try validateBeforeWrite(); return result }
             if pinning, let matched {
-                let present = Set(state.versions.values)
-                state.book.exportZones = (state.book.exportZones ?? [:]).filter { present.contains($0.key) }
-                    .merging([matched: state.zone.identifier]) { $1 }
+                // Keep the value of a file that is away: it may come back.
+                var zones = state.book.exportZones ?? [:]
+                if zones.count >= 4096 {
+                    let present = Set(state.versions.values)
+                    zones = zones.filter { present.contains($0.key) }
+                }
+                zones[matched] = state.zone.identifier
+                state.book.exportZones = zones
+                if moved != nil { state.book.schema = 2 }
             }
             if !extra.isEmpty || naming {
                 if let latest = pair?.0.messages.first?.sentAt, latest > now { throw ReadFailure("clock_changed") }
                 let id = pair?.0.chatID ?? "loaded_" + UUID().uuidString
-                let moved = state.zone.identifier == state.book.zone ? nil : state.zone.identifier
                 if !state.book.records.contains(where: { $0.id == id }) {
                     guard state.book.records.count < 256 else { throw ReadFailure("journal_full") }
                     state.book.records.append(Record(id: id, baseRevision: state.versions[id],

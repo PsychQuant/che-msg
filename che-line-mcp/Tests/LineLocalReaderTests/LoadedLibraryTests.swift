@@ -360,9 +360,39 @@ struct LoadedLibraryTests {
             let queries = QuerySession()
             let account = try LoadedLibrary(root: root, zone: taipei).snapshot()
             var request = Query(.history, chatID: account.chats[0].chatID, limit: 1)
-            request.cursor = try #require(try queries.read(request, from: [account]).nextCursor)
+            request.cursor = try queries.read(request, from: [account]).nextCursor
+            #expect(request.cursor != nil)
             let moved = try LoadedLibrary(root: root, zone: tokyo).snapshot()
             #expect(throws: ReadFailure("source_changed")) { try queries.read(request, from: [moved]) }
+        }
+    }
+
+    @Test func anExportInASecondTimeZoneIsRefusedByOldReadersToo() throws {
+        try withScratch { root in
+            _ = try LoadedLibrary(root: root, zone: taipei)
+                .update(at: start, read: { LoadedTranscript([extra, extra, initial[0]], title: "A") })
+            try raw.write(to: root.appendingPathComponent("saved-in-tokyo.txt"))
+            let saved = try LoadedLibrary(root: root, zone: tokyo).update(at: start, read: { LoadedTranscript(initial, title: "B") })
+            #expect(saved.status == "current")
+            let file = try Data(contentsOf: root.appendingPathComponent(LoadedLibrary.journalName))
+            #expect(try (JSONSerialization.jsonObject(with: file) as? [String: Any])?["schema"] as? Int == 2)
+        }
+    }
+
+    @Test func anExportThatWasAwayForAWhileKeepsItsTimeZone() throws {
+        try withScratch { root in
+            let first = root.appendingPathComponent("first.txt")
+            try raw.write(to: first)
+            let home = LoadedLibrary(root: root, zone: taipei)
+            _ = try home.update(at: start, read: { LoadedTranscript(initial, title: "B") })
+            try FileManager.default.removeItem(at: first)
+            let others = (1...3).map { BackgroundRow("另一個聊天室的第 \($0) 筆", minute: 600 + $0) }
+            let text = "2026.12.14 星期一\n" + others.enumerated().map { "10:0\($0 + 1) \($1.text)\n" }.joined()
+            try Data(text.utf8).write(to: root.appendingPathComponent("second.txt"))
+            _ = try home.update(at: start, read: { LoadedTranscript(others, title: "C") })
+            try raw.write(to: first)
+            let visible = LoadedTranscript(later(initial + [extra], by: 60), title: "B")
+            #expect(try LoadedLibrary(root: root, zone: tokyo).update(at: start, read: { visible }).status == "updated")
         }
     }
 }

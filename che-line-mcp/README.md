@@ -173,7 +173,7 @@ swift test --disable-automatic-resolution --filter 'SyncTests|InspectionTests|Me
 LINE 會用 Mac 現在的時區顯示時刻，換時區後同一則訊息的時刻也跟著變。程式記下每則新增訊息是在哪個時區讀到的，比對前先換算成現在的時區（[#227](https://github.com/PsychQuant/che-msg/issues/227)）。
 
 - `displayed_time` 是當時畫面上的時刻，`displayed_timezone` 是當時的時區。回覆最外層的 `timezone` 是讀取器現在的時區，兩者可以不同。
-- 匯出的文字檔沒有寫時區。和 LINE 畫面核對成功過的檔案，固定用核對時的時區解釋，那次有沒有新訊息都算。還沒核對過的檔案用 Mac 現在的時區解釋，換時區後 `sent_at` 會跟著偏移，也接不上 LINE 的畫面，這時下載可能另存成獨立的片段，舊訊息會重複。請先在新的時區重新匯出，並把舊檔移出這個資料夾，再下載；兩份都留著會回報 `ambiguous_overlap`。
+- 匯出的文字檔沒有寫時區。`download_chat_history` 和 LINE 畫面核對成功過的檔案，固定用核對時的時區解釋，那次有沒有新訊息都算。`line-background` 的 `sync` 與 `watch` 也是這樣，但兩邊各記各的；只核對不寫入的 `verify` 不算。還沒核對過的檔案用 Mac 現在的時區解釋，換時區後 `sent_at` 會跟著偏移，也接不上 LINE 的畫面，這時下載可能另存成獨立的片段，舊訊息會重複。請先在新的時區重新匯出，並把舊檔移出這個資料夾，再下載；兩份都留著會回報 `ambiguous_overlap`。
 - 換算用的是讀到訊息當時的時差。如果訊息傳送之後才切換日光節約時間，換算會差一小時，通常核對不上，不會寫入。例外是同樣的幾則訊息每小時整組重複一次，這時可能認錯組，漏掉中間的訊息。
 - 換時區之前取得的 `next_cursor` 會回報 `source_changed`，請重新查詢。擷取途中換時區也一樣，這次不寫入。
 - 存過兩個時區的訊息之後，0.13.0 以前的版本讀不了這份紀錄，會回報 `invalid_journal`。

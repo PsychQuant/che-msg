@@ -330,14 +330,16 @@ package struct BackgroundStore: Sendable {
                 throw ReadFailure("source_changed")
             }
         }
-        // The first match also says which time zone the export is in.
-        if extra.isEmpty && (data != nil || !commit) {
+        // The first match also says which time zone the export is in, when
+        // a time took part in it.
+        let pinning = data == nil && commit && visible.prefix(match.consumed).contains { $0.minute != nil }
+        if extra.isEmpty && !pinning {
             try confirmRead()
             return BackgroundSummary(status: "current", matched: match.exact, added: 0, pending: 0)
         }
         guard state.additions.count + extra.count <= 100_000 else { throw ReadFailure("journal_full") }
         let latest = state.additions.last?.observedAt ?? base.chat.messages.first!.sentAt
-        guard date >= latest else { throw ReadFailure("clock_changed") }
+        guard extra.isEmpty || date >= latest else { throw ReadFailure("clock_changed") }
         let moved = zone.identifier == state.timeZone ? nil : zone.identifier
         state.additions += extra.map { Addition(row: $0, observedAt: date, zone: moved) }
         if moved != nil { state.schema = 2 }

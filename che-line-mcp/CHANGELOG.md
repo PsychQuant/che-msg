@@ -10,7 +10,7 @@
 
 ### Changed
 - A `next_cursor` from before a change of time zone answers `source_changed` ([#227](https://github.com/PsychQuant/che-msg/issues/227)).
-- Once messages from two time zones are stored, the file with the additions has `schema` 2. Version 0.13.0 and earlier refuse it as `invalid_journal` ([#227](https://github.com/PsychQuant/che-msg/issues/227)).
+- Once messages or confirmed exports from two time zones are stored, the file with the additions has `schema` 2. Version 0.13.0 and earlier refuse it as `invalid_journal` ([#227](https://github.com/PsychQuant/che-msg/issues/227)).
 
 ## [0.13.0] - 2026-12-31
 

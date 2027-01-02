@@ -128,6 +128,21 @@ struct BackgroundUpdateTests {
         }
     }
 
+    @Test func aMatchWithoutNewRowsNeedsTimesToNameTheZoneAndNoClock() throws {
+        try withScratch { root in
+            let base = root.appendingPathComponent("original.txt")
+            try Data(sample.utf8).write(to: base)
+            let home = BackgroundStore(source: ExportReader(root: base, zone: taipei), support: root)
+            let away = BackgroundStore(source: ExportReader(root: base, zone: tokyo), support: root)
+            let texts = ["週三讀書會在門口集合", "記得帶書", "好"]
+            // Text alone matches in every zone, so it says nothing about this one.
+            #expect(try away.update(texts.map { BackgroundRow($0) }, at: moment, commit: true).status == "current")
+            let behind = Date(timeIntervalSince1970: 0)
+            #expect(try home.update(samples(texts), at: behind, commit: true).status == "current")
+            #expect(try away.snapshot().chats[0].messages.map(\.sentAt) == home.snapshot().chats[0].messages.map(\.sentAt))
+        }
+    }
+
     @Test func exportWithATimeThatTheNewZoneSkipsStaysReadable() throws {
         try withScratch { root in
             let texts = ["美國這一天沒有這個時刻", "記得帶書", "好"]
