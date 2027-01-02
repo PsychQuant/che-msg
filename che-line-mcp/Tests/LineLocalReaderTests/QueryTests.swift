@@ -3,6 +3,7 @@ import Testing
 @testable import LineLocalReader
 
 let taipei = TimeZone(identifier: "Asia/Taipei")!
+let tokyo = TimeZone(identifier: "Asia/Tokyo")!
 let anchor = ISO8601DateFormatter().date(from: "2026-12-10T00:00:00+08:00")!
 
 func sampleAccount(_ id: String = "a1", revision: String = "r1", timeZone: TimeZone? = taipei,

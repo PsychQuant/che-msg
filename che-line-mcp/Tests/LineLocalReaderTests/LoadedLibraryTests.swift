@@ -197,4 +197,113 @@ struct LoadedLibraryTests {
             #expect(try library.snapshot().chats.count == 2)
         }
     }
+
+    private func later(_ rows: [BackgroundRow], by minutes: Int) -> [BackgroundRow] {
+        rows.map { BackgroundRow($0.text, minute: (($0.minute ?? 0) + minutes) % 1440) }
+    }
+
+    private func firstItem(_ library: LoadedLibrary) throws -> [String: Any] {
+        let account = try library.snapshot()
+        let page = try QuerySession().read(Query(.history, chatID: account.chats[0].chatID), from: [account])
+        let reply = try #require(try JSONSerialization.jsonObject(with: lineJSON(page)) as? [String: Any])
+        return try #require((reply["items"] as? [[String: Any]])?.first)
+    }
+
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone / One hour later
+    @Test func storedRowsContinueInAnotherTimeZoneAndBack() throws {
+        try withScratch { root in
+            let home = LoadedLibrary(root: root, zone: taipei)
+            let away = LoadedLibrary(root: root, zone: tokyo)
+            _ = try home.update(at: start, read: { LoadedTranscript(initial, title: "B") })
+            let old = try firstItem(away)
+            #expect(old["displayed_time"] as? String == "08:02")
+            #expect(old["displayed_timezone"] as? String == "Asia/Taipei")
+
+            let visible = later(initial + [extra], by: 60)
+            let saved = try away.update(at: start, read: { LoadedTranscript(visible, title: "B") })
+            #expect(saved.status == "updated" && saved.matched == 3 && saved.added == 1)
+            let new = try firstItem(away)
+            #expect(new["displayed_time"] as? String == "09:03")
+            #expect(new["displayed_timezone"] as? String == "Asia/Tokyo")
+            let again = try away.update(at: start, read: { LoadedTranscript(visible, title: "B") })
+            #expect(again.status == "current")
+            let back = try home.update(at: start, read: { LoadedTranscript(initial + [extra], title: "B") })
+            #expect(back.status == "current" && back.matched == 4)
+        }
+    }
+
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone / Past midnight
+    @Test func conversionWrapsPastMidnightAndNeverJoinsUnconvertedRows() throws {
+        try withScratch { root in
+            let evening = later(initial, by: 940)   // 23:40 to 23:42
+            _ = try LoadedLibrary(root: root, zone: taipei)
+                .update(at: start, read: { LoadedTranscript(evening, title: "B") })
+            let away = LoadedLibrary(root: root, zone: tokyo)
+            #expect(throws: ReadFailure("history_gap")) {
+                try away.update(at: start, read: { LoadedTranscript(evening + [extra], title: "B") })
+            }
+            let next = BackgroundRow("過了午夜的新訊息", minute: 43)
+            let saved = try away.update(at: start, read: { LoadedTranscript(later(evening, by: 60) + [next], title: "B") })
+            #expect(saved.matched == 3 && saved.added == 1)
+            // A winter observation: New York is 13 hours behind Taipei.
+            let far = LoadedLibrary(root: root, zone: TimeZone(identifier: "America/New_York")!)
+            let same = later(evening, by: 1440 - 13 * 60) + later([next], by: 1440 - 14 * 60)
+            #expect(try far.update(at: start, read: { LoadedTranscript(same, title: "B") }).status == "current")
+        }
+    }
+
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone / A matched export keeps its time zone
+    @Test func matchedExportKeepsTheTimeZoneItWasMatchedIn() throws {
+        try withScratch { root in
+            try raw.write(to: root.appendingPathComponent("random.txt"))
+            let home = LoadedLibrary(root: root, zone: taipei)
+            _ = try home.update(at: start, read: { LoadedTranscript(initial + [extra], title: "B") })
+            func sent(_ library: LoadedLibrary) throws -> [Date] {
+                try library.snapshot().chats[0].messages.filter { !$0.observationOnly }.map(\.sentAt)
+            }
+            let away = LoadedLibrary(root: root, zone: tokyo)
+            #expect(try sent(away) == sent(home))
+            let next = BackgroundRow("換時區之後的新訊息", minute: 544)
+            let visible = later(initial + [extra], by: 60) + [next]
+            let saved = try away.update(at: start, read: { LoadedTranscript(visible, title: "B") })
+            #expect(saved.matched == 4 && saved.added == 1)
+            #expect(try home.snapshot().chats.count == 1)
+        }
+    }
+
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone / Two exports matched in two zones
+    @Test func exportFirstMatchedAwayFromHomeKeepsThatTimeZone() throws {
+        try withScratch { root in
+            let home = LoadedLibrary(root: root, zone: taipei)
+            _ = try home.update(at: start, read: { LoadedTranscript([extra, extra, initial[0]], title: "A") })
+            try raw.write(to: root.appendingPathComponent("saved-in-tokyo.txt"))
+            let away = LoadedLibrary(root: root, zone: tokyo)
+            let saved = try away.update(at: start, read: { LoadedTranscript(initial + [extra], title: "B") })
+            #expect(saved.status == "updated" && saved.matched == 3)
+            let times = try home.snapshot().chats.flatMap(\.messages).filter { !$0.observationOnly }.map(\.sentAt)
+            // 08:02 in Tokyo is 07:02 in Taipei.
+            #expect(times.first == ISO8601DateFormatter().date(from: "2026-12-14T08:02:00+09:00"))
+        }
+    }
+
+    @Test func oldReadersKeepWorkingUntilTwoTimeZonesAreStored() throws {
+        try withScratch { root in
+            let file = root.appendingPathComponent(LoadedLibrary.journalName)
+            func stored() throws -> [String: Any] {
+                try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            }
+            let home = LoadedLibrary(root: root, zone: taipei)
+            _ = try home.update(at: start, read: { LoadedTranscript(initial, title: "B") })
+            #expect(try stored()["schema"] as? Int == 1)
+            _ = try LoadedLibrary(root: root, zone: tokyo)
+                .update(at: start, read: { LoadedTranscript(later(initial + [extra], by: 60), title: "B") })
+            // A reader that knows one zone per file has to refuse this one.
+            #expect(try stored()["schema"] as? Int == 2 && stored()["zone"] as? String == "Asia/Taipei")
+            var broken = try stored()
+            broken["zone"] = "Nowhere/Unknown"
+            try JSONSerialization.data(withJSONObject: broken).write(to: file)
+            #expect(throws: ReadFailure("invalid_journal")) { try home.snapshot() }
+        }
+    }
 }

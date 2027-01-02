@@ -106,6 +106,28 @@ struct BackgroundUpdateTests {
         }
     }
 
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone / The update file of one export
+    @Test func updatesContinueInAnotherTimeZone() throws {
+        try withScratch { root in
+            let base = root.appendingPathComponent("original.txt")
+            try Data(sample.utf8).write(to: base)
+            let home = BackgroundStore(source: ExportReader(root: base, zone: taipei), support: root)
+            let away = BackgroundStore(source: ExportReader(root: base, zone: tokyo), support: root)
+            let texts = ["週三讀書會在門口集合", "記得帶書", "好", "稍後見"]
+            _ = try home.update(samples(texts), at: moment, commit: true)
+            let visible = (texts + ["到了"]).map { BackgroundRow($0, minute: 680) }
+            #expect(throws: ReadFailure("history_gap")) {
+                try away.update(samples(texts + ["到了"]), at: moment, commit: true)
+            }
+            #expect(try away.update(visible, at: moment, commit: false).pending == 1)
+            let saved = try away.update(visible, at: moment, commit: true)
+            #expect(saved.matched == 4 && saved.added == 1)
+            let account = try away.snapshot()
+            #expect(account.timeZone == tokyo && account.chats[0].messages.map(\.displayedZone).prefix(2) == ["Asia/Tokyo", "Asia/Taipei"])
+            #expect(try home.snapshot().chats[0].messages.map(\.sentAt) == account.chats[0].messages.map(\.sentAt))
+        }
+    }
+
     @Test func scopeCannotFollowAnotherBaseWithSameNameAndBytes() throws {
         try withScratch { root in
             let fm = FileManager.default

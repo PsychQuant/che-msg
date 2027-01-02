@@ -122,7 +122,7 @@ Telegram 的 30 項基準中，匯出檔模式提供下表前五項查詢。背�
 
 `CheLineMCP --background` 只讀取已落在本機的資料，註冊同樣五項查詢，不啟動擷取。結果標記 `access_path=background-file`、`source=line-background`、`sync_state=unknown`、`partial=true`。這項模式的範圍只涵蓋匯出檔與已核對的可見資料，無從判斷 LINE 是否同步完整。
 
-未核實發送日期的新增紀錄，`sent_at` 必須為空值，另以 `observed_at` 表示本機觀察時間。有顯示時分時可保留 `displayed_time`。日期篩選、排序與範圍統計依據由 `date_basis=export_or_observation` 標示。新增資料後舊游標失效。只需原始匯出資料時，使用 `--exports`。
+未核實發送日期的新增紀錄，`sent_at` 必須為空值，另以 `observed_at` 表示本機觀察時間。有顯示時分時可保留 `displayed_time`。`displayed_timezone` 是那個時分所屬的時區，可能與回覆的 `timezone` 不同。日期篩選、排序與範圍統計依據由 `date_basis=export_or_observation` 標示。新增資料後舊游標失效。只需原始匯出資料時，使用 `--exports`。
 
 ## Telegram 的 30 個工具逐項對照
 

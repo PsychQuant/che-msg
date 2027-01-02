@@ -2,21 +2,31 @@ import CryptoKit
 import Darwin
 import Foundation
 
+extension TimeZone {
+    /// The Mac's time zone now. `current` alone can keep the one from when
+    /// the process started, and a server outlives a change (#227).
+    static var mac: TimeZone {
+        NSTimeZone.resetSystemTimeZone()
+        return .current
+    }
+}
+
 /// A file or a dedicated directory, fixed by the host. No scanning Downloads,
 /// GUI automation or account resolution occurs in this reader.
 package struct ExportReader: Sendable {
     package let root: URL
-    let zone: TimeZone
+    private let fixedZone: TimeZone?
     let maxBytes: Int
+    var zone: TimeZone { fixedZone ?? .mac }
 
     package static var defaultFolder: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/che-line-mcp/exports", isDirectory: true)
     }
 
-    package init(root: URL, zone: TimeZone = .current, maxBytes: Int = 32 * 1024 * 1024) {
+    package init(root: URL, zone: TimeZone? = nil, maxBytes: Int = 32 * 1024 * 1024) {
         self.root = root
-        self.zone = zone
+        fixedZone = zone
         self.maxBytes = maxBytes
     }
 
@@ -28,15 +38,18 @@ package struct ExportReader: Sendable {
         try indexedSnapshot(requireSingle: requireSingle).account
     }
 
-    func indexedSnapshot(requireSingle: Bool = false) throws -> (account: AccountSnapshot, versions: [String: String]) {
+    /// `zones`: the files, by chat ID, whose time zone is known. A file
+    /// does not say its time zone; the others are read in the Mac's.
+    func indexedSnapshot(requireSingle: Bool = false,
+                         zones: [String: TimeZone] = [:]) throws -> (account: AccountSnapshot, versions: [String: String]) {
         var versions = [String: String]()
         var chats: [Chat] = []
         var revisions: [String] = []
-        let parser = ExportParser(zone: zone)
+        let zone = zone
         try forEachFile(requireSingle: requireSingle) { name, bytes in
             let id = "export_" + Self.digest(Data(name.utf8)).prefix(24)
             let revision = Self.digest(bytes)
-            chats.append(try parser.parse(bytes, id: id, revision: revision))
+            chats.append(try ExportParser(zone: zones[id] ?? zone).parse(bytes, id: id, revision: revision))
             versions[id] = revision
             revisions.append(id + revision)
         }

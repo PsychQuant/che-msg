@@ -820,6 +820,41 @@ The default private export library SHALL keep original text files unchanged. It 
 - **WHEN** prior data cannot be joined safely or the selected view changes
 - **THEN** no unverified messages are attached to previous history and the user is told the limitation
 
+#### Scenario: Keep stored rows when the Mac changes its time zone
+
+- **WHEN** rows were stored in one time zone and the Mac is now in another
+- **THEN** the library reads them, converts their displayed times to the current time zone before it compares them with LINE, and reports the time zone of each displayed time
+
+##### Example: One hour later
+
+- **GIVEN** three rows stored in Asia/Taipei, the last displayed at 08:02
+- **WHEN** the Mac is in Asia/Tokyo and LINE displays the same rows one hour later, with one new row at 09:03
+- **THEN** only the new row is added, and the older row keeps displayed_time 08:02 with displayed_timezone Asia/Taipei
+
+##### Example: Past midnight
+
+- **GIVEN** rows stored in Asia/Taipei at 23:40 to 23:42
+- **WHEN** LINE displays them in Asia/Tokyo at 00:40 to 00:42
+- **THEN** they match, and rows with the unconverted times answer history_gap
+
+##### Example: A matched export keeps its time zone
+
+- **GIVEN** a text export that matched LINE in Asia/Taipei
+- **WHEN** the Mac is in Asia/Tokyo
+- **THEN** the sent_at values of the export are unchanged and new rows still join it
+
+##### Example: Two exports matched in two zones
+
+- **GIVEN** a library that began in Asia/Taipei and an export that first matched LINE in Asia/Tokyo
+- **WHEN** the Mac is back in Asia/Taipei
+- **THEN** the times of that export are still read in Asia/Tokyo
+
+##### Example: The update file of one export
+
+- **GIVEN** an export and an update recorded by line-background in Asia/Taipei
+- **WHEN** the next update is made in Asia/Tokyo
+- **THEN** the new rows are added, and the sent_at values of the export are unchanged
+
 <!-- @trace
 source: add-line-ax-export
 updated: 2026-12-20
