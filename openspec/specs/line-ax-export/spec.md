@@ -843,6 +843,18 @@ The default private export library SHALL keep original text files unchanged. It 
 - **WHEN** the Mac is in Asia/Tokyo
 - **THEN** the sent_at values of the export are unchanged and new rows still join it
 
+##### Example: A match without new rows
+
+- **GIVEN** a text export that LINE confirmed in Asia/Taipei with no new row
+- **WHEN** the Mac is in Asia/Tokyo and LINE displays the same rows one hour later, with one new row
+- **THEN** only the new row is added, and there is still one chat
+
+##### Example: A time that the new zone skips
+
+- **GIVEN** an export with a row at 02:30 on 2026-03-08
+- **WHEN** the Mac is in America/New_York, where that time does not exist
+- **THEN** the other chats stay readable
+
 ##### Example: Two exports matched in two zones
 
 - **GIVEN** a library that began in Asia/Taipei and an export that first matched LINE in Asia/Tokyo

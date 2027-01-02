@@ -15,18 +15,18 @@ extension TimeZone {
 /// GUI automation or account resolution occurs in this reader.
 package struct ExportReader: Sendable {
     package let root: URL
-    private let fixedZone: TimeZone?
+    private let readZone: @Sendable () -> TimeZone
     let maxBytes: Int
-    var zone: TimeZone { fixedZone ?? .mac }
+    var zone: TimeZone { readZone() }
 
     package static var defaultFolder: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/che-line-mcp/exports", isDirectory: true)
     }
 
-    package init(root: URL, zone: TimeZone? = nil, maxBytes: Int = 32 * 1024 * 1024) {
+    package init(root: URL, zone: @autoclosure @escaping @Sendable () -> TimeZone = .mac, maxBytes: Int = 32 * 1024 * 1024) {
         self.root = root
-        fixedZone = zone
+        readZone = zone
         self.maxBytes = maxBytes
     }
 
@@ -34,12 +34,20 @@ package struct ExportReader: Sendable {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    private static func chatID(_ name: String) -> String { "export_" + digest(Data(name.utf8)).prefix(24) }
+
+    /// The chat ID of the only file, without parsing it.
+    func singleChatID() throws -> String {
+        try withSelection(requireSingle: true) { _, _, _, names in Self.chatID(names[0]) }
+    }
+
     package func snapshot(requireSingle: Bool = false) throws -> AccountSnapshot {
         try indexedSnapshot(requireSingle: requireSingle).account
     }
 
-    /// `zones`: the files, by chat ID, whose time zone is known. A file
-    /// does not say its time zone; the others are read in the Mac's.
+    /// `zones`: the time zones of the files that are known, by the file's
+    /// content revision. A file does not say its time zone; the others are
+    /// read in the Mac's.
     func indexedSnapshot(requireSingle: Bool = false,
                          zones: [String: TimeZone] = [:]) throws -> (account: AccountSnapshot, versions: [String: String]) {
         var versions = [String: String]()
@@ -47,9 +55,9 @@ package struct ExportReader: Sendable {
         var revisions: [String] = []
         let zone = zone
         try forEachFile(requireSingle: requireSingle) { name, bytes in
-            let id = "export_" + Self.digest(Data(name.utf8)).prefix(24)
+            let id = Self.chatID(name)
             let revision = Self.digest(bytes)
-            chats.append(try ExportParser(zone: zones[id] ?? zone).parse(bytes, id: id, revision: revision))
+            chats.append(try ExportParser(zone: zones[revision] ?? zone).parse(bytes, id: id, revision: revision))
             versions[id] = revision
             revisions.append(id + revision)
         }
@@ -274,9 +282,9 @@ private struct ExportParser {
                 guard var stamp = date else { throw invalid }
                 stamp.hour = Int(row[0])
                 stamp.minute = Int(row[1])
-                guard let instant = calendar.date(from: stamp),
-                      calendar.dateComponents([.year, .month, .day, .hour, .minute], from: instant) == stamp
-                else { throw invalid }
+                // A time that this zone skips moves ahead. The file was saved
+                // in another zone, and must not close the library (#227).
+                guard let instant = calendar.date(from: stamp) else { throw invalid }
                 sentAt = instant
                 parts.append(row[2])
             } else {

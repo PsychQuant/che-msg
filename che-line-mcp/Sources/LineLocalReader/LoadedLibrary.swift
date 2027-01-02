@@ -47,15 +47,16 @@ package struct LoadedSummary: Sendable, Encodable {
 
 package struct LoadedLibrary: Sendable {
     let root: URL
-    private let fixedZone: TimeZone?
+    private let readZone: @Sendable () -> TimeZone
     static let journalName = ".loaded-history.json"
     /// The advertisement text in the header of LINE 26.7, which earlier
     /// builds stored as the title of every chat (#170). It names no chat.
     package static let advertisementLabel = "AD"
 
-    package init(root: URL = ExportReader.defaultFolder, zone: TimeZone? = nil) {
+    package init(root: URL = ExportReader.defaultFolder,
+                 zone: @autoclosure @escaping @Sendable () -> TimeZone = .mac) {
         self.root = root
-        fixedZone = zone
+        readZone = zone
     }
 
     private struct Entry: Codable {
@@ -68,9 +69,6 @@ package struct LoadedLibrary: Sendable {
     private struct Record: Codable {
         let id: String
         let baseRevision: String?
-        /// The time zone in which the original export matched LINE, so the
-        /// one it was saved in. Absent: the journal's time zone.
-        var zone: String?
         var title: String?
         var entries: [Entry]
     }
@@ -81,6 +79,10 @@ package struct LoadedLibrary: Sendable {
         var schema = 1
         let zone: String
         var records = [Record]()
+        /// The time zone in which an export matched LINE, so the one it was
+        /// saved in, by the export's content revision. An export with a
+        /// record and no value here matched in the journal's time zone.
+        var exportZones: [String: String]?
 
         func zone(_ own: String?) throws -> TimeZone {
             guard let known = TimeZone(identifier: own ?? zone) else { throw ReadFailure("invalid_journal") }
@@ -113,7 +115,8 @@ package struct LoadedLibrary: Sendable {
 
     private func raw(in zone: TimeZone, _ book: Journal) throws -> (AccountSnapshot?, [String: String]) {
         var zones = [String: TimeZone]()
-        for record in book.records where record.baseRevision != nil { zones[record.id] = try book.zone(record.zone) }
+        for revision in book.records.compactMap(\.baseRevision) { zones[revision] = try book.zone(nil) }
+        for (revision, name) in book.exportZones ?? [:] { zones[revision] = try book.zone(name) }
         do { return try ExportReader(root: root, zone: zone).indexedSnapshot(zones: zones) }
         catch let error as ReadFailure where error.reason == "export_missing" { return (nil, [:]) }
     }
@@ -127,7 +130,7 @@ package struct LoadedLibrary: Sendable {
     /// export's content revision, independent of other files in the library.
     private func load(_ dir: OutputDirectory) throws -> State {
         try dir.confirmPrivateLocation()
-        let zone = fixedZone ?? .mac
+        let zone = readZone()
         let data = try dir.read(Self.journalName, maxSize: 32 * 1024 * 1024)
         var journal = Journal(zone: zone.identifier)
         if let data {
@@ -174,7 +177,7 @@ package struct LoadedLibrary: Sendable {
 
     package func snapshot() throws -> AccountSnapshot {
         let state = try load(folder(create: false))
-        if let data = state.data {
+        if let data = state.data, !state.book.records.isEmpty {
             let revision = (state.raw?.revision ?? "") + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             return AccountSnapshot("exports", revision: revision, timeZone: state.zone,
                                    chats: state.chats, origin: .background)
@@ -284,7 +287,8 @@ package struct LoadedLibrary: Sendable {
                                        added: extra.count, messages: input.rows.count, skipped: input.skipped)
             func validateBeforeWrite() throws {
                 try dir.confirmPrivateLocation()
-                guard try raw(in: state.zone, state.book).1 == state.versions,
+                guard readZone().identifier == state.zone.identifier,
+                      try raw(in: state.zone, state.book).1 == state.versions,
                       try dir.read(Self.journalName, maxSize: 32 * 1024 * 1024) == state.data
                 else { throw ReadFailure("source_changed") }
                 try validate()
@@ -295,21 +299,33 @@ package struct LoadedLibrary: Sendable {
             let naming = input.title != nil && state.book.records.contains {
                 $0.id == pair?.0.chatID && $0.title == Self.advertisementLabel
             }
-            guard !extra.isEmpty || naming else { try validateBeforeWrite(); return result }
-            if let latest = pair?.0.messages.first?.sentAt, latest > now { throw ReadFailure("clock_changed") }
-            let id = pair?.0.chatID ?? "loaded_" + UUID().uuidString
-            let moved = state.zone.identifier == state.book.zone ? nil : state.zone.identifier
-            if !state.book.records.contains(where: { $0.id == id }) {
-                guard state.book.records.count < 256 else { throw ReadFailure("journal_full") }
-                state.book.records.append(Record(id: id, baseRevision: state.versions[id],
-                                                 zone: state.versions[id] == nil ? nil : moved, title: input.title, entries: []))
+            // The first match of an export says which time zone it is in.
+            let matched = pair.flatMap { state.versions[$0.0.chatID] }
+            let pinning = matched.map { revision in
+                state.book.exportZones?[revision] == nil && !state.book.records.contains { $0.baseRevision == revision }
+            } ?? false
+            guard !extra.isEmpty || naming || pinning else { try validateBeforeWrite(); return result }
+            if pinning, let matched {
+                let present = Set(state.versions.values)
+                state.book.exportZones = (state.book.exportZones ?? [:]).filter { present.contains($0.key) }
+                    .merging([matched: state.zone.identifier]) { $1 }
             }
-            guard let index = state.book.records.firstIndex(where: { $0.id == id }),
-                  state.book.records[index].entries.count + extra.count <= 100_000
-            else { throw ReadFailure("journal_full") }
-            if naming { state.book.records[index].title = input.title }
-            state.book.records[index].entries += extra.map { Entry(row: $0, observed: now, zone: moved) }
-            if moved != nil && !extra.isEmpty { state.book.schema = 2 }
+            if !extra.isEmpty || naming {
+                if let latest = pair?.0.messages.first?.sentAt, latest > now { throw ReadFailure("clock_changed") }
+                let id = pair?.0.chatID ?? "loaded_" + UUID().uuidString
+                let moved = state.zone.identifier == state.book.zone ? nil : state.zone.identifier
+                if !state.book.records.contains(where: { $0.id == id }) {
+                    guard state.book.records.count < 256 else { throw ReadFailure("journal_full") }
+                    state.book.records.append(Record(id: id, baseRevision: state.versions[id],
+                                                     title: input.title, entries: []))
+                }
+                guard let index = state.book.records.firstIndex(where: { $0.id == id }),
+                      state.book.records[index].entries.count + extra.count <= 100_000
+                else { throw ReadFailure("journal_full") }
+                if naming { state.book.records[index].title = input.title }
+                state.book.records[index].entries += extra.map { Entry(row: $0, observed: now, zone: moved) }
+                if moved != nil && !extra.isEmpty { state.book.schema = 2 }
+            }
             let bytes = try JSONEncoder().encode(state.book)
             guard bytes.count <= 32 * 1024 * 1024 else { throw ReadFailure("journal_full") }
             try validateBeforeWrite()

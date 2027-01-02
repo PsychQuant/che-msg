@@ -20,8 +20,9 @@ package struct BackgroundRow: Codable, Equatable, Sendable {
     }
 
     /// The row as LINE displays it in `zone`, when `minute` was read in
-    /// `origin`. LINE gives no date, so `observed` stands in for it: across
-    /// a clock change the row may not match, which never joins anything.
+    /// `origin`. LINE gives no date, so `observed` stands in for it. Across a
+    /// clock change the time can be an hour off: the row then does not
+    /// match, except where the same texts repeat exactly an hour apart.
     func displayed(in zone: TimeZone, from origin: TimeZone, observed: Date) -> Self {
         let shift = (zone.secondsFromGMT(for: observed) - origin.secondsFromGMT(for: observed)) / 60
         guard let minute, shift != 0 else { return self }
@@ -187,18 +188,40 @@ package struct BackgroundStore: Sendable {
         let name: String
     }
 
-    private func baseline(in zone: TimeZone) throws -> Baseline {
+    private func reader(in zone: TimeZone) -> ExportReader {
+        ExportReader(root: source.root, zone: zone, maxBytes: source.maxBytes)
+    }
+
+    private func baseline(in zone: TimeZone, name: String) throws -> Baseline {
         try validateSelection()
-        let account = try ExportReader(root: source.root, zone: zone, maxBytes: source.maxBytes)
-            .snapshot(requireSingle: true)
+        let account = try reader(in: zone).snapshot(requireSingle: true)
         try validateSelection()
         guard let chat = account.chats.first, account.chats.count == 1,
               chat.undecodable == 0, !chat.messages.isEmpty else { throw ReadFailure("incomplete_base") }
+        return Baseline(account: account, chat: chat, name: name)
+    }
+
+    private func journalName() throws -> String {
         // Identical, equally named transcripts in different host scopes
         // must never share new rows. Do not put the host path in the file.
-        let key = SHA256.hash(data: Data((source.root.path + "\0" + chat.chatID).utf8))
-        let name = key.map { String(format: "%02x", $0) }.joined() + ".json"
-        return Baseline(account: account, chat: chat, name: name)
+        let key = SHA256.hash(data: Data((source.root.path + "\0" + (try source.singleChatID())).utf8))
+        return key.map { String(format: "%02x", $0) }.joined() + ".json"
+    }
+
+    private struct Opened {
+        /// The Mac's time zone, in which LINE displays every row now.
+        let zone: TimeZone
+        let data: Data?
+        let base: Baseline
+        let state: Journal
+    }
+
+    private func open() throws -> Opened {
+        let zone = source.zone
+        let name = try journalName()
+        let data = try directory(create: false)?.read(name, maxSize: 32 * 1024 * 1024)
+        let (base, state) = try load(data, name: name, in: zone)
+        return Opened(zone: zone, data: data, base: base, state: state)
     }
 
     private func directory(create: Bool) throws -> OutputDirectory? {
@@ -225,9 +248,10 @@ package struct BackgroundStore: Sendable {
     }
 
     /// The journal, and the export read in the time zone it was saved in.
-    /// `base` comes in read in `zone`, the Mac's.
-    private func load(_ data: Data?, base: Baseline, in zone: TimeZone) throws -> (Baseline, Journal) {
+    /// That zone has to be known first: another one may skip its times.
+    private func load(_ data: Data?, name: String, in zone: TimeZone) throws -> (Baseline, Journal) {
         guard let data else {
+            let base = try baseline(in: zone, name: name)
             return (base, Journal(schema: 1, baseRevision: base.account.revision,
                                   timeZone: zone.identifier, additions: []))
         }
@@ -236,8 +260,7 @@ package struct BackgroundStore: Sendable {
               let origin = TimeZone(identifier: state.timeZone),
               state.additions.allSatisfy({ $0.zone.map { TimeZone(identifier: $0) != nil } ?? true })
         else { throw ReadFailure("invalid_journal") }
-        guard state.baseRevision == base.account.revision else { throw ReadFailure("source_changed") }
-        let base = state.timeZone == zone.identifier ? base : try baseline(in: origin)
+        let base = try baseline(in: origin, name: name)
         guard state.baseRevision == base.account.revision else { throw ReadFailure("source_changed") }
         var previous = base.chat.messages.first!.sentAt
         for entry in state.additions {
@@ -266,11 +289,8 @@ package struct BackgroundStore: Sendable {
     }
 
     package func referenceRows() throws -> [BackgroundRow] {
-        let zone = source.zone
-        let found = try baseline(in: zone)
-        let bytes = try directory(create: false)?.read(found.name, maxSize: 32 * 1024 * 1024)
-        let (base, state) = try load(bytes, base: found, in: zone)
-        return try known(base, state, in: zone)
+        let opened = try open()
+        return try known(opened.base, opened.state, in: opened.zone)
     }
 
     package func update(_ visible: [BackgroundRow], at date: Date = Date(), commit: Bool,
@@ -281,12 +301,9 @@ package struct BackgroundStore: Sendable {
     package func update(choices: [[BackgroundRow]], desktop: Bool = false,
                         at date: Date = Date(), commit: Bool,
                         validate: () throws -> Void) throws -> BackgroundSummary {
-        let zone = source.zone
-        let found = try baseline(in: zone)
-        let data = try directory(create: false)?.read(found.name, maxSize: 32 * 1024 * 1024)
-        let opened = try load(data, base: found, in: zone)
-        let base = opened.0
-        var state = opened.1
+        let opened = try open()
+        let (zone, data, base) = (opened.zone, opened.data, opened.base)
+        var state = opened.state
         let history = try known(base, state, in: zone)
         var matches: [([BackgroundRow], Overlap.Match)] = []
         var rejection = ReadFailure("text_unavailable")
@@ -308,11 +325,13 @@ package struct BackgroundStore: Sendable {
         func confirmRead() throws {
             try validate()
             try validateSelection()
-            guard try directory(create: false)?.read(base.name, maxSize: 32 * 1024 * 1024) == data else {
+            guard zone.identifier == source.zone.identifier,
+                  try directory(create: false)?.read(base.name, maxSize: 32 * 1024 * 1024) == data else {
                 throw ReadFailure("source_changed")
             }
         }
-        if extra.isEmpty {
+        // The first match also says which time zone the export is in.
+        if extra.isEmpty && (data != nil || !commit) {
             try confirmRead()
             return BackgroundSummary(status: "current", matched: match.exact, added: 0, pending: 0)
         }
@@ -327,7 +346,7 @@ package struct BackgroundStore: Sendable {
         if !commit {
             // Run the same size, clock, and schema checks as a real update.
             // Never create a directory, lock, temporary file or journal here.
-            let decoded = try load(encoded, base: found, in: zone).1
+            let decoded = try load(encoded, name: base.name, in: zone).1
             guard decoded.additions == state.additions else { throw ReadFailure("invalid_journal") }
             try confirmRead()
             return BackgroundSummary(status: "matched", matched: match.exact, added: 0, pending: extra.count)
@@ -335,7 +354,8 @@ package struct BackgroundStore: Sendable {
         guard let folder = try directory(create: true) else { throw ReadFailure("unsafe_output") }
         try folder.withArchiveLock {
             guard try folder.read(base.name, maxSize: 32 * 1024 * 1024) == data,
-                  try source.snapshot(requireSingle: true).revision == state.baseRevision else {
+                  zone.identifier == source.zone.identifier,
+                  try reader(in: base.account.timeZone ?? zone).snapshot(requireSingle: true).revision == state.baseRevision else {
                 throw ReadFailure("source_changed")
             }
             // Final stability check after parsing, before a single atomic write.
@@ -343,14 +363,12 @@ package struct BackgroundStore: Sendable {
             try validateSelection()
             try folder.write(base.name, data: encoded, replacing: data != nil)
         }
-        return BackgroundSummary(status: "updated", matched: match.exact, added: extra.count, pending: 0)
+        return BackgroundSummary(status: extra.isEmpty ? "current" : "updated", matched: match.exact, added: extra.count, pending: 0)
     }
 
     package func snapshot() throws -> AccountSnapshot {
-        let zone = source.zone
-        let found = try baseline(in: zone)
-        let data = try directory(create: false)?.read(found.name, maxSize: 32 * 1024 * 1024)
-        let (base, state) = try load(data, base: found, in: zone)
+        let opened = try open()
+        let (zone, data, base, state) = (opened.zone, opened.data, opened.base, opened.state)
         let count = base.chat.messages.count
         let extra = state.additions.enumerated().map { index, entry in
             Message("\(base.chat.chatID):observed:\(index)", at: entry.observedAt,

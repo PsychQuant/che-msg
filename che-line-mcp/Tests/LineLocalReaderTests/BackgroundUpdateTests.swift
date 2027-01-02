@@ -128,6 +128,28 @@ struct BackgroundUpdateTests {
         }
     }
 
+    @Test func exportWithATimeThatTheNewZoneSkipsStaysReadable() throws {
+        try withScratch { root in
+            let texts = ["美國這一天沒有這個時刻", "記得帶書", "好"]
+            let rows = texts.map { BackgroundRow($0, minute: 150) }
+            for (name, head) in [("mac.txt", "2026.03.08 星期日\n"), ("phone.txt", "[LINE] B的聊天記錄\n儲存日期：2026/12/14 10:00\n\n2026/03/08（週日）\n")] {
+                let base = root.appendingPathComponent(name)
+                let separator = name == "mac.txt" ? " " : "\t"
+                try Data((head + texts.map { "02:30" + separator + (separator == "\t" ? "A\t" : "") + $0 + "\n" }.joined()).utf8)
+                    .write(to: base)
+                let known = name == "mac.txt" ? rows : rows.map { BackgroundRow("A " + $0.text, minute: $0.minute) }
+                let home = BackgroundStore(source: ExportReader(root: base, zone: taipei), support: root)
+                // Nothing is new, and the match still says which zone the file is in.
+                #expect(try home.update(known, at: moment, commit: true).status == "current")
+                let far = BackgroundStore(source: ExportReader(root: base, zone: TimeZone(identifier: "America/New_York")!), support: root)
+                #expect(try far.snapshot().chats[0].messages.map(\.sentAt) == home.snapshot().chats[0].messages.map(\.sentAt))
+                // 02:30 on 8 March in Taipei is 13:30 on 7 March in New York.
+                let visible = known.map { BackgroundRow($0.text, minute: 810) } + [BackgroundRow("新訊息", minute: 820)]
+                #expect(try far.update(visible, at: moment, commit: true).added == 1)
+            }
+        }
+    }
+
     @Test func scopeCannotFollowAnotherBaseWithSameNameAndBytes() throws {
         try withScratch { root in
             let fm = FileManager.default

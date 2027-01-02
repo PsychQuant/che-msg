@@ -306,4 +306,63 @@ struct LoadedLibraryTests {
             #expect(throws: ReadFailure("invalid_journal")) { try home.snapshot() }
         }
     }
+
+    /// A time zone that a test changes while a call is running.
+    private final class Clock: @unchecked Sendable {
+        var zone: TimeZone
+        init(_ zone: TimeZone) { self.zone = zone }
+    }
+
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone / A match without new rows
+    @Test func aMatchWithoutNewRowsAlsoKeepsTheTimeZoneOfTheExport() throws {
+        try withScratch { root in
+            try raw.write(to: root.appendingPathComponent("random.txt"))
+            let home = LoadedLibrary(root: root, zone: taipei)
+            let first = try home.update(at: start, read: { LoadedTranscript(initial, title: "B") })
+            #expect(first.status == "current" && first.matched == 3)
+            #expect(try home.snapshot().origin.source == "line-export")
+            let away = LoadedLibrary(root: root, zone: tokyo)
+            let visible = LoadedTranscript(later(initial + [extra], by: 60), title: "B")
+            let saved = try away.update(at: start, read: { visible })
+            #expect(saved.status == "updated" && saved.matched == 3 && saved.added == 1)
+            #expect(try home.snapshot().chats.count == 1)
+        }
+    }
+
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone / A time that the new zone skips
+    @Test func aTimeThatTheNewZoneSkipsDoesNotCloseTheLibrary() throws {
+        try withScratch { root in
+            let home = LoadedLibrary(root: root, zone: taipei)
+            _ = try home.update(at: start, read: { LoadedTranscript(initial, title: "B") })
+            try Data("2026.03.08 星期日\n02:30 美國這一天沒有這個時刻\n".utf8).write(to: root.appendingPathComponent("gap.txt"))
+            let far = LoadedLibrary(root: root, zone: TimeZone(identifier: "America/New_York")!)
+            #expect(try far.snapshot().chats.count == 2)
+        }
+    }
+
+    @Test func aTimeZoneChangeDuringACaptureStoresNothing() throws {
+        try withScratch { root in
+            let clock = Clock(taipei)
+            let library = LoadedLibrary(root: root, zone: clock.zone)
+            #expect(throws: ReadFailure("source_changed")) {
+                try library.update(at: start, read: {
+                    clock.zone = tokyo
+                    return LoadedTranscript(initial, title: "B")
+                })
+            }
+            #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent(LoadedLibrary.journalName).path))
+        }
+    }
+
+    @Test func aPageCannotContinueInAnotherTimeZone() throws {
+        try withScratch { root in
+            try raw.write(to: root.appendingPathComponent("random.txt"))
+            let queries = QuerySession()
+            let account = try LoadedLibrary(root: root, zone: taipei).snapshot()
+            var request = Query(.history, chatID: account.chats[0].chatID, limit: 1)
+            request.cursor = try #require(try queries.read(request, from: [account]).nextCursor)
+            let moved = try LoadedLibrary(root: root, zone: tokyo).snapshot()
+            #expect(throws: ReadFailure("source_changed")) { try queries.read(request, from: [moved]) }
+        }
+    }
 }
