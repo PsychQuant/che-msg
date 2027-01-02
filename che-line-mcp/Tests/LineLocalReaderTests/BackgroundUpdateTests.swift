@@ -106,6 +106,65 @@ struct BackgroundUpdateTests {
         }
     }
 
+    // spectra-scenario: line-ax-export / Keep stored rows when the Mac changes its time zone / The update file of one export
+    @Test func updatesContinueInAnotherTimeZone() throws {
+        try withScratch { root in
+            let base = root.appendingPathComponent("original.txt")
+            try Data(sample.utf8).write(to: base)
+            let home = BackgroundStore(source: ExportReader(root: base, zone: taipei), support: root)
+            let away = BackgroundStore(source: ExportReader(root: base, zone: tokyo), support: root)
+            let texts = ["週三讀書會在門口集合", "記得帶書", "好", "稍後見"]
+            _ = try home.update(samples(texts), at: moment, commit: true)
+            let visible = (texts + ["到了"]).map { BackgroundRow($0, minute: 680) }
+            #expect(throws: ReadFailure("history_gap")) {
+                try away.update(samples(texts + ["到了"]), at: moment, commit: true)
+            }
+            #expect(try away.update(visible, at: moment, commit: false).pending == 1)
+            let saved = try away.update(visible, at: moment, commit: true)
+            #expect(saved.matched == 4 && saved.added == 1)
+            let account = try away.snapshot()
+            #expect(account.timeZone == tokyo && account.chats[0].messages.map(\.displayedZone).prefix(2) == ["Asia/Tokyo", "Asia/Taipei"])
+            #expect(try home.snapshot().chats[0].messages.map(\.sentAt) == account.chats[0].messages.map(\.sentAt))
+        }
+    }
+
+    @Test func aMatchWithoutNewRowsNeedsTimesToNameTheZoneAndNoClock() throws {
+        try withScratch { root in
+            let base = root.appendingPathComponent("original.txt")
+            try Data(sample.utf8).write(to: base)
+            let home = BackgroundStore(source: ExportReader(root: base, zone: taipei), support: root)
+            let away = BackgroundStore(source: ExportReader(root: base, zone: tokyo), support: root)
+            let texts = ["週三讀書會在門口集合", "記得帶書", "好"]
+            // Text alone matches in every zone, so it says nothing about this one.
+            #expect(try away.update(texts.map { BackgroundRow($0) }, at: moment, commit: true).status == "current")
+            let behind = Date(timeIntervalSince1970: 0)
+            #expect(try home.update(samples(texts), at: behind, commit: true).status == "current")
+            #expect(try away.snapshot().chats[0].messages.map(\.sentAt) == home.snapshot().chats[0].messages.map(\.sentAt))
+        }
+    }
+
+    @Test func exportWithATimeThatTheNewZoneSkipsStaysReadable() throws {
+        try withScratch { root in
+            let texts = ["美國這一天沒有這個時刻", "記得帶書", "好"]
+            let rows = texts.map { BackgroundRow($0, minute: 150) }
+            for (name, head) in [("mac.txt", "2026.03.08 星期日\n"), ("phone.txt", "[LINE] B的聊天記錄\n儲存日期：2026/12/14 10:00\n\n2026/03/08（週日）\n")] {
+                let base = root.appendingPathComponent(name)
+                let separator = name == "mac.txt" ? " " : "\t"
+                try Data((head + texts.map { "02:30" + separator + (separator == "\t" ? "A\t" : "") + $0 + "\n" }.joined()).utf8)
+                    .write(to: base)
+                let known = name == "mac.txt" ? rows : rows.map { BackgroundRow("A " + $0.text, minute: $0.minute) }
+                let home = BackgroundStore(source: ExportReader(root: base, zone: taipei), support: root)
+                // Nothing is new, and the match still says which zone the file is in.
+                #expect(try home.update(known, at: moment, commit: true).status == "current")
+                let far = BackgroundStore(source: ExportReader(root: base, zone: TimeZone(identifier: "America/New_York")!), support: root)
+                #expect(try far.snapshot().chats[0].messages.map(\.sentAt) == home.snapshot().chats[0].messages.map(\.sentAt))
+                // 02:30 on 8 March in Taipei is 13:30 on 7 March in New York.
+                let visible = known.map { BackgroundRow($0.text, minute: 810) } + [BackgroundRow("新訊息", minute: 820)]
+                #expect(try far.update(visible, at: moment, commit: true).added == 1)
+            }
+        }
+    }
+
     @Test func scopeCannotFollowAnotherBaseWithSameNameAndBytes() throws {
         try withScratch { root in
             let fm = FileManager.default

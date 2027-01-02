@@ -39,10 +39,12 @@ package struct Message: Encodable, Sendable {
     // must never be presented as a client-provided send timestamp.
     package let observationOnly: Bool
     package let displayedMinute: Int?
+    /// The time zone of the Mac when LINE displayed `displayedMinute`.
+    package let displayedZone: String?
 
     package init(_ id: String, at date: Date, order: Int, text: String?, type: String = "text",
                  sender: Person = Person(nil, nil), isOutgoing: Bool? = nil, media: LocalMedia? = nil,
-                 observationOnly: Bool = false, displayedMinute: Int? = nil) {
+                 observationOnly: Bool = false, displayedMinute: Int? = nil, displayedZone: String? = nil) {
         self.messageID = id
         self.sentAt = date
         self.order = order
@@ -53,11 +55,13 @@ package struct Message: Encodable, Sendable {
         self.media = media
         self.observationOnly = observationOnly
         self.displayedMinute = displayedMinute
+        self.displayedZone = displayedZone
     }
 
     enum CodingKeys: String, CodingKey {
         case messageID = "message_id", sentAt = "sent_at", sender, isOutgoing = "is_outgoing"
         case type, text, missingReason = "missing_reason", observedAt = "observed_at", displayedTime = "displayed_time"
+        case displayedTimezone = "displayed_timezone"
     }
 
     package func encode(to encoder: Encoder) throws {
@@ -69,6 +73,7 @@ package struct Message: Encodable, Sendable {
             if let displayedMinute {
                 try c.encode(String(format: "%02d:%02d", displayedMinute / 60, displayedMinute % 60),
                              forKey: .displayedTime)
+                try c.encodeIfPresent(displayedZone, forKey: .displayedTimezone)
             }
         } else { try c.encode(sentAt, forKey: .sentAt) }
         try c.encode(sender, forKey: .sender)

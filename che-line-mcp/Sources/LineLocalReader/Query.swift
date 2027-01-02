@@ -157,6 +157,7 @@ package final class QuerySession {
         let token: String
         let scope: Query
         let revision: String
+        let zone: String?
         let anchor: String?
         let offset: Int
     }
@@ -193,7 +194,7 @@ package final class QuerySession {
             guard let saved = cursors.first(where: { $0.token == token }), saved.scope == scope else {
                 throw ReadFailure("invalid_cursor")
             }
-            guard saved.revision == account.revision else { throw ReadFailure("source_changed") }
+            guard saved.revision == account.revision, saved.zone == account.timeZone?.identifier else { throw ReadFailure("source_changed") }
             offset = saved.offset
             anchor = saved.anchor
         }
@@ -309,7 +310,7 @@ package final class QuerySession {
         if more {
             let token = UUID().uuidString
             if cursors.count >= 128 { cursors.removeFirst() }
-            cursors.append(Continuation(token: token, scope: scope, revision: account.revision,
+            cursors.append(Continuation(token: token, scope: scope, revision: account.revision, zone: account.timeZone?.identifier,
                                         anchor: anchor, offset: offset + items.count))
             next = token
         }

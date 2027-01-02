@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+- The saved messages stay usable after the Mac changes its time zone. Before, every `--exports` tool answered `invalid_journal`, and `--background` answered `source_changed`, until the old time zone was set again ([#227](https://github.com/PsychQuant/che-msg/issues/227)). Saved times are now converted to the Mac's time zone before they are compared with LINE. A running server also notices the change. A text export that LINE has not confirmed yet is still read in the Mac's current time zone.
+
+### Added
+- Messages with `displayed_time` also have `displayed_timezone`, the Mac's time zone when LINE displayed that time ([#227](https://github.com/PsychQuant/che-msg/issues/227)).
+
+### Changed
+- A `next_cursor` from before a change of time zone answers `source_changed` ([#227](https://github.com/PsychQuant/che-msg/issues/227)).
+- Once messages or confirmed exports from two time zones are stored, the file with the additions has `schema` 2. Version 0.13.0 and earlier refuse it as `invalid_journal` ([#227](https://github.com/PsychQuant/che-msg/issues/227)).
+
 ## [0.13.0] - 2026-12-31
 
 ### Changed

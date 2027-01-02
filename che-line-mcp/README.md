@@ -55,7 +55,7 @@ swift build -c release --disable-automatic-resolution
 
 `partial` 表示有欄位或紀錄無法完整辨識，請搭配 `partial_reasons` 和 `skipped_count` 判讀。Mac 文字中若有一行剛好符合時間或日期格式，可能被辨識為新紀錄或日期。筆數表示可解析的時間紀錄，可能包括系統事件。每份檔案上限 32 MiB、40 萬行、10 萬則訊息，每個資料夾最多 256 份，合計 64 MiB。連結、非本人擁有、無法辨識或無可讀訊息的檔案會使整次查詢停止。
 
-結果會標明 `line-export`。日期依讀取器所在時區解釋。文字檔沒有附件本體，也不能證明訊息已完整同步。[LINE 官方說明](https://help.line.me/line/smartphone/pc?contentId=20007388&lang=zh-Hant)指出，電腦版僅能儲存當下聊天室可顯示的訊息。
+結果會標明 `line-export`。日期依讀取器所在時區解釋，已經和 LINE 畫面核對過的檔案除外（見[換時區](#換時區)）。文字檔沒有附件本體，也不能證明訊息已完整同步。[LINE 官方說明](https://help.line.me/line/smartphone/pc?contentId=20007388&lang=zh-Hant)指出，電腦版僅能儲存當下聊天室可顯示的訊息。
 
 ## 背景更新
 
@@ -112,7 +112,7 @@ swift test --disable-automatic-resolution --filter 'SyncTests|InspectionTests|Me
 
 ### 查詢背景更新
 
-原檔不修改。新增紀錄以使用者專屬權限保存在 `~/Library/Application Support/che-line-mcp/background/` 下。資料夾為 `0700`、更新檔為 `0600`。這些檔案包含私人文字。主機指定的來源位置、時區與檔案版本必須相符。請固定使用相同的指定方式，避免一次使用預設資料夾、另一次改成指定單檔。每份更新檔上限 32 MiB 或 10 萬筆，達上限後會拒絕新增。
+原檔不修改。新增紀錄以使用者專屬權限保存在 `~/Library/Application Support/che-line-mcp/background/` 下。資料夾為 `0700`、更新檔為 `0600`。這些檔案包含私人文字。主機指定的來源位置與檔案版本必須相符。Mac 換時區後照樣可以接續（見[換時區](#換時區)）。請固定使用相同的指定方式，避免一次使用預設資料夾、另一次改成指定單檔。每份更新檔上限 32 MiB 或 10 萬筆，達上限後會拒絕新增。
 
 把 MCP 的 `args` 設為 `["--background"]`，或在後面加上與背景工具相同的絕對路徑。伺服器只合併查詢原檔與本機更新檔，不觸發擷取。只查原檔可用 `--exports /指定檔案的絕對路徑.txt`。若更新時沒有完整日期，`sent_at` 會是 `null`，`observed_at` 代表本機取得資料的時間，`displayed_time` 保留可辨識的時分。這類資料依觀察時間排序及篩選，查詢會列出 `partial_reasons`。
 
@@ -167,6 +167,16 @@ swift test --disable-automatic-resolution --filter 'SyncTests|InspectionTests|Me
 - 第一次可建立獨立的片段，回報 `created`。確認與舊檔或先前片段有唯一重疊時，僅寫入新增訊息並回報 `updated`。沒有新資料時回報 `current`。若沒有能核對的具名舊檔且新片段自成一份，會明示 `no_verified_baseline`。
 - 回覆包含 `message_count`、`matched_count`、`added_count`、`skipped_count`、`partial=true` 和 `complete_history=false`。不回傳內文、聊天室名稱或檔名。之後可用 `get_chats`、`get_chat_history` 或 `search_messages` 查詢。背景訊息的傳送日期未知，`sent_at` 為空值，`observed_at` 是本機觀察時間。
 - 文字檔不變。新增片段儲存在 `~/Library/Application Support/che-line-mcp/exports/.loaded-history.json`。目錄權限 `0700`，檔案 `0600`。內容為本機私人資料，請勿上傳或提交至 Git。
+
+#### 換時區
+
+LINE 會用 Mac 現在的時區顯示時刻，換時區後同一則訊息的時刻也跟著變。程式記下每則新增訊息是在哪個時區讀到的，比對前先換算成現在的時區（[#227](https://github.com/PsychQuant/che-msg/issues/227)）。
+
+- `displayed_time` 是當時畫面上的時刻，`displayed_timezone` 是當時的時區。回覆最外層的 `timezone` 是讀取器現在的時區，兩者可以不同。
+- 匯出的文字檔沒有寫時區。`download_chat_history` 和 LINE 畫面核對成功過的檔案，固定用核對時的時區解釋，那次有沒有新訊息都算。`line-background` 的 `sync` 與 `watch` 也是這樣，但兩邊各記各的；只核對不寫入的 `verify` 不算。還沒核對過的檔案用 Mac 現在的時區解釋，換時區後 `sent_at` 會跟著偏移，也接不上 LINE 的畫面，這時下載可能另存成獨立的片段，舊訊息會重複。請先在新的時區重新匯出，並把舊檔移出這個資料夾，再下載；兩份都留著會回報 `ambiguous_overlap`。
+- 換算用的是讀到訊息當時的時差。如果訊息傳送之後才切換日光節約時間，換算會差一小時，通常核對不上，不會寫入。例外是同樣的幾則訊息每小時整組重複一次，這時可能認錯組，漏掉中間的訊息。
+- 換時區之前取得的 `next_cursor` 會回報 `source_changed`，請重新查詢。擷取途中換時區也一樣，這次不寫入。
+- 存過兩個時區的訊息之後，0.13.0 以前的版本讀不了這份紀錄，會回報 `invalid_journal`。
 
 **驗證範圍**　[#139](https://github.com/PsychQuant/che-msg/issues/139) 原先使用「儲存聊天」。在 LINE 26.7.0 實測時，即使先隱藏 LINE，完成存檔仍會搶焦點，因此 MCP 不採用這條路徑。新版的連續訊息比對用合成資料驗證過。[#170](https://github.com/PsychQuant/che-msg/issues/170) 依 LINE 26.7.0 實際的列標題與標頭改了名稱的讀法，只用合成的控制項驗證過。清單中讀不到標題的列仍然找不到。
 

@@ -18,6 +18,16 @@ package struct BackgroundRow: Codable, Equatable, Sendable {
         guard commaDelimited == true, let separator = text.range(of: ", ") else { return self }
         return Self(text.replacingCharacters(in: separator, with: " "), minute: minute)
     }
+
+    /// The row as LINE displays it in `zone`, when `minute` was read in
+    /// `origin`. LINE gives no date, so `observed` stands in for it. Across a
+    /// clock change the time can be an hour off: the row then does not
+    /// match, except where the same texts repeat exactly an hour apart.
+    func displayed(in zone: TimeZone, from origin: TimeZone, observed: Date) -> Self {
+        let shift = (zone.secondsFromGMT(for: observed) - origin.secondsFromGMT(for: observed)) / 60
+        guard let minute, shift != 0 else { return self }
+        return Self(text, minute: (minute + shift + 2880) % 1440, commaDelimited: commaDelimited == true)
+    }
 }
 
 struct Overlap {
@@ -158,11 +168,16 @@ package struct BackgroundStore: Sendable {
     private struct Addition: Codable, Equatable {
         let row: BackgroundRow
         let observedAt: Date
+        /// Where `row.minute` was read. Absent: the journal's time zone.
+        var zone: String?
     }
 
     private struct Journal: Codable {
-        let schema: Int
+        /// 2 when an addition has its own time zone. Earlier readers, which
+        /// know one time zone per file, refuse it.
+        var schema: Int
         let baseRevision: String
+        /// The export matched LINE in this time zone, so it was saved in it.
         let timeZone: String
         var additions: [Addition]
     }
@@ -173,17 +188,40 @@ package struct BackgroundStore: Sendable {
         let name: String
     }
 
-    private func baseline() throws -> Baseline {
+    private func reader(in zone: TimeZone) -> ExportReader {
+        ExportReader(root: source.root, zone: zone, maxBytes: source.maxBytes)
+    }
+
+    private func baseline(in zone: TimeZone, name: String) throws -> Baseline {
         try validateSelection()
-        let account = try source.snapshot(requireSingle: true)
+        let account = try reader(in: zone).snapshot(requireSingle: true)
         try validateSelection()
         guard let chat = account.chats.first, account.chats.count == 1,
               chat.undecodable == 0, !chat.messages.isEmpty else { throw ReadFailure("incomplete_base") }
+        return Baseline(account: account, chat: chat, name: name)
+    }
+
+    private func journalName() throws -> String {
         // Identical, equally named transcripts in different host scopes
         // must never share new rows. Do not put the host path in the file.
-        let key = SHA256.hash(data: Data((source.root.path + "\0" + chat.chatID).utf8))
-        let name = key.map { String(format: "%02x", $0) }.joined() + ".json"
-        return Baseline(account: account, chat: chat, name: name)
+        let key = SHA256.hash(data: Data((source.root.path + "\0" + (try source.singleChatID())).utf8))
+        return key.map { String(format: "%02x", $0) }.joined() + ".json"
+    }
+
+    private struct Opened {
+        /// The Mac's time zone, in which LINE displays every row now.
+        let zone: TimeZone
+        let data: Data?
+        let base: Baseline
+        let state: Journal
+    }
+
+    private func open() throws -> Opened {
+        let zone = source.zone
+        let name = try journalName()
+        let data = try directory(create: false)?.read(name, maxSize: 32 * 1024 * 1024)
+        let (base, state) = try load(data, name: name, in: zone)
+        return Opened(zone: zone, data: data, base: base, state: state)
     }
 
     private func directory(create: Bool) throws -> OutputDirectory? {
@@ -209,41 +247,50 @@ package struct BackgroundStore: Sendable {
         return try OutputDirectory(root: folder, excluding: source.root)
     }
 
-    private func load(_ data: Data?, base: Baseline) throws -> Journal {
+    /// The journal, and the export read in the time zone it was saved in.
+    /// That zone has to be known first: another one may skip its times.
+    private func load(_ data: Data?, name: String, in zone: TimeZone) throws -> (Baseline, Journal) {
         guard let data else {
-            return Journal(schema: 1, baseRevision: base.account.revision,
-                           timeZone: source.zone.identifier, additions: [])
+            let base = try baseline(in: zone, name: name)
+            return (base, Journal(schema: 1, baseRevision: base.account.revision,
+                                  timeZone: zone.identifier, additions: []))
         }
         guard let state = try? JSONDecoder().decode(Journal.self, from: data),
-              state.schema == 1, state.additions.count <= 100_000 else { throw ReadFailure("invalid_journal") }
-        guard state.baseRevision == base.account.revision,
-              state.timeZone == source.zone.identifier else { throw ReadFailure("source_changed") }
+              (1...2).contains(state.schema), state.additions.count <= 100_000,
+              let origin = TimeZone(identifier: state.timeZone),
+              state.additions.allSatisfy({ $0.zone.map { TimeZone(identifier: $0) != nil } ?? true })
+        else { throw ReadFailure("invalid_journal") }
+        let base = try baseline(in: origin, name: name)
+        guard state.baseRevision == base.account.revision else { throw ReadFailure("source_changed") }
         var previous = base.chat.messages.first!.sentAt
         for entry in state.additions {
             guard entry.observedAt >= previous, !entry.row.text.isEmpty, entry.row.text.utf8.count <= 256 * 1024,
                   (0..<1440).contains(entry.row.minute ?? 0) else { throw ReadFailure("invalid_journal") }
             previous = entry.observedAt
         }
-        return state
+        return (base, state)
     }
 
-    private func known(_ base: Baseline, _ state: Journal) throws -> [BackgroundRow] {
+    /// The export and the additions, with the times LINE displays in `zone`.
+    private func known(_ base: Baseline, _ state: Journal, in zone: TimeZone) throws -> [BackgroundRow] {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = source.zone
+        calendar.timeZone = zone
         var rows = try base.chat.messages.reversed().map { message -> BackgroundRow in
             guard let body = message.text else { throw ReadFailure("incomplete_base") }
             let clock = calendar.dateComponents([.hour, .minute], from: message.sentAt)
             let text = message.sender.displayName.map { $0 + " " + body } ?? body
             return BackgroundRow(text, minute: (clock.hour ?? 0) * 60 + (clock.minute ?? 0))
         }
-        rows.append(contentsOf: state.additions.map(\.row))
+        rows.append(contentsOf: try state.additions.map { entry in
+            guard let origin = TimeZone(identifier: entry.zone ?? state.timeZone) else { throw ReadFailure("invalid_journal") }
+            return entry.row.displayed(in: zone, from: origin, observed: entry.observedAt)
+        })
         return rows
     }
 
     package func referenceRows() throws -> [BackgroundRow] {
-        let base = try baseline()
-        let bytes = try directory(create: false)?.read(base.name, maxSize: 32 * 1024 * 1024)
-        return try known(base, load(bytes, base: base))
+        let opened = try open()
+        return try known(opened.base, opened.state, in: opened.zone)
     }
 
     package func update(_ visible: [BackgroundRow], at date: Date = Date(), commit: Bool,
@@ -254,10 +301,10 @@ package struct BackgroundStore: Sendable {
     package func update(choices: [[BackgroundRow]], desktop: Bool = false,
                         at date: Date = Date(), commit: Bool,
                         validate: () throws -> Void) throws -> BackgroundSummary {
-        let base = try baseline()
-        let data = try directory(create: false)?.read(base.name, maxSize: 32 * 1024 * 1024)
-        var state = try load(data, base: base)
-        let history = try known(base, state)
+        let opened = try open()
+        let (zone, data, base) = (opened.zone, opened.data, opened.base)
+        var state = opened.state
+        let history = try known(base, state, in: zone)
         var matches: [([BackgroundRow], Overlap.Match)] = []
         var rejection = ReadFailure("text_unavailable")
         for view in choices {
@@ -278,24 +325,30 @@ package struct BackgroundStore: Sendable {
         func confirmRead() throws {
             try validate()
             try validateSelection()
-            guard try directory(create: false)?.read(base.name, maxSize: 32 * 1024 * 1024) == data else {
+            guard zone.identifier == source.zone.identifier,
+                  try directory(create: false)?.read(base.name, maxSize: 32 * 1024 * 1024) == data else {
                 throw ReadFailure("source_changed")
             }
         }
-        if extra.isEmpty {
+        // The first match also says which time zone the export is in, when
+        // a time took part in it.
+        let pinning = data == nil && commit && visible.prefix(match.consumed).contains { $0.minute != nil }
+        if extra.isEmpty && !pinning {
             try confirmRead()
             return BackgroundSummary(status: "current", matched: match.exact, added: 0, pending: 0)
         }
         guard state.additions.count + extra.count <= 100_000 else { throw ReadFailure("journal_full") }
         let latest = state.additions.last?.observedAt ?? base.chat.messages.first!.sentAt
-        guard date >= latest else { throw ReadFailure("clock_changed") }
-        state.additions += extra.map { Addition(row: $0, observedAt: date) }
+        guard extra.isEmpty || date >= latest else { throw ReadFailure("clock_changed") }
+        let moved = zone.identifier == state.timeZone ? nil : zone.identifier
+        state.additions += extra.map { Addition(row: $0, observedAt: date, zone: moved) }
+        if moved != nil { state.schema = 2 }
         let encoded = try JSONEncoder().encode(state)
         guard encoded.count <= 32 * 1024 * 1024 else { throw ReadFailure("journal_full") }
         if !commit {
             // Run the same size, clock, and schema checks as a real update.
             // Never create a directory, lock, temporary file or journal here.
-            let decoded = try load(encoded, base: base)
+            let decoded = try load(encoded, name: base.name, in: zone).1
             guard decoded.additions == state.additions else { throw ReadFailure("invalid_journal") }
             try confirmRead()
             return BackgroundSummary(status: "matched", matched: match.exact, added: 0, pending: extra.count)
@@ -303,7 +356,8 @@ package struct BackgroundStore: Sendable {
         guard let folder = try directory(create: true) else { throw ReadFailure("unsafe_output") }
         try folder.withArchiveLock {
             guard try folder.read(base.name, maxSize: 32 * 1024 * 1024) == data,
-                  try source.snapshot(requireSingle: true).revision == state.baseRevision else {
+                  zone.identifier == source.zone.identifier,
+                  try reader(in: base.account.timeZone ?? zone).snapshot(requireSingle: true).revision == state.baseRevision else {
                 throw ReadFailure("source_changed")
             }
             // Final stability check after parsing, before a single atomic write.
@@ -311,23 +365,23 @@ package struct BackgroundStore: Sendable {
             try validateSelection()
             try folder.write(base.name, data: encoded, replacing: data != nil)
         }
-        return BackgroundSummary(status: "updated", matched: match.exact, added: extra.count, pending: 0)
+        return BackgroundSummary(status: extra.isEmpty ? "current" : "updated", matched: match.exact, added: extra.count, pending: 0)
     }
 
     package func snapshot() throws -> AccountSnapshot {
-        let base = try baseline()
-        let data = try directory(create: false)?.read(base.name, maxSize: 32 * 1024 * 1024)
-        let state = try load(data, base: base)
+        let opened = try open()
+        let (zone, data, base, state) = (opened.zone, opened.data, opened.base, opened.state)
         let count = base.chat.messages.count
         let extra = state.additions.enumerated().map { index, entry in
             Message("\(base.chat.chatID):observed:\(index)", at: entry.observedAt,
                     order: count + index, text: entry.row.text, type: "unknown",
-                    observationOnly: true, displayedMinute: entry.row.minute)
+                    observationOnly: true, displayedMinute: entry.row.minute,
+                    displayedZone: entry.zone ?? state.timeZone)
         }
         let chat = Chat(base.chat.chatID, title: base.chat.title, type: base.chat.type,
                         messages: base.chat.messages + extra, senderUnavailable: base.chat.senderUnavailable)
         let suffix = SHA256.hash(data: data ?? Data()).map { String(format: "%02x", $0) }.joined()
         return AccountSnapshot("background", revision: base.account.revision + suffix,
-                               timeZone: source.zone, chats: [chat], origin: .background)
+                               timeZone: zone, chats: [chat], origin: .background)
     }
 }
